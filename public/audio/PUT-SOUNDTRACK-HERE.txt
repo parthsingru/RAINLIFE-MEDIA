@@ -1,0 +1,3 @@
+﻿Put your licensed audio file here as soundtrack.mp3.
+The intro cues it so 5:46 (the drop) lands as you step out of the tunnel.
+Change the time or file name in src/lib/soundtrack.ts (SOUNDTRACK.dropAt / src).

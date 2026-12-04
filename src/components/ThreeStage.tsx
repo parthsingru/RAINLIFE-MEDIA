@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { isTouch, prefersReducedMotion } from '../lib/gsap'
+import type { SceneKind } from '../three/scenes'
+
+/**
+ * Mounts one 3D motion-graphic scene.
+ * - three.js is code-split: it only downloads when the first scene nears the viewport.
+ * - Renders only while on screen; the WebGL context is released when the element
+ *   scrolls far away (keeps the number of live contexts low, important on iPhone).
+ * - Reduced motion: a single still frame, no animation loop.
+ * - `drive` (optional) feeds a 0..1 signal such as scroll progress into the scene.
+ */
+export default function ThreeStage({
+  kind,
+  variant = 0,
+  drive,
+  className = '',
+  label,
+}: {
+  kind: SceneKind
+  variant?: number
+  drive?: MutableRefObject<number>
+  className?: string
+  label?: string
+}) {
+  const host = useRef<HTMLDivElement>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    const el = host.current
+    if (!el) return
+    const reduced = prefersReducedMotion()
+    const touch = isTouch()
+    let alive = true
+    let near = false
+    let onScreen = false
+    const isVisible = () => onScreen && !document.hidden
+    let raf = 0
+    let teardown: (() => void) | null = null
+    let starting = false
+
+    const pointer = { x: 0, y: 0 }
+    const target = { x: 0, y: 0 }
+    const onMove = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect()
+      target.x = ((e.clientX - r.left) / r.width - 0.5) * 2
+      target.y = -((e.clientY - r.top) / r.height - 0.5) * 2
+    }
+
+    async function start() {
+      if (teardown || starting) return
+      starting = true
+      try {
+        const mod = await import('../three/scenes')
+        if (!alive || !near || !el) return
+        const { THREE, SCENES, disposeScene } = mod
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.25 : 1.5))
+        renderer.outputColorSpace = THREE.SRGBColorSpace
+        renderer.toneMapping = THREE.ACESFilmicToneMapping
+        renderer.toneMappingExposure = 1.05
+        renderer.setClearColor(0x000000, 0)
+        const canvas = renderer.domElement
+        canvas.setAttribute('aria-hidden', 'true')
+        canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block'
+        el.appendChild(canvas)
+
+        const scene = new THREE.Scene()
+        const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100)
+        const api = SCENES[kind]({ scene, camera, renderer, variant })
+
+        const resize = () => {
+          const w = el.clientWidth || 1
+          const h = el.clientHeight || 1
+          renderer.setSize(w, h, false)
+          camera.aspect = w / h
+          camera.updateProjectionMatrix()
+        }
+        resize()
+        const ro = new ResizeObserver(resize)
+        ro.observe(el)
+
+        const clock = new THREE.Clock()
+        const t0 = variant * 7.3 // de-sync variants
+        const frame = () => {
+          const dt = Math.min(0.05, clock.getDelta())
+          pointer.x += (target.x - pointer.x) * 0.06
+          pointer.y += (target.y - pointer.y) * 0.06
+          api.update(t0 + clock.elapsedTime, dt, pointer, drive?.current ?? 0)
+          renderer.render(scene, camera)
+          if (isVisible() && !reduced) raf = requestAnimationFrame(frame)
+        }
+        const loop = () => {
+          cancelAnimationFrame(raf)
+          if (reduced) {
+            // one settled still frame
+            for (let i = 0; i < 40; i++) api.update(t0 + 2 + i / 30, 1 / 30, pointer, drive?.current ?? 0)
+            renderer.render(scene, camera)
+          } else if (isVisible()) {
+            clock.getDelta()
+            raf = requestAnimationFrame(frame)
+          }
+        }
+        if (!touch) window.addEventListener('pointermove', onMove, { passive: true })
+
+        teardown = () => {
+          cancelAnimationFrame(raf)
+          ro.disconnect()
+          window.removeEventListener('pointermove', onMove)
+          disposeScene(scene)
+          renderer.dispose()
+          renderer.forceContextLoss()
+          canvas.remove()
+          teardown = null
+          resume = null
+        }
+        resume = loop
+        loop()
+        el.dataset.ready = '1'
+      } catch {
+        if (alive) setFailed(true)
+      } finally {
+        starting = false
+      }
+    }
+    let resume: (() => void) | null = null
+
+    // near viewport → build; far away → release GPU
+    const nearIO = new IntersectionObserver(
+      ([entry]) => {
+        near = entry.isIntersecting
+        if (near) start()
+        else teardown?.()
+      },
+      { rootMargin: '60% 0px 60% 0px' },
+    )
+    // actually on screen → animate
+    const visIO = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting
+      resume?.()
+    })
+    nearIO.observe(el)
+    visIO.observe(el)
+    const onVis = () => {
+      if (document.hidden) cancelAnimationFrame(raf)
+      else resume?.()
+    }
+    document.addEventListener('visibilitychange', onVis)
+
+    return () => {
+      alive = false
+      nearIO.disconnect()
+      visIO.disconnect()
+      document.removeEventListener('visibilitychange', onVis)
+      teardown?.()
+    }
+  }, [kind, variant, drive])
+
+  return (
+    <div
+      ref={host}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      className={`relative overflow-hidden ${className}`}
+    >
+      {failed && (
+        <div className="placeholder-tile absolute inset-0" />
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,1234 @@
+/**
+ * The RAINLIFE MEDIA venue — a real-time 3D "event film".
+ *
+ * World layout (metres, camera walks toward -z):
+ *   z  58 → 42   arrival plaza: branded banners, queue line, box office (ticket + wristband)
+ *   z  42 → 22   runway with uplights, door staff, entrance gate with the logo on its header
+ *   z  21 →  2   enclosed tunnel of LED arches (light chases toward the stage)
+ *   z  -5 → -34  open-air arena: crowd, haze, lasers overhead
+ *   z -36 → -43  stage: truss, moving heads, LED wall, side screens, line arrays
+ *
+ * Driven by two numbers (see lib/venue.ts): `intro` 0→1 walks the first-person
+ * camera from the street to the crowd; `scroll` 0→1 then cranes it up over the
+ * crowd. Everything else (light show, crowd, lasers, CO2, confetti) runs on a
+ * 124 BPM clock.
+ */
+import * as THREE from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { venueMeta } from '../lib/venue'
+
+export type VenueInput = { intro: number; scroll: number }
+export type Venue = {
+  canvas: HTMLCanvasElement
+  frame(t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }): void
+  resize(w: number, h: number): void
+  dispose(): void
+}
+
+const BPM = 124
+const FOG = new THREE.Color(0x040406)
+const FOG_D = 0.017
+const LIME = new THREE.Color('#B9F36A')
+const WHITE = new THREE.Color('#ffffff')
+const VIOLET = new THREE.Color('#7b5cff')
+const MAGENTA = new THREE.Color('#ff3d8b')
+const SECTION_COLORS = [LIME, VIOLET, LIME, MAGENTA]
+
+/** intro span spent walking up to the box office, then standing at its window */
+const BOX_AT = 0.25
+const BOX_END = 0.45
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+const sstep = (a: number, b: number, x: number) => {
+  const t = clamp01((x - a) / (b - a))
+  return t * t * (3 - 2 * t)
+}
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const rnd = (a: number, b: number) => a + Math.random() * (b - a)
+
+/** soft round sprite used for lens halos, CO2 puffs */
+function haloTexture() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 128
+  const g = c.getContext('2d')!
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+  grd.addColorStop(0, 'rgba(255,255,255,1)')
+  grd.addColorStop(0.25, 'rgba(255,255,255,0.45)')
+  grd.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = grd
+  g.fillRect(0, 0, 128, 128)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+const glow = (c: THREE.Color, k: number) => new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(k), toneMapped: false })
+
+export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUrl: string }): Promise<Venue> {
+  const renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: 'high-performance' })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5))
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1
+  const canvas = renderer.domElement
+
+  const scene = new THREE.Scene()
+  scene.background = FOG.clone()
+  scene.fog = new THREE.FogExp2(FOG.getHex(), FOG_D)
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 600)
+
+  // the ORIGINAL logo file (white wordmark on black). It is only displayed —
+  // light-emitting, so its black background disappears — never redrawn.
+  const logoTex = await new THREE.TextureLoader().loadAsync(logoUrl)
+  logoTex.colorSpace = THREE.SRGBColorSpace
+  logoTex.anisotropy = 8
+  const logoCrop = logoTex.clone() // framed on the wordmark (bbox 51,179 → 453,314 of 500²)
+  logoCrop.repeat.set(402 / 500, 135 / 500)
+  logoCrop.offset.set(51 / 500, 1 - 314 / 500)
+  logoCrop.needsUpdate = true
+  const halo = haloTexture()
+  const textures = [logoTex, logoCrop, halo]
+
+  /* ------------------------------------------------------------------ sky */
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: { uGlow: { value: new THREE.Color() } },
+    vertexShader: /* glsl */ `varying vec3 vDir;
+      void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `uniform vec3 uGlow; varying vec3 vDir;
+      void main(){
+        float h = vDir.y;
+        vec3 c = mix(vec3(0.016, 0.017, 0.026), vec3(0.002, 0.002, 0.004), smoothstep(0.0, 0.55, h));
+        float behindStage = pow(max(0.0, -vDir.z), 5.0) * smoothstep(0.45, 0.0, h);
+        c += uGlow * behindStage;
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(450, 32, 16), skyMat)
+  sky.frustumCulled = false
+  scene.add(sky)
+
+  /* --------------------------------------------------------------- ground */
+  const POOLS = 16
+  const groundMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uPools: { value: Array.from({ length: POOLS }, () => new THREE.Vector4()) },
+      uPoolCol: { value: Array.from({ length: POOLS }, () => new THREE.Color()) },
+      uWall: { value: new THREE.Color() },
+      uTunnel: { value: new THREE.Color() },
+      uFogCol: { value: FOG },
+      uFogD: { value: FOG_D },
+    },
+    vertexShader: /* glsl */ `varying vec3 vW; varying float vDepth;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */ `
+      #define POOLS ${POOLS}
+      uniform vec4 uPools[POOLS]; uniform vec3 uPoolCol[POOLS];
+      uniform vec3 uWall; uniform vec3 uTunnel; uniform vec3 uFogCol; uniform float uFogD;
+      varying vec3 vW; varying float vDepth;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      void main(){
+        vec3 c = vec3(0.009);
+        // runway carpet with lit edges outside the gate
+        float walk = step(abs(vW.x), 2.0) * step(2.0, vW.z);
+        c = mix(c, vec3(0.017, 0.015, 0.016), walk);
+        float edge = smoothstep(0.07, 0.0, abs(abs(vW.x) - 2.05)) * step(21.0, vW.z) * step(vW.z, 70.0);
+        c += vec3(0.75) * edge;
+        // pools of light where the moving heads hit the floor
+        for (int i = 0; i < POOLS; i++) {
+          vec2 d = vW.xz - uPools[i].xz;
+          c += uPoolCol[i] * uPools[i].w * exp(-dot(d, d) / 6.0) * 0.5;
+        }
+        // wet floor: streaky reflection of the LED wall toward the viewer
+        float streak = 0.55 + 0.45 * hash(floor(vW.xz * vec2(5.0, 0.7)));
+        c += uWall * exp(-abs(vW.x) / 8.0) * smoothstep(-2.0, -40.0, vW.z) * streak * 0.2;
+        // spill from the tunnel arches
+        c += uTunnel * step(abs(vW.x), 3.3) * step(2.0, vW.z) * step(vW.z, 21.0) * 0.16;
+        float f = exp(-uFogD * uFogD * vDepth * vDepth);
+        gl_FragColor = vec4(mix(uFogCol, c, f), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), groundMat)
+  ground.rotation.x = -Math.PI / 2
+  scene.add(ground)
+
+  /* ------------------------------------------------------------- lighting */
+  scene.add(new THREE.HemisphereLight(0x2a2f45, 0x000000, 0.35))
+  const stageKey = new THREE.DirectionalLight(0xffffff, 0.9)
+  stageKey.position.set(0, 14, -46)
+  stageKey.target.position.set(0, 0, -10)
+  scene.add(stageKey, stageKey.target)
+  const gateLight = new THREE.PointLight(LIME, 8, 14, 1.8)
+  gateLight.position.set(0, 4, 26)
+  scene.add(gateLight)
+  const washA = new THREE.PointLight(LIME, 60, 40, 1.4)
+  const washB = new THREE.PointLight(VIOLET, 60, 40, 1.4)
+  washA.position.set(-9, 6, -30)
+  washB.position.set(9, 6, -30)
+  scene.add(washA, washB)
+
+  const metal = new THREE.MeshStandardMaterial({ color: 0x141416, metalness: 0.85, roughness: 0.38 })
+  const matte = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, metalness: 0.3, roughness: 0.6 })
+  const fabric = new THREE.MeshStandardMaterial({ color: 0x040404, roughness: 1 })
+
+  const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+    m.position.set(x, y, z)
+    scene.add(m)
+    return m
+  }
+
+  /* ------------------------------------------------------- entrance gate */
+  const GATE_Z = 22
+  const BOOTH_Z = 41.5
+  for (const sx of [-1, 1]) {
+    box(1.3, 7.4, 1.3, matte, sx * 4.4, 3.7, GATE_Z)
+    box(0.07, 6.8, 0.07, glow(LIME, 1.6), sx * 3.72, 3.6, GATE_Z + 0.66)
+    box(0.07, 6.8, 0.07, glow(LIME, 1.6), sx * 5.08, 3.6, GATE_Z + 0.66)
+    // scrim wall hiding the arena from the street
+    box(40, 5, 0.3, fabric, sx * (5.05 + 20), 2.5, GATE_Z)
+  }
+  box(10.4, 2.4, 1.1, matte, 0, 8.6, GATE_Z)
+  box(10.4, 0.06, 0.06, glow(LIME, 1.6), 0, 7.42, GATE_Z + 0.58)
+  box(10.4, 0.06, 0.06, glow(LIME, 1.6), 0, 9.78, GATE_Z + 0.58)
+  const gateLogo = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.8, (5.8 * 135) / 402),
+    new THREE.MeshBasicMaterial({
+      map: logoCrop,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+      color: new THREE.Color(1.05, 1.05, 1.05),
+    }),
+  )
+  gateLogo.position.set(0, 8.6, GATE_Z + 0.56)
+  scene.add(gateLogo)
+
+  // runway uplights
+  const upGeo = new THREE.BoxGeometry(0.22, 0.12, 0.22)
+  const upMat = glow(WHITE, 2.4)
+  const haloWarm = new THREE.SpriteMaterial({ map: halo, color: new THREE.Color(1.2, 1.15, 1.05), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true })
+  for (let z = 63; z >= 24; z -= 2.6) {
+    for (const sx of [-1, 1]) {
+      if (sx > 0 && Math.abs(z - BOOTH_Z) < 2.4) continue // the box office stands here
+      const u = new THREE.Mesh(upGeo, upMat)
+      u.position.set(sx * 2.45, 0.06, z)
+      scene.add(u)
+      const s = new THREE.Sprite(haloWarm)
+      s.position.set(sx * 2.45, 0.25, z)
+      s.scale.setScalar(1.1)
+      scene.add(s)
+    }
+  }
+
+  /* -------------------------------------------------------- arrival plaza */
+  const logoImg = logoTex.image as CanvasImageSource
+  const canvasTex = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => {
+    const c = document.createElement('canvas')
+    c.width = w
+    c.height = h
+    draw(c.getContext('2d')!)
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = 8
+    textures.push(t)
+    return t
+  }
+  const FONT = "'Inter', 'Helvetica Neue', Arial, sans-serif"
+  /** the original logo, framed on its wordmark and placed as-is (never redrawn) */
+  const drawLogo = (g: CanvasRenderingContext2D, x: number, y: number, w: number) =>
+    g.drawImage(logoImg, 51, 179, 402, 135, x, y, w, (w * 135) / 402)
+
+  // vertical banners on poles lining the approach
+  const bannerTex = canvasTex(256, 1024, (g) => {
+    g.fillStyle = '#000'
+    g.fillRect(0, 0, 256, 1024)
+    g.fillStyle = '#B9F36A'
+    g.fillRect(0, 0, 256, 10)
+    g.fillRect(0, 1014, 256, 10)
+    drawLogo(g, 28, 120, 200)
+    g.fillStyle = '#B9F36A'
+    g.fillRect(28, 230, 40, 4)
+    g.fillStyle = 'rgba(245,244,239,0.85)'
+    g.font = `600 26px ${FONT}`
+    g.textAlign = 'left'
+    ;['EVENTS', 'EXPERIENCES', 'PRODUCTION', 'LIVE'].forEach((w, i) => g.fillText(w, 28, 300 + i * 40))
+    // a fan of light beams from a single fixture
+    g.strokeStyle = 'rgba(185,243,106,0.8)'
+    g.lineWidth = 3
+    for (let k = -3; k <= 3; k++) {
+      g.beginPath()
+      g.moveTo(128, 640)
+      g.lineTo(128 + k * 32, 900)
+      g.stroke()
+    }
+    g.fillStyle = '#B9F36A'
+    g.fillRect(110, 626, 36, 18)
+  })
+  const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide, color: new THREE.Color(0.8, 0.8, 0.8) })
+  const bannerGeo = new THREE.PlaneGeometry(1.1, 4.4)
+  for (let z = 60; z >= 27; z -= 6.5) {
+    for (const sx of [-1, 1]) {
+      if (sx > 0 && Math.abs(z - BOOTH_Z) < 3) continue
+      box(0.09, 7.4, 0.09, metal, sx * 5.6, 3.7, z)
+      const b = new THREE.Mesh(bannerGeo, bannerMat)
+      b.position.set(sx * 5.0, 4.7, z)
+      b.rotation.y = sx * 0.35 // angled toward the walkway
+      scene.add(b)
+      box(1.2, 0.05, 0.05, glow(LIME, 1.4), sx * 5.0, 6.95, z)
+    }
+  }
+  // queue line: chrome stanchions with glowing ropes along the left of the walkway
+  for (let z = 57; z >= 25; z -= 2) {
+    box(0.06, 1.0, 0.06, metal, -1.75, 0.5, z)
+    box(0.16, 0.04, 0.16, metal, -1.75, 0.02, z)
+    if (z > 25) box(0.025, 0.025, 2, glow(LIME, 0.9), -1.75, 0.92, z - 1)
+  }
+
+  /* ------------------------------------------------------------ box office */
+  const BX = 3.5 // booth centre; its front (window) faces the walkway at x = 2.4
+  {
+    const wall = (w: number, h: number, d: number, x: number, y: number, z: number) => box(w, h, d, matte, x, y, z)
+    wall(0.1, 1.1, 3.4, 2.4, 0.55, BOOTH_Z) // below the window
+    wall(0.1, 0.75, 3.4, 2.4, 2.43, BOOTH_Z) // above
+    wall(0.1, 1.0, 1.0, 2.4, 1.6, BOOTH_Z + 1.2) // either side
+    wall(0.1, 1.0, 1.0, 2.4, 1.6, BOOTH_Z - 1.2)
+    wall(0.1, 2.8, 3.4, 4.6, 1.4, BOOTH_Z) // back
+    wall(2.2, 2.8, 0.1, BX, 1.4, BOOTH_Z + 1.65) // sides
+    wall(2.2, 2.8, 0.1, BX, 1.4, BOOTH_Z - 1.65)
+    wall(2.7, 0.12, 3.9, BX - 0.05, 2.86, BOOTH_Z) // roof
+    wall(1.3, 0.06, 3.9, 1.8, 2.96, BOOTH_Z) // canopy over the counter
+    box(0.04, 0.04, 3.9, glow(LIME, 1.6), 1.16, 2.94, BOOTH_Z)
+    box(0.5, 0.06, 1.5, metal, 2.2, 1.12, BOOTH_Z) // counter
+    box(0.04, 1.0, 0.04, glow(LIME, 1.2), 2.36, 1.6, BOOTH_Z + 0.7) // window frame glow
+    box(0.04, 1.0, 0.04, glow(LIME, 1.2), 2.36, 1.6, BOOTH_Z - 0.7)
+    // lit back wall with the logo, seen through the window
+    const back = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 2.6),
+      new THREE.MeshBasicMaterial({
+        map: canvasTex(512, 416, (g) => {
+          const grd = g.createLinearGradient(0, 0, 0, 416)
+          grd.addColorStop(0, '#2b2a24')
+          grd.addColorStop(1, '#0d0d0c')
+          g.fillStyle = grd
+          g.fillRect(0, 0, 512, 416)
+          g.fillStyle = '#000'
+          g.fillRect(96, 60, 320, 120)
+          drawLogo(g, 106, 70, 300)
+        }),
+      }),
+    )
+    back.position.set(4.54, 1.45, BOOTH_Z)
+    back.rotation.y = -Math.PI / 2
+    scene.add(back)
+    // signs: one you read while approaching, one above the window
+    // RAINLIFE MEDIA box office signage: the original logo, then "BOX OFFICE"
+    const signTex = (sub: string) =>
+      canvasTex(1200, 260, (g) => {
+        g.fillStyle = '#000'
+        g.fillRect(0, 0, 1200, 260)
+        g.strokeStyle = '#B9F36A'
+        g.lineWidth = 5
+        g.strokeRect(8, 8, 1184, 244)
+        drawLogo(g, 48, 58, 420)
+        g.fillStyle = 'rgba(185,243,106,0.6)'
+        g.fillRect(512, 46, 4, 168)
+        g.fillStyle = '#B9F36A'
+        g.font = `800 92px ${FONT}`
+        g.textAlign = 'left'
+        g.fillText('BOX OFFICE', 556, 140)
+        g.fillStyle = 'rgba(245,244,239,0.85)'
+        g.font = `600 34px ${FONT}`
+        g.fillText(sub, 560, 196)
+      })
+    const signMat = (sub: string) =>
+      new THREE.MeshBasicMaterial({ map: signTex(sub), toneMapped: false, color: new THREE.Color(0.95, 0.95, 0.95) })
+    // big header on the booth's roof, read while walking up
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.78), signMat('TICKETS  ·  WRISTBANDS'))
+    front.position.set(3.0, 3.55, BOOTH_Z + 1.97)
+    scene.add(front)
+    box(3.7, 0.04, 0.04, glow(LIME, 1.6), 3.0, 3.97, BOOTH_Z + 1.97)
+    // the same sign, facing the walkway above the window
+    const over = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.52), signMat('COLLECT YOUR PASS HERE'))
+    over.position.set(2.33, 2.45, BOOTH_Z)
+    over.rotation.y = -Math.PI / 2
+    scene.add(over)
+    const warm = new THREE.PointLight(0xffe2b8, 5, 5, 1.6)
+    warm.position.set(BX, 2.3, BOOTH_Z)
+    const spill = new THREE.PointLight(0xfff1dc, 2.2, 4.5, 1.6)
+    spill.position.set(1.7, 2.6, BOOTH_Z)
+    scene.add(warm, spill)
+  }
+  const boothCrew = { x: BX + 0.1, z: BOOTH_Z + 0.5 } // placed once figureGeo exists (below)
+
+  /* --------------------------------------------------------------- tunnel */
+  const T0 = 21.2
+  const T1 = 2.2
+  const TL = T0 - T1
+  const TZ = (T0 + T1) / 2
+  for (const sx of [-1, 1]) box(0.2, 5.2, TL, fabric, sx * 3.45, 2.6, TZ)
+  box(7.1, 0.2, TL, fabric, 0, 5.2, TZ)
+  const ARCHES = 9
+  const archMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), ARCHES * 3)
+  {
+    const m = new THREE.Matrix4()
+    for (let i = 0; i < ARCHES; i++) {
+      const z = 20 - i * 2.2
+      m.compose(new THREE.Vector3(-3.1, 2.35, z), new THREE.Quaternion(), new THREE.Vector3(0.09, 4.7, 0.09))
+      archMesh.setMatrixAt(i * 3, m)
+      m.compose(new THREE.Vector3(3.1, 2.35, z), new THREE.Quaternion(), new THREE.Vector3(0.09, 4.7, 0.09))
+      archMesh.setMatrixAt(i * 3 + 1, m)
+      m.compose(new THREE.Vector3(0, 4.7, z), new THREE.Quaternion(), new THREE.Vector3(6.29, 0.09, 0.09))
+      archMesh.setMatrixAt(i * 3 + 2, m)
+      for (let k = 0; k < 3; k++) archMesh.setColorAt(i * 3 + k, LIME)
+    }
+  }
+  scene.add(archMesh)
+
+  /* ---------------------------------------------------------------- stage */
+  const STAGE_Z = -41
+  box(30, 1.8, 10, matte, 0, 0.9, STAGE_Z)
+  box(30, 0.05, 0.05, glow(LIME, 2.5), 0, 1.82, STAGE_Z + 5)
+
+  // truss: one instanced mesh of thin bars
+  const bars: [THREE.Vector3, THREE.Vector3][] = []
+  const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+  const trussX = (x0: number, x1: number, y: number, z: number, s = 0.5) => {
+    const corners = [v3(0, 0, 0), v3(0, s, 0), v3(0, 0, s), v3(0, s, s)]
+    corners.forEach((c) => bars.push([v3(x0, y + c.y, z + c.z), v3(x1, y + c.y, z + c.z)]))
+    for (let x = x0; x < x1 - 0.01; x += s) {
+      bars.push([v3(x, y, z), v3(x + s, y + s, z)], [v3(x, y, z + s), v3(x + s, y + s, z + s)])
+      bars.push([v3(x, y, z), v3(x + s, y, z + s)], [v3(x, y + s, z), v3(x + s, y + s, z + s)])
+    }
+  }
+  const trussY = (x: number, y0: number, y1: number, z: number, s = 0.5) => {
+    ;[v3(0, 0, 0), v3(s, 0, 0), v3(0, 0, s), v3(s, 0, s)].forEach((c) => bars.push([v3(x + c.x, y0, z + c.z), v3(x + c.x, y1, z + c.z)]))
+    for (let y = y0; y < y1 - 0.01; y += s) {
+      bars.push([v3(x, y, z), v3(x + s, y + s, z)], [v3(x, y, z + s), v3(x + s, y + s, z + s)])
+      bars.push([v3(x, y, z), v3(x, y + s, z + s)], [v3(x + s, y, z), v3(x + s, y + s, z + s)])
+    }
+  }
+  trussX(-15.5, 15.5, 12.6, -36.3)
+  trussX(-15.5, 15.5, 13.2, -43.5)
+  for (const x of [-15.5, 15]) {
+    trussY(x, 1.8, 12.6, -36.3)
+    trussY(x, 1.8, 13.2, -43.5)
+  }
+  {
+    const trussMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.028, 0.028, 1, 5), metal, bars.length)
+    const m = new THREE.Matrix4()
+    const q = new THREE.Quaternion()
+    const up = new THREE.Vector3(0, 1, 0)
+    const d = new THREE.Vector3()
+    bars.forEach(([a, b], i) => {
+      d.subVectors(b, a)
+      const len = d.length()
+      q.setFromUnitVectors(up, d.normalize())
+      m.compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(1, len, 1))
+      trussMesh.setMatrixAt(i, m)
+    })
+    scene.add(trussMesh)
+  }
+
+  // line arrays hanging either side
+  for (const sx of [-1, 1]) {
+    for (let k = 0; k < 8; k++) {
+      const cab = box(1.2, 0.44, 0.95, matte, sx * 13.2, 11.4 - k * 0.46, -36.8)
+      cab.rotation.x = k * 0.035
+    }
+  }
+
+  // LED wall + side screens
+  const wallUniforms = () => ({
+    uTime: { value: 0 },
+    uBeat: { value: 0 },
+    uLogo: { value: 0 },
+    uFlash: { value: 0 },
+    uE: { value: 1 },
+    uA: { value: LIME.clone() },
+    uB: { value: VIOLET.clone() },
+    uAspect: { value: 22 / 9.5 },
+    uLogoTex: { value: logoTex },
+  })
+  const wallShader = {
+    vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uBeat, uLogo, uFlash, uE, uAspect; uniform vec3 uA, uB; uniform sampler2D uLogoTex;
+      varying vec2 vUv;
+      void main(){
+        vec2 uv = vUv;
+        vec2 p = (uv - 0.5) * vec2(uAspect, 1.0);
+        float bf = fract(uBeat);
+        float pulse = exp(-bf * 5.0);
+        // chevrons racing outward from the centre on the beat
+        float chev = fract(abs(p.x) * 1.6 - abs(p.y) * 0.9 - uBeat * 0.5);
+        float chevrons = smoothstep(0.0, 0.08, chev) * smoothstep(0.32, 0.18, chev);
+        vec3 ripple = uA * chevrons * 1.4 * (0.6 + 0.4 * pulse) + uB * 0.06;
+        // sweeping light bars
+        float bars = smoothstep(0.4, 0.55, sin(uv.x * 16.0 + uTime * 2.4 + sin(uv.y * 3.0 + uTime) * 1.6) * 0.5 + 0.5);
+        vec3 sweep = mix(uB, uA, uv.y) * bars;
+        float mode = step(0.5, fract(uBeat / 32.0));
+        vec3 col = mix(ripple, sweep, mode) * (0.55 + 0.45 * pulse);
+        // original logo, centred, at its own aspect ratio
+        vec2 lp = (uv - vec2(0.2, 0.267)) / vec2(0.6, 0.466);
+        float inL = step(0.0, lp.x) * step(lp.x, 1.0) * step(0.0, lp.y) * step(lp.y, 1.0);
+        vec2 tuv = vec2(0.102 + lp.x * 0.804, 0.372 + lp.y * 0.27);
+        float lum = dot(texture2D(uLogoTex, tuv).rgb, vec3(0.299, 0.587, 0.114)) * inL;
+        col = mix(col, col * 0.12 + vec3(lum) * 1.9, uLogo);
+        col += vec3(uFlash) * 0.6;
+        // LED pixel grid
+        vec2 g = fract(uv * vec2(260.0, 112.0)) - 0.5;
+        col *= 0.3 + 0.95 * smoothstep(0.5, 0.22, length(g));
+        gl_FragColor = vec4(col * uE, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }
+  const wallMat = new THREE.ShaderMaterial({ uniforms: wallUniforms(), ...wallShader })
+  const sideMat = new THREE.ShaderMaterial({ uniforms: { ...wallUniforms(), uAspect: { value: 5.5 / 8 } }, ...wallShader })
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(22, 9.5), wallMat)
+  wall.position.set(0, 7.0, -42.4)
+  scene.add(wall)
+  for (const sx of [-1, 1]) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 8), sideMat)
+    s.position.set(sx * 18.4, 7.2, -39.5)
+    s.rotation.y = -sx * 0.38
+    scene.add(s)
+  }
+
+  /* ------------------------------------------------------ moving heads */
+  const beamGeo = new THREE.ConeGeometry(1, 1, 36, 1, true)
+  beamGeo.translate(0, -0.5, 0) // apex at the origin, opening toward -y
+  const beamMat = (fogScale: number) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uColor: { value: new THREE.Color() }, uI: { value: 1 }, uFogD: { value: FOG_D * fogScale } },
+      vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vDepth;
+        void main(){
+          vUv = uv;
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vN = normalize(mat3(modelMatrix) * normal);
+          vV = normalize(cameraPosition - w.xyz);
+          vec4 mv = viewMatrix * w; vDepth = -mv.z;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `uniform vec3 uColor; uniform float uI; uniform float uFogD;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vDepth;
+        void main(){
+          float core = pow(abs(dot(normalize(vN), normalize(vV))), 1.8);
+          float along = pow(vUv.y, 2.2);
+          float f = exp(-uFogD * uFogD * vDepth * vDepth);
+          gl_FragColor = vec4(uColor, core * along * uI * f * 0.5);
+          #include <colorspace_fragment>
+        }`,
+    })
+  type Head = { pos: THREE.Vector3; beam: THREE.Mesh; mat: THREE.ShaderMaterial; halo: THREE.Sprite; kind: 'truss' | 'floor' | 'sky'; i: number; dir: THREE.Vector3; aim: THREE.Vector3; radius: number }
+  const heads: Head[] = []
+  const DOWN = new THREE.Vector3(0, -1, 0)
+  const addHead = (kind: Head['kind'], pos: THREE.Vector3, i: number, radius: number, fogScale: number) => {
+    const mat = beamMat(fogScale)
+    const beam = new THREE.Mesh(beamGeo, mat)
+    beam.position.copy(pos)
+    beam.frustumCulled = false
+    scene.add(beam)
+    const haloMat = new THREE.SpriteMaterial({ map: halo, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true })
+    const h = new THREE.Sprite(haloMat)
+    h.position.copy(pos)
+    scene.add(h)
+    if (kind !== 'sky') box(0.42, 0.42, 0.42, matte, pos.x, pos.y + (kind === 'truss' ? 0.28 : -0.28), pos.z)
+    heads.push({ pos, beam, mat, halo: h, kind, i, dir: new THREE.Vector3(0, -1, 0), aim: new THREE.Vector3(0, -1, 0), radius })
+  }
+  const TRUSS_N = mobile ? 8 : 12
+  for (let i = 0; i < TRUSS_N; i++) addHead('truss', v3(lerp(-13.2, 13.2, i / (TRUSS_N - 1)), 12.2, -36), i, 0.09, 0.55)
+  const FLOOR_X = [-11, -6.6, -2.2, 2.2, 6.6, 11]
+  FLOOR_X.forEach((x, i) => addHead('floor', v3(x, 2.1, -36.6), i, 0.07, 0.6))
+  ;[-34, -12, 12, 34].forEach((x, i) => addHead('sky', v3(x, 0, -70), i, 0.06, 0.12))
+
+  /* --------------------------------------------------------------- lasers */
+  const laserGeo = (() => {
+    const a = new THREE.PlaneGeometry(0.045, 1)
+    a.translate(0, 0.5, 0)
+    const b = a.clone().rotateY(Math.PI / 2)
+    return mergeGeometries([a, b])
+  })()
+  const LASER_SRC = [v3(-7, 2.5, -36.2), v3(7, 2.5, -36.2), v3(0, 12.0, -36)]
+  const PER_SRC = 9
+  const lasers = new THREE.InstancedMesh(
+    laserGeo,
+    new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+    LASER_SRC.length * PER_SRC,
+  )
+  lasers.frustumCulled = false
+  for (let i = 0; i < lasers.count; i++) lasers.setColorAt(i, LIME)
+  scene.add(lasers)
+
+  /* ---------------------------------------------------------------- crowd */
+  const N = mobile ? 460 : 1300
+  const personGeo = (() => {
+    const body = new THREE.CapsuleGeometry(0.2, 0.75, 4, 8)
+    body.translate(0, 0.6, 0)
+    const head = new THREE.SphereGeometry(0.13, 10, 8)
+    head.translate(0, 1.35, 0)
+    return mergeGeometries([body, head])
+  })()
+  const armGeo = new THREE.CapsuleGeometry(0.045, 0.55, 3, 6)
+  armGeo.translate(0, 0.3, 0)
+  const crowdMat = new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 0.8, metalness: 0.15 })
+  type Person = { x: number; z: number; ph: number; s: number; arms: number; phone: boolean; jump: number }
+  const people: Person[] = []
+  for (let i = 0; i < N; i++) {
+    const z = -34 + Math.pow(Math.random(), 1.35) * 27 // denser near the stage
+    const r = Math.random()
+    people.push({
+      x: rnd(-19, 19) * (0.75 + 0.25 * ((z + 34) / 27)),
+      z,
+      ph: rnd(0, Math.PI * 2),
+      s: rnd(0.9, 1.08),
+      arms: r < 0.2 ? 2 : r < 0.55 ? 1 : 0,
+      phone: Math.random() < 0.06,
+      jump: rnd(0.04, 0.16),
+    })
+  }
+  const crowd = new THREE.InstancedMesh(personGeo, crowdMat, N)
+  const armCount = people.reduce((a, p) => a + p.arms, 0)
+  const arms = new THREE.InstancedMesh(armGeo, crowdMat, Math.max(1, armCount))
+  const phones = new THREE.InstancedMesh(new THREE.SphereGeometry(0.035, 6, 4), glow(WHITE, 4), Math.max(1, people.filter((p) => p.phone).length))
+  scene.add(crowd, arms, phones)
+
+  /* -------------------------------------- the walk-in: guests and door staff */
+  // other guests heading in ahead of you — silhouettes against the gate light
+  const G = mobile ? 8 : 14
+  const guests = Array.from({ length: G }, (_, i) => ({
+    x: (i % 2 ? 1 : -1) * rnd(0.5, 1.9),
+    lead: 2.6 + i * (14 / G) + rnd(0, 0.8),
+    pull: rnd(1, 6),
+    ph: rnd(0, Math.PI * 2),
+    s: rnd(0.92, 1.06),
+  }))
+  // seen up close, so they get a proper figure: torso, shoulders, head, swinging limbs
+  const figureGeo = (() => {
+    const torso = new THREE.CapsuleGeometry(0.2, 0.55, 4, 10)
+    torso.scale(1, 1, 0.7)
+    torso.translate(0, 1.15, 0)
+    const shoulders = new THREE.CapsuleGeometry(0.1, 0.36, 3, 8)
+    shoulders.rotateZ(Math.PI / 2)
+    shoulders.translate(0, 1.47, 0)
+    const neck = new THREE.CylinderGeometry(0.05, 0.06, 0.12, 6)
+    neck.translate(0, 1.6, 0)
+    const head = new THREE.SphereGeometry(0.115, 12, 10)
+    head.scale(0.92, 1.08, 1)
+    head.translate(0, 1.74, 0)
+    return mergeGeometries([torso, shoulders, neck, head])
+  })()
+  const limbGeo = new THREE.CapsuleGeometry(1, 1, 3, 6) // unit; scaled per limb, hangs down from its pivot
+  limbGeo.translate(0, -1, 0)
+  const guestMesh = new THREE.InstancedMesh(figureGeo, crowdMat, G)
+  const guestLimbs = new THREE.InstancedMesh(limbGeo, crowdMat, G * 4)
+  guestMesh.frustumCulled = guestLimbs.frustumCulled = false
+  scene.add(guestMesh, guestLimbs)
+  // security either side of the way in; the right one scans your wristband
+  for (const sx of [-1, 1]) {
+    const s = new THREE.Mesh(figureGeo, crowdMat)
+    s.position.set(sx * 2.55, 0, GATE_Z + 1.2)
+    s.scale.set(1.3, 1.05, 1.3)
+    scene.add(s)
+    for (const lx of [-0.12, 0.12]) {
+      const leg = new THREE.Mesh(limbGeo, crowdMat)
+      leg.position.set(sx * 2.55 + lx * 1.3, 0.84, GATE_Z + 1.2)
+      leg.scale.set(0.09, 0.4, 0.09)
+      scene.add(leg)
+    }
+  }
+  // box office crew member behind the window, off to one side of the logo
+  const crew = new THREE.Mesh(figureGeo, new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.7 }))
+  crew.position.set(boothCrew.x, -0.05, boothCrew.z)
+  crew.rotation.y = -Math.PI / 2
+  scene.add(crew)
+  const crewArm = new THREE.Mesh(limbGeo, crew.material)
+  crewArm.position.set(boothCrew.x, 1.42, boothCrew.z - 0.28)
+  crewArm.scale.set(0.055, 0.3, 0.055)
+  scene.add(crewArm)
+  const scannerMat = glow(LIME, 1)
+  const scanner = box(0.12, 0.18, 0.05, scannerMat, 2.2, 1.12, GATE_Z + 1.45)
+  scanner.rotation.y = 0.5
+  const scanLight = new THREE.PointLight(LIME, 0, 3.5, 2)
+  scanLight.position.set(2.1, 1.2, GATE_Z + 1.6)
+  scene.add(scanLight)
+
+  /* ------------------------------------------------------------- confetti */
+  const CONF = mobile ? 220 : 600
+  const confetti = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.08, 0.13), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false }), CONF)
+  confetti.frustumCulled = false
+  const cPal = [LIME, WHITE, MAGENTA, VIOLET, LIME]
+  const cPos = new Float32Array(CONF * 3)
+  const cVel = new Float32Array(CONF * 3)
+  const cRot = new Float32Array(CONF * 3)
+  const cLife = new Float32Array(CONF)
+  for (let i = 0; i < CONF; i++) {
+    confetti.setColorAt(i, cPal[i % cPal.length].clone().multiplyScalar(1.4))
+    cLife[i] = 0
+  }
+  scene.add(confetti)
+
+  /* ------------------------------------------------------------------ CO2 */
+  const JETS = [-12, -8, -4, 4, 8, 12]
+  const CO2 = mobile ? 240 : 540
+  const co2Geo = new THREE.BufferGeometry()
+  const co2Pos = new Float32Array(CO2 * 3)
+  const co2Col = new Float32Array(CO2 * 3)
+  const co2Vel = new Float32Array(CO2 * 3)
+  const co2Life = new Float32Array(CO2)
+  co2Geo.setAttribute('position', new THREE.BufferAttribute(co2Pos, 3))
+  co2Geo.setAttribute('color', new THREE.BufferAttribute(co2Col, 3))
+  const co2 = new THREE.Points(
+    co2Geo,
+    new THREE.PointsMaterial({ size: 2.8, map: halo, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+  )
+  co2.frustumCulled = false
+  scene.add(co2)
+
+  /* -------------------------------------------------------------- camera */
+  // two legs: up the plaza to the box office window, then on through the gate
+  const WIN = v3(1.05, 1.65, BOOTH_Z)
+  const approachPath = new THREE.CatmullRomCurve3([v3(-0.2, 1.65, 57), v3(0, 1.65, 50), v3(0.6, 1.65, 45), WIN])
+  const walkPath = new THREE.CatmullRomCurve3([WIN, v3(0.6, 1.66, 36.5), v3(0, 1.66, 30), v3(0, 1.66, 22), v3(0, 1.66, 12), v3(0, 1.7, 2.5), v3(0, 1.84, -4.6)])
+  const cranePath = new THREE.CatmullRomCurve3([v3(0, 1.84, -4.6), v3(0, 4.2, -10), v3(0, 7.6, -17.5)])
+  const approachLen = approachPath.getLength()
+  const walkLen = walkPath.getLength()
+  const camPos = new THREE.Vector3()
+  const look = new THREE.Vector3()
+  const stageFocus = v3(0, 6.2, -42)
+  const boothLook = v3(2.6, 1.42, BOOTH_Z - 0.05)
+  /** camera position for an intro value; returns metres walked (drives the stride) */
+  const placeCamera = (intro: number, out: THREE.Vector3) => {
+    if (intro < BOX_AT) {
+      const k = intro / BOX_AT
+      const u = 1 - (1 - k) * (1 - k) // arrive mid-stride, slow to a stop at the window
+      approachPath.getPointAt(u, out)
+      return u * approachLen
+    }
+    if (intro < BOX_END) {
+      out.copy(WIN)
+      return approachLen
+    }
+    const k = (intro - BOX_END) / (1 - BOX_END)
+    const u = k < 0.5 ? 2 * k * k * (1.5 - k) : 1 - 2 * (1 - k) * (1 - k) * (0.5 + k) // smooth start + gentle stop
+    walkPath.getPointAt(clamp01(u), out)
+    return approachLen + clamp01(u) * walkLen
+  }
+  // measure the story beats from the path itself, so overlay timing always matches
+  const crossing = (z: number) => {
+    const p = new THREE.Vector3()
+    for (let i = BOX_END; i <= 1; i += 0.0005) {
+      placeCamera(i, p)
+      if (p.z <= z) return i
+    }
+    return 1
+  }
+  const SCAN_AT = crossing(GATE_Z + 4.4)
+  const scannerAt = v3(2.2, 1.15, GATE_Z + 1.45)
+  const DROP_AT = crossing(1.4)
+  Object.assign(venueMeta, { boxAt: BOX_AT, boxEnd: BOX_END, scanAt: SCAN_AT, dropAt: DROP_AT })
+
+  /* --------------------------------------- your pass: ticket + wristband */
+  // held in front of the camera (first person), so they live in camera space
+  scene.add(camera)
+  const ticketTex = canvasTex(1024, 470, (g) => {
+    const W = 1024
+    const H = 470
+    g.fillStyle = '#000'
+    g.beginPath()
+    g.roundRect(0, 0, W, H, 28)
+    g.fill()
+    // lime spine + hairline border
+    g.fillStyle = '#B9F36A'
+    g.fillRect(0, 0, 22, H)
+    g.strokeStyle = 'rgba(185,243,106,0.55)'
+    g.lineWidth = 3
+    g.beginPath()
+    g.roundRect(8, 8, W - 16, H - 16, 22)
+    g.stroke()
+    drawLogo(g, 70, 54, 330)
+    g.fillStyle = 'rgba(245,244,239,0.55)'
+    g.font = `600 22px ${FONT}`
+    g.fillText('PRESENTS AN OPEN-AIR PRODUCTION', 72, 210)
+    g.fillStyle = '#B9F36A'
+    g.font = `800 92px ${FONT}`
+    g.fillText('ALL ACCESS', 66, 318)
+    g.fillStyle = 'rgba(245,244,239,0.8)'
+    g.font = `600 26px ${FONT}`
+    g.fillText('ADMIT ONE   ·   GATE A   ·   NO RE-ENTRY', 72, 380)
+    g.fillStyle = 'rgba(245,244,239,0.4)'
+    g.font = `500 20px ${FONT}`
+    g.fillText('Nº RLM-0001-0427', 72, 425)
+    // perforation + stub with barcode
+    g.strokeStyle = 'rgba(245,244,239,0.35)'
+    g.setLineDash([10, 10])
+    g.beginPath()
+    g.moveTo(770, 24)
+    g.lineTo(770, H - 24)
+    g.stroke()
+    g.setLineDash([])
+    let x = 812
+    let s = 7
+    while (x < 980) {
+      s = (s * 9301 + 49297) % 233280
+      const w = 2 + (s % 5)
+      g.fillStyle = 'rgba(245,244,239,0.85)'
+      g.fillRect(x, 70, w, 250)
+      x += w + 3 + ((s >> 3) % 4)
+    }
+    g.save()
+    g.translate(900, 410)
+    g.fillStyle = '#B9F36A'
+    g.font = `700 24px ${FONT}`
+    g.textAlign = 'center'
+    g.fillText('RAINLIFE MEDIA', 0, 0)
+    g.restore()
+  })
+  const ticket = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.17, 0.078),
+    new THREE.MeshBasicMaterial({ map: ticketTex, transparent: true, toneMapped: false, color: new THREE.Color(0.82, 0.82, 0.82), side: THREE.DoubleSide, fog: false }),
+  )
+  const bandTex = canvasTex(1024, 64, (g) => {
+    g.fillStyle = '#B9F36A'
+    g.fillRect(0, 0, 1024, 64)
+    g.fillStyle = '#0a0a0a'
+    g.font = `800 30px ${FONT}`
+    g.textBaseline = 'middle'
+    let x = 12
+    for (let i = 0; i < 4; i++) {
+      g.fillText('RAINLIFE MEDIA', x, 33)
+      x += g.measureText('RAINLIFE MEDIA').width + 18
+      g.fillText('•  ALL ACCESS  •', x, 33)
+      x += g.measureText('•  ALL ACCESS  •').width + 18
+    }
+  })
+  bandTex.wrapS = THREE.RepeatWrapping
+  const band = new THREE.Group()
+  {
+    const loop = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.034, 0.034, 0.021, 48, 1, true, 0, Math.PI * 2),
+      new THREE.MeshBasicMaterial({ map: bandTex, side: THREE.DoubleSide, toneMapped: false, color: new THREE.Color(0.8, 0.8, 0.8), fog: false }),
+    )
+    // the clasp / tag
+    const tag = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.026, 0.006), new THREE.MeshBasicMaterial({ color: 0x111111, fog: false }))
+    tag.position.set(0, 0, 0.036)
+    band.add(loop, tag)
+  }
+  ticket.visible = band.visible = false
+  ticket.renderOrder = band.renderOrder = 10
+  camera.add(ticket, band)
+  const pA = new THREE.Vector3()
+  const pB = new THREE.Vector3()
+  const qA = new THREE.Quaternion()
+  const qB = new THREE.Quaternion()
+  /** pose an item in camera space between a start and end pose */
+  const pose = (o: THREE.Object3D, k: number, from: number[], to: number[]) => {
+    pA.set(from[0], from[1], from[2])
+    pB.set(to[0], to[1], to[2])
+    qA.setFromEuler(e4.set(from[3], from[4], from[5]))
+    qB.setFromEuler(e4.set(to[3], to[4], to[5]))
+    o.position.lerpVectors(pA, pB, k)
+    o.quaternion.slerpQuaternions(qA, qB, k)
+  }
+
+  /* ------------------------------------------------------- post (desktop) */
+  let composer: EffectComposer | null = null
+  if (!mobile) {
+    composer = new EffectComposer(renderer)
+    composer.addPass(new RenderPass(scene, camera))
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.38, 0.9))
+    composer.addPass(new OutputPass())
+  }
+
+  /* ---------------------------------------------------------- simulation */
+  let lastIntro = -1
+  let lastScroll = 0
+  let flash = 0
+  let laserAmt = 0
+  let lastBurst = -100
+  const sectionColor = LIME.clone()
+  const tunnelCol = new THREE.Color()
+  const tmpC = new THREE.Color()
+  const m4 = new THREE.Matrix4()
+  const q4 = new THREE.Quaternion()
+  const e4 = new THREE.Euler()
+  const one = new THREE.Vector3(1, 1, 1)
+  const vv = new THREE.Vector3()
+  const vs = new THREE.Vector3()
+  const UP = new THREE.Vector3(0, 1, 0)
+  const zero = new THREE.Vector3(0, 0, 0)
+
+  const burst = (t: number, confettiToo: boolean) => {
+    lastBurst = t
+    flash = 1
+    // CO2 jets fire straight up from the stage lip
+    for (let i = 0; i < CO2; i++) {
+      const jx = JETS[i % JETS.length]
+      co2Pos.set([jx + rnd(-0.2, 0.2), 1.9, -36 + rnd(-0.2, 0.2)], i * 3)
+      co2Vel.set([rnd(-0.8, 0.8), rnd(9, 15), rnd(-0.4, 1.2)], i * 3)
+      co2Life[i] = rnd(1.1, 1.9) + (i / CO2) * 0.25
+    }
+    if (!confettiToo) return
+    // confetti cannons shoot out over the crowd
+    for (let i = 0; i < CONF; i++) {
+      const side = i % 2 ? 1 : -1
+      cPos.set([side * rnd(4, 12), 2.2, -36], i * 3)
+      cVel.set([rnd(-3, 3) - side * 1.2, rnd(9, 15), rnd(5, 12)], i * 3)
+      cRot.set([rnd(0, 6), rnd(0, 6), rnd(0, 6)], i * 3)
+      cLife[i] = rnd(6, 10)
+    }
+  }
+
+  const frame = (t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }) => {
+    const intro = clamp01(input.intro)
+    const scroll = clamp01(input.scroll)
+    const beat = (t * BPM) / 60
+    const bf = beat - Math.floor(beat)
+    const pulse = Math.exp(-bf * 5)
+    const section = Math.max(0, Math.floor(beat / 16))
+    tmpC.copy(SECTION_COLORS[section % SECTION_COLORS.length])
+    sectionColor.lerp(tmpC, Math.min(1, dt * 1.5))
+    // arena energy: subdued until you step out of the tunnel
+    const reveal = sstep(DROP_AT - 0.08, DROP_AT + 0.04, intro)
+    const energy = lerp(0.3, 1, reveal) * (1 + scroll * 0.25)
+
+    // the drop: once on the way in, again at the second hero caption, CO2 now and then
+    if (lastIntro >= 0 && lastIntro < DROP_AT && intro >= DROP_AT) burst(t, true)
+    if (lastScroll < 0.66 && scroll >= 0.66) burst(t, true)
+    if (intro >= 1 && t - lastBurst > 24) burst(t, false)
+    lastIntro = intro
+    lastScroll = scroll
+    flash = Math.max(0, flash - dt * 1.6)
+    renderer.toneMappingExposure = 1 + flash * 0.25
+
+    /* camera */
+    const walked = placeCamera(intro, camPos)
+    if (intro >= 1 && scroll > 0) cranePath.getPointAt(sstep(0, 0.8, scroll), camPos)
+    // standing still at the window and once settled in the crowd
+    const atWindow = sstep(BOX_AT - 0.04, BOX_AT, intro) * (1 - sstep(BOX_END, BOX_END + 0.04, intro))
+    const walking = (1 - atWindow) * (1 - sstep(0.9, 0.98, intro))
+    const stepPh = walked * 2.3
+    camPos.y += Math.abs(Math.sin(stepPh)) * 0.05 * walking - 0.025 * walking
+    camPos.x += Math.sin(stepPh * 0.5) * 0.03 * walking
+    // idle breathing while you wait at the counter
+    camPos.y += Math.sin(t * 1.6) * 0.006 * atWindow
+    // gaze: up at the banners and gate, level in the tunnel, then the stage
+    const z = camPos.z
+    const gazeY = lerp(lerp(3.9, 2.0, sstep(27, 19, z)), stageFocus.y, sstep(8, -1, z))
+    look.set(0, gazeY, z - 14)
+    // turn to the box office window
+    const face = sstep(BOX_AT - 0.08, BOX_AT - 0.01, intro) * (1 - sstep(BOX_END - 0.01, BOX_END + 0.06, intro))
+    look.lerp(boothLook, face)
+    // glance down-right at the scanner as the wristband is checked
+    const glance = sstep(SCAN_AT - 0.04, SCAN_AT, intro) * (1 - sstep(SCAN_AT + 0.025, SCAN_AT + 0.065, intro))
+    look.lerp(scannerAt, glance * 0.85)
+    look.lerp(stageFocus, sstep(5, -3.5, z))
+    // desktop hero: frame the stage to the right of the headline
+    const settled = sstep(Math.max(DROP_AT, 0.9), 1, intro)
+    if (camera.aspect > 1.1) look.x += -7.5 * settled * (1 - scroll * 0.6)
+    look.x += pointer.x * 2.4 * settled
+    look.y += pointer.y * 1.2 * settled
+    camera.position.copy(camPos)
+    camera.lookAt(look)
+    camera.rotateZ(Math.sin(stepPh * 0.5) * 0.004 * walking)
+    sky.position.copy(camPos)
+
+    /* your pass: handed through the window, held, scanned, put away */
+    const hp = clamp01((intro - BOX_AT) / (BOX_END - BOX_AT))
+    const sway = (k: THREE.Object3D) => {
+      k.position.x += Math.sin(t * 1.3) * 0.003
+      k.position.y += Math.sin(t * 1.7) * 0.002 + Math.abs(Math.sin(stepPh)) * 0.006 * walking
+    }
+    // ticket: slides across the counter toward you, you lift it to read, then pocket it
+    ticket.visible = intro > BOX_AT + 0.02 && intro < SCAN_AT && intro < 1
+    if (ticket.visible) {
+      const k = sstep(0.12, 0.5, hp)
+      pose(ticket, k, [0.32, -0.34, -1.25, -1.35, 0.4, 0.1], [-0.035, -0.072, -0.36, -0.26, 0.08, 0.05])
+      const away = sstep(BOX_END + 0.02, BOX_END + 0.09, intro)
+      ticket.position.y -= away * 0.35
+      ticket.rotation.x -= away * 0.6
+      sway(ticket)
+    }
+    // wristband: follows the ticket, then raised to the scanner at the gate
+    band.visible = intro > BOX_AT + 0.08 && intro < SCAN_AT + 0.09 && intro < 1
+    if (band.visible) {
+      const k = sstep(0.45, 0.8, hp)
+      pose(band, k, [0.36, -0.36, -1.2, 0.2, 0, 0.2], [0.085, -0.098, -0.37, 0.95, 0.3, -0.35])
+      const lift = glance
+      band.position.x += lift * 0.03
+      band.position.y += lift * 0.06
+      band.rotation.x += lift * 0.3
+      const done = sstep(SCAN_AT + 0.03, SCAN_AT + 0.08, intro)
+      band.position.y -= done * 0.3
+      sway(band)
+    }
+
+    /* walk-in: guests ahead, wristband scan */
+    for (let i = 0; i < G; i++) {
+      const g = guests[i]
+      const z = camPos.z - g.lead - g.pull * intro
+      const gone = z < -7 // they've merged into the crowd
+      // stride phase follows distance travelled, so feet don't skate
+      const ph = (36 - z) * 2.4 + g.ph
+      const bob = Math.abs(Math.cos(ph)) * 0.04
+      const x = g.x + Math.sin(ph) * 0.03
+      vv.set(x, gone ? -10 : bob, z)
+      q4.setFromEuler(e4.set(0, Math.PI + Math.sin(ph) * 0.06, Math.sin(ph) * 0.025))
+      vs.setScalar(gone ? 0.0001 : g.s)
+      m4.compose(vv, q4, vs)
+      guestMesh.setMatrixAt(i, m4)
+      const sw = Math.sin(ph)
+      // legs (hip at 0.84) and arms (shoulder at 1.44), opposite phase
+      const limbs: [number, number, number, number, number][] = [
+        [-0.11, 0.84, sw * 0.5, 0.085, 0.4],
+        [0.11, 0.84, -sw * 0.5, 0.085, 0.4],
+        [-0.3, 1.44, -sw * 0.4, 0.055, 0.28],
+        [0.3, 1.44, sw * 0.4, 0.055, 0.28],
+      ]
+      limbs.forEach(([lx, ly, rot, r, len], k) => {
+        vv.set(x + lx * g.s, (gone ? -10 : bob) + ly * g.s, z)
+        q4.setFromEuler(e4.set(rot, 0, lx > 0 ? 0.06 : -0.06))
+        vs.set(r * g.s, len * g.s, r * g.s)
+        if (gone) vs.setScalar(0.0001)
+        m4.compose(vv, q4, vs)
+        guestLimbs.setMatrixAt(i * 4 + k, m4)
+      })
+    }
+    guestMesh.instanceMatrix.needsUpdate = true
+    guestLimbs.instanceMatrix.needsUpdate = true
+    const scan = sstep(SCAN_AT - 0.012, SCAN_AT, intro) * (1 - sstep(SCAN_AT + 0.04, SCAN_AT + 0.1, intro))
+    scannerMat.color.copy(LIME).multiplyScalar(0.5 + scan * 5 * (0.6 + 0.4 * Math.sin(t * 40)))
+    scanLight.intensity = scan * 6
+
+    /* tunnel chase */
+    tunnelCol.setRGB(0, 0, 0)
+    for (let i = 0; i < ARCHES; i++) {
+      // a pulse of light runs from the entrance toward the stage every two beats
+      const ph = (((beat / 2 - i / ARCHES) % 1) + 1) % 1
+      const k = 0.12 + Math.exp(-ph * 5) * 1.1
+      tmpC.copy(i > ARCHES - 3 ? WHITE : LIME).multiplyScalar(k * 1.5)
+      for (let j = 0; j < 3; j++) archMesh.setColorAt(i * 3 + j, tmpC)
+      tunnelCol.r += tmpC.r / ARCHES
+      tunnelCol.g += tmpC.g / ARCHES
+      tunnelCol.b += tmpC.b / ARCHES
+    }
+    archMesh.instanceColor!.needsUpdate = true
+    groundMat.uniforms.uTunnel.value.copy(tunnelCol)
+
+    /* LED wall */
+    const wallE = energy * (0.85 + 0.15 * pulse)
+    for (const mat of [wallMat, sideMat]) {
+      const u = mat.uniforms
+      u.uTime.value = t
+      u.uBeat.value = beat
+      u.uFlash.value = flash
+      u.uE.value = wallE
+      u.uA.value.copy(sectionColor)
+    }
+    wallMat.uniforms.uLogo.value = sstep(DROP_AT - 0.05, DROP_AT + 0.02, intro) * (1 - sstep(0.985, 1, intro))
+    groundMat.uniforms.uWall.value.copy(sectionColor).multiplyScalar(wallE * (0.6 + 0.4 * pulse) + flash * 0.4)
+    skyMat.uniforms.uGlow.value.copy(sectionColor).multiplyScalar(0.12 * energy)
+    washA.color.copy(sectionColor)
+    washA.intensity = 60 * energy * (0.7 + 0.3 * pulse)
+    washB.intensity = 50 * energy
+
+    /* moving heads */
+    const pattern = section % 3
+    let pool = 0
+    for (const h of heads) {
+      const n = h.i
+      if (h.kind === 'truss') {
+        const f = n / (TRUSS_N - 1) - 0.5
+        let pan = 0
+        let tilt = 0.6
+        if (pattern === 0) {
+          pan = f * 1.3 * Math.sin((beat * Math.PI) / 8)
+          tilt = 0.55 + 0.25 * Math.sin((beat * Math.PI) / 4 + n * 0.3)
+        } else if (pattern === 1) {
+          pan = Math.sin((beat * Math.PI) / 4 + n * 0.55) * 0.5
+          tilt = 0.75 + 0.3 * Math.cos((beat * Math.PI) / 4 + n * 0.55)
+        } else {
+          pan = (n % 2 ? 1 : -1) * 0.65 * Math.sin((beat * Math.PI) / 8)
+          tilt = 0.45 + 0.15 * Math.sin(beat * Math.PI)
+        }
+        h.aim.set(Math.sin(pan) * Math.sin(tilt), -Math.cos(tilt), Math.cos(pan) * Math.sin(tilt))
+      } else if (h.kind === 'floor') {
+        const sw = Math.sin((beat * Math.PI) / 8 + n * 0.9)
+        h.aim.set(sw * 0.55, 1, 0.25 + 0.2 * Math.cos((beat * Math.PI) / 4 + n)).normalize()
+      } else {
+        h.aim.set(Math.sin(t * 0.17 + n * 1.7) * 0.45, 1, -0.15 + Math.cos(t * 0.13 + n) * 0.25).normalize()
+      }
+      h.dir.lerp(h.aim, Math.min(1, dt * 5)).normalize()
+      h.beam.quaternion.setFromUnitVectors(DOWN, h.dir)
+      let len = h.kind === 'sky' ? 220 : 46
+      if (h.dir.y < -0.05) len = Math.min(len, h.pos.y / -h.dir.y)
+      const rad = h.radius * len
+      h.beam.scale.set(rad, len, rad)
+
+      // pattern 2 is a chase: alternate fixtures blink on the beat
+      const chasing = pattern === 2 && h.kind === 'truss'
+      const chaseOn = chasing && (Math.floor(beat) + n) % 2 !== 0 ? 0.25 : 1
+      const intensity =
+        h.kind === 'sky' ? lerp(1.3, 0.55, reveal) : energy * (0.55 + 0.45 * pulse) * chaseOn + flash * 0.3
+      const color = h.kind === 'sky' || n % 2 ? WHITE : sectionColor
+      h.mat.uniforms.uColor.value.copy(color)
+      h.mat.uniforms.uI.value = intensity
+      ;(h.halo.material as THREE.SpriteMaterial).color.copy(color).multiplyScalar(1.3 * intensity)
+      h.halo.scale.setScalar(h.kind === 'sky' ? 0 : (h.kind === 'truss' ? 0.9 : 0.6) + intensity * 0.5)
+
+      if (h.kind === 'truss' && pool < POOLS && h.dir.y < -0.05) {
+        const tt = h.pos.y / -h.dir.y
+        groundMat.uniforms.uPools.value[pool].set(h.pos.x + h.dir.x * tt, 0, h.pos.z + h.dir.z * tt, intensity)
+        groundMat.uniforms.uPoolCol.value[pool].copy(color)
+        pool++
+      }
+    }
+    for (; pool < POOLS; pool++) groundMat.uniforms.uPools.value[pool].w = 0
+
+    /* lasers: on after the drop, then alternating sections */
+    const laserTarget = reveal * (Math.floor(beat / 32) % 2 === 0 || t - lastBurst < 8 ? 1 : 0)
+    laserAmt = lerp(laserAmt, laserTarget, Math.min(1, dt * 3))
+    const spread = 0.9 + 0.5 * Math.sin((beat * Math.PI) / 16)
+    LASER_SRC.forEach((src, s) => {
+      for (let j = 0; j < PER_SRC; j++) {
+        const idx = s * PER_SRC + j
+        const yaw = (j / (PER_SRC - 1) - 0.5) * spread + Math.sin((beat * Math.PI) / 8 + s) * 0.35
+        const pitch = s === 2 ? -0.1 - 0.08 * Math.sin((beat * Math.PI) / 4) : 0.05 + 0.12 * Math.sin((beat * Math.PI) / 4 + s * 1.3)
+        vv.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+        q4.setFromUnitVectors(UP, vv)
+        const on = laserAmt > 0.02 ? 1 : 0
+        vs.set(on, 95 * on, on)
+        m4.compose(src, q4, vs)
+        lasers.setMatrixAt(idx, m4)
+        tmpC.copy(s === 2 ? WHITE : LIME).multiplyScalar(laserAmt * (0.9 + 0.8 * pulse) * 1.6)
+        lasers.setColorAt(idx, tmpC)
+      }
+    })
+    lasers.instanceMatrix.needsUpdate = true
+    lasers.instanceColor!.needsUpdate = true
+
+    /* crowd */
+    let a = 0
+    let ph = 0
+    const hype = lerp(0.35, 1, reveal) + flash * 0.6
+    for (let i = 0; i < N; i++) {
+      const p = people[i]
+      const bounce = Math.pow(Math.abs(Math.sin(beat * Math.PI + p.ph * 0.15)), 3) * p.jump * hype
+      vv.set(p.x, bounce, p.z)
+      vs.set(p.s, p.s, p.s)
+      m4.compose(vv, q4.identity(), vs)
+      crowd.setMatrixAt(i, m4)
+      for (let k = 0; k < p.arms; k++) {
+        const side = k === 0 ? 1 : -1
+        const sway = 0.12 + 0.36 * (0.5 + 0.5 * Math.sin(beat * Math.PI * 0.5 + p.ph))
+        e4.set(0, 0, -side * sway) // arm leans outward from the shoulder, waving to the beat
+        q4.setFromEuler(e4)
+        vv.set(p.x + side * 0.2 * p.s, 1.15 * p.s + bounce, p.z)
+        m4.compose(vv, q4, vs)
+        arms.setMatrixAt(a++, m4)
+        if (k === 0 && p.phone) {
+          vv.set(p.x + side * 0.2 * p.s - Math.sin(e4.z) * 0.6, 1.15 * p.s + bounce + Math.cos(e4.z) * 0.6, p.z)
+          m4.compose(vv, q4.identity(), one)
+          phones.setMatrixAt(ph++, m4)
+        }
+      }
+    }
+    for (; ph < phones.count; ph++) phones.setMatrixAt(ph, m4.compose(zero, q4.identity(), zero))
+    crowd.instanceMatrix.needsUpdate = true
+    arms.instanceMatrix.needsUpdate = true
+    phones.instanceMatrix.needsUpdate = true
+
+    /* confetti */
+    for (let i = 0; i < CONF; i++) {
+      if (cLife[i] <= 0) {
+        m4.compose(zero, q4.identity(), zero)
+        confetti.setMatrixAt(i, m4)
+        continue
+      }
+      cLife[i] -= dt
+      const o = i * 3
+      cVel[o + 1] -= 9.8 * 0.55 * dt
+      cVel[o] *= 1 - 1.6 * dt
+      cVel[o + 1] = Math.max(cVel[o + 1], -1.4 - (i % 5) * 0.12) // flutter terminal velocity
+      cVel[o + 2] *= 1 - 1.2 * dt
+      cPos[o] += (cVel[o] + Math.sin(t * 3 + i) * 0.6) * dt
+      cPos[o + 1] += cVel[o + 1] * dt
+      cPos[o + 2] += cVel[o + 2] * dt
+      if (cPos[o + 1] < 0.02) {
+        cPos[o + 1] = 0.02
+        cLife[i] = Math.min(cLife[i], 1.2)
+      }
+      cRot[o] += dt * 4
+      cRot[o + 1] += dt * 3
+      e4.set(cRot[o], cRot[o + 1], cRot[o + 2])
+      q4.setFromEuler(e4)
+      vv.set(cPos[o], cPos[o + 1], cPos[o + 2])
+      m4.compose(vv, q4, one)
+      confetti.setMatrixAt(i, m4)
+    }
+    confetti.instanceMatrix.needsUpdate = true
+
+    /* CO2 */
+    for (let i = 0; i < CO2; i++) {
+      const o = i * 3
+      if (co2Life[i] <= 0) {
+        co2Col[o] = co2Col[o + 1] = co2Col[o + 2] = 0
+        continue
+      }
+      co2Life[i] -= dt
+      co2Vel[o + 1] *= 1 - 1.8 * dt
+      co2Vel[o] += rnd(-1, 1) * dt * 4
+      co2Pos[o] += co2Vel[o] * dt
+      co2Pos[o + 1] += co2Vel[o + 1] * dt
+      co2Pos[o + 2] += co2Vel[o + 2] * dt
+      const fade = Math.min(1, co2Life[i] * 0.9) * 0.055
+      co2Col[o] = co2Col[o + 1] = co2Col[o + 2] = fade
+    }
+    co2Geo.attributes.position.needsUpdate = true
+    co2Geo.attributes.color.needsUpdate = true
+
+    if (composer) composer.render(dt)
+    else renderer.render(scene, camera)
+  }
+
+  const resize = (w: number, h: number) => {
+    renderer.setSize(w, h, false)
+    composer?.setSize(w, h)
+    camera.aspect = w / h
+    camera.fov = camera.aspect < 0.8 ? 68 : camera.aspect < 1.2 ? 60 : 52
+    camera.updateProjectionMatrix()
+  }
+
+  const dispose = () => {
+    scene.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      mesh.geometry?.dispose()
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose())
+      else mat?.dispose()
+    })
+    textures.forEach((t) => t.dispose())
+    composer?.dispose()
+    renderer.dispose()
+    renderer.forceContextLoss()
+  }
+
+  // compile every shader up front so the walk-in never hitches on first sight of the stage
+  resize(canvas.clientWidth || 1280, canvas.clientHeight || 720)
+  renderer.compile(scene, camera)
+
+  return { canvas, frame, resize, dispose }
+}

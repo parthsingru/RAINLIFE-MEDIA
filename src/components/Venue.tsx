@@ -1,0 +1,120 @@
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { isTouch, prefersReducedMotion } from '../lib/gsap'
+import { LOGO_SRC } from '../lib/site'
+import { setVenueStatus, venueInput } from '../lib/venue'
+
+/**
+ * Full-bleed host for the 3D venue (src/three/venue.ts). three.js loads lazily;
+ * the scene renders only while the hero is on screen and the tab is visible.
+ * Reduced motion: one settled still frame. No WebGL: a soft stage-light gradient.
+ */
+export default function Venue({ intensity }: { intensity: MutableRefObject<number> }) {
+  const host = useRef<HTMLDivElement>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    const el = host.current
+    if (!el) return
+    const reduced = prefersReducedMotion()
+    const mobile = isTouch() || window.innerWidth < 768
+    let alive = true
+    let raf = 0
+    let onScreen = true
+    let dispose: (() => void) | null = null
+    const pointer = { x: 0, y: 0 }
+    const target = { x: 0, y: 0 }
+    const onMove = (e: PointerEvent) => {
+      target.x = (e.clientX / window.innerWidth - 0.5) * 2
+      target.y = -(e.clientY / window.innerHeight - 0.5) * 2
+    }
+
+    import('../three/venue')
+      .then(async ({ createVenue }) => {
+        const venue = await createVenue({ mobile, logoUrl: LOGO_SRC })
+        if (!alive) {
+          venue.dispose()
+          return
+        }
+        const { canvas } = venue
+        canvas.setAttribute('aria-hidden', 'true')
+        canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block'
+        el.appendChild(canvas)
+        const resize = () => venue.resize(el.clientWidth || 1, el.clientHeight || 1)
+        resize()
+        const ro = new ResizeObserver(resize)
+        ro.observe(el)
+
+        let last = performance.now()
+        let time = 0
+        const frame = (now: number) => {
+          // rAF timestamps can be slightly older than performance.now() — never step backwards
+          const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
+          last = now
+          time += dt
+          pointer.x += (target.x - pointer.x) * 0.05
+          pointer.y += (target.y - pointer.y) * 0.05
+          venue.frame(time, dt, venueInput, pointer)
+          if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
+        }
+        const play = () => {
+          cancelAnimationFrame(raf)
+          last = performance.now()
+          if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
+        }
+
+        if (reduced) {
+          // settle the show for a few simulated seconds, then hold one frame
+          for (let i = 0; i < 90; i++) venue.frame(8 + i / 30, 1 / 30, { intro: 1, scroll: 0 }, pointer)
+        } else {
+          venue.frame(0, 1 / 60, venueInput, pointer)
+          play()
+          if (!mobile) window.addEventListener('pointermove', onMove, { passive: true })
+        }
+
+        const io = new IntersectionObserver(([e]) => {
+          onScreen = e.isIntersecting
+          if (!reduced) play()
+        })
+        io.observe(el)
+        const onVis = () => !reduced && play()
+        document.addEventListener('visibilitychange', onVis)
+
+        dispose = () => {
+          cancelAnimationFrame(raf)
+          io.disconnect()
+          ro.disconnect()
+          document.removeEventListener('visibilitychange', onVis)
+          window.removeEventListener('pointermove', onMove)
+          venue.dispose()
+          canvas.remove()
+        }
+        el.dataset.ready = '1'
+        setVenueStatus('ready')
+      })
+      .catch(() => {
+        if (!alive) return
+        setFailed(true)
+        setVenueStatus('failed')
+      })
+
+    return () => {
+      alive = false
+      dispose?.()
+    }
+  }, [])
+
+  return (
+    <div ref={host} className="absolute inset-0 overflow-hidden" aria-hidden="true">
+      {failed && (
+        <div
+          className="absolute inset-0"
+          style={{
+            opacity: 0.6 + intensity.current * 0.4,
+            background:
+              'radial-gradient(60% 50% at 70% 40%, rgba(185,243,106,0.18), transparent 70%), radial-gradient(50% 40% at 30% 60%, rgba(123,92,255,0.14), transparent 70%)',
+          }}
+        />
+      )}
+    </div>
+  )
+}
