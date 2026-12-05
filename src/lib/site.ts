@@ -94,9 +94,6 @@ export const IPS: IP[] = [
     tones: ['#f8075f', '#ffe100'],
     media: [
       { src: 'loop.mp4', poster: 'loop-poster.webp', alt: 'Rangrez Holi highlights: colour cannons, confetti and a dancing crowd' },
-      { src: '01-stage.webp', alt: 'Rangrez Holi main stage under the striped colour canopy, with the crowd below' },
-      { src: '02-crowd.webp', alt: 'Friends covered in Holi colours cheering at Rangrez Holi' },
-      { src: '03-rangrez-2025.webp', alt: 'The Rangrez 2025 stage set' },
     ],
   },
   {

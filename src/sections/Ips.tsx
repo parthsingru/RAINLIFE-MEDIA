@@ -448,7 +448,7 @@ export default function Ips({ ready }: { ready: boolean }) {
                     className={`rounded-full border px-3 py-1 text-[0.65rem] font-medium uppercase tracking-[0.18em] ${ip.media.length ? "border-lime/50 text-lime" : "border-paper/20 text-paper/55"}`}
                   >
                     {ip.media.length
-                      ? `${ip.media.length} frames`
+                      ? ip.media.length === 1 ? (/\.(mp4|webm)$/i.test(ip.media[0].src) ? 'Film' : '1 frame') : `${ip.media.length} frames`
                       : "3D preview"}
                   </span>
                   <ArrowUpRight
