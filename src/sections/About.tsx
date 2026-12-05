@@ -4,6 +4,8 @@ import { useReveal } from '../lib/useReveal'
 import Words from '../components/Words'
 import ThreeStage from '../components/ThreeStage'
 import PulseField from '../components/PulseField'
+import InstagramPost from '../components/InstagramPost'
+import { IG_POSTS, INSTAGRAM_URL } from '../lib/site'
 
 const DISCIPLINES = [
   'Events & Experiences',
@@ -128,6 +130,39 @@ export default function About({ ready }: { ready: boolean }) {
             <span className="eyebrow hidden text-[0.6rem] md:inline">Real-time 3D</span>
           </figcaption>
         </figure>
+
+        {/* Ideas in motion, for real: straight from @rainlifemedia */}
+        <div className="mt-16 grid gap-10 md:mt-24 md:grid-cols-12 md:gap-8">
+          <div className="md:col-span-4">
+            <p data-reveal className="eyebrow flex items-center gap-3 text-lime/80">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime opacity-70" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-lime" />
+              </span>
+              Ideas in motion — on Instagram
+            </p>
+            <p data-reveal data-delay="0.08" className="display mt-6 max-w-[11ch] text-5xl md:text-[4vw]">
+              Fresh from <span className="text-lime">the feed.</span>
+            </p>
+            <a
+              data-reveal
+              data-delay="0.16"
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-cursor="hover"
+              className="mt-8 inline-flex items-center gap-2.5 rounded-full border border-paper/20 px-5 py-3 text-sm font-medium transition-colors duration-300 hover:border-lime hover:bg-lime hover:text-ink"
+            >
+              Follow @rainlifemedia
+              <span className="sr-only">(opens Instagram in a new tab)</span>
+            </a>
+          </div>
+          {IG_POSTS.map((p, i) => (
+            <div key={p.code} data-reveal data-delay={String(0.1 + i * 0.12)} className={`md:col-span-4 ${i === 1 ? 'md:mt-24' : ''}`}>
+              <InstagramPost code={p.code} label={p.label} />
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="overflow-hidden border-y border-paper/10 py-6 md:py-8" aria-label="Our disciplines">

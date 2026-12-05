@@ -1,4 +1,10 @@
 export const INSTAGRAM_URL = 'https://www.instagram.com/rainlifemedia/?hl=en'
+
+/** Instagram posts embedded in "Ideas in motion" (shown via Instagram's embed, never downloaded). */
+export const IG_POSTS = [
+  { code: 'DgaGOjcjX0Y', label: 'Rainlife Media × Raasta Nagpur' },
+  { code: 'DghDNaQCKwP', label: 'Winter Yard Festival × Rainlife Media' },
+] as const
 export const LOGO_SRC = `${import.meta.env.BASE_URL}img/rainlife-media-logo.jpg`
 
 export const NAV_LINKS = [
