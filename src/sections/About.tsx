@@ -72,8 +72,11 @@ export default function About({ ready }: { ready: boolean }) {
             <defs>
               <path id="about-ring" d="M100,100 m-78,0 a78,78 0 1,1 156,0 a78,78 0 1,1 -156,0" />
             </defs>
-            <text className="fill-paper/70" style={{ fontSize: 13.5, letterSpacing: '0.32em', fontWeight: 600 }}>
-              <textPath href="#about-ring">RAINLIFE MEDIA • IDEAS IN MOTION • ONE ROOF •</textPath>
+            {/* textLength spreads the phrase evenly over the whole circle (2π·78 ≈ 490), so its end never runs into its start */}
+            <text className="fill-paper/70" style={{ fontSize: 12.5, fontWeight: 600 }}>
+              <textPath href="#about-ring" textLength="486" lengthAdjust="spacing">
+                RAINLIFE MEDIA • IDEAS IN MOTION • ONE ROOF •
+              </textPath>
             </text>
           </svg>
           <span className="absolute inset-0 m-auto h-4 w-4 rounded-full bg-lime shadow-[0_0_30px_8px_rgba(185,243,106,0.45)]" />
