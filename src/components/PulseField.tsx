@@ -31,6 +31,10 @@ export default function PulseField({ className = '' }: { className?: string }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
 
+    // dots are grouped into a few brightness levels so a frame is ~16 fills, not one per dot
+    const LEVELS = 8
+    const lime = Array.from({ length: LEVELS }, () => new Path2D())
+    const paper = Array.from({ length: LEVELS }, () => new Path2D())
     const draw = (t: number) => {
       ctx.clearRect(0, 0, w, h)
       const gap = w < 700 ? 26 : 30
@@ -38,27 +42,44 @@ export default function PulseField({ className = '' }: { className?: string }) {
       const sx = w * (0.68 + 0.18 * Math.sin(t * 0.00011))
       const sy = h * (0.5 + 0.28 * Math.sin(t * 0.00022))
       pointer.k += ((pointer.x > -999 ? 1 : 0) - pointer.k) * 0.05
+      const pk = pointer.k > 0.01
+      for (let i = 0; i < LEVELS; i++) {
+        lime[i] = new Path2D()
+        paper[i] = new Path2D()
+      }
       for (let y = gap / 2; y < h; y += gap) {
         for (let x = gap / 2; x < w; x += gap) {
           const d = Math.hypot(x - sx, y - sy)
           let wave = Math.sin(d * 0.032 - t * 0.0022) * Math.exp(-d * 0.0016)
-          if (pointer.k > 0.01) {
+          if (pk) {
             const pd = Math.hypot(x - pointer.x, y - pointer.y)
             wave += pointer.k * Math.sin(pd * 0.05 - t * 0.004) * Math.exp(-pd * 0.006)
           }
-          const crest = Math.max(0, wave)
+          const crest = Math.min(1, Math.max(0, wave))
+          const lvl = Math.min(LEVELS - 1, Math.floor(crest * LEVELS))
           const r = 0.7 + crest * 2.2
-          const a = 0.07 + crest * 0.75
-          ctx.fillStyle = crest > 0.35 ? `rgba(185,243,106,${a})` : `rgba(245,244,239,${a * 0.6})`
-          ctx.beginPath()
-          ctx.arc(x, y + wave * 4, r, 0, Math.PI * 2)
-          ctx.fill()
+          const path = crest > 0.35 ? lime[lvl] : paper[lvl]
+          const cy = y + wave * 4
+          path.moveTo(x + r, cy)
+          path.arc(x, cy, r, 0, Math.PI * 2)
         }
+      }
+      for (let i = 0; i < LEVELS; i++) {
+        const a = 0.07 + ((i + 0.5) / LEVELS) * 0.75
+        ctx.fillStyle = `rgba(185,243,106,${a})`
+        ctx.fill(lime[i])
+        ctx.fillStyle = `rgba(245,244,239,${a * 0.6})`
+        ctx.fill(paper[i])
       }
     }
 
+    // ~40 fps is plenty for a slow ripple and halves the work next to the 3D hero
+    let lastDraw = 0
     const loop = (t: number) => {
-      draw(t)
+      if (t - lastDraw > 24) {
+        lastDraw = t
+        draw(t)
+      }
       if (visible && !reduced) raf = requestAnimationFrame(loop)
     }
 

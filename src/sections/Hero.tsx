@@ -67,7 +67,7 @@ export default function Hero({ ready }: { ready: boolean }) {
           },
         },
       })
-      tl.to(q('[data-hero-title]'), { yPercent: -18, scale: 0.92, opacity: 0, filter: 'blur(10px)', duration: 0.34 }, 0)
+      tl.to(q('[data-hero-title]'), { yPercent: -18, scale: 0.92, opacity: 0, duration: 0.34 }, 0)
         .to(q('[data-hero-meta]'), { opacity: 0, y: -30, duration: 0.2 }, 0)
         // dim the show slightly behind the story captions
         .to(q('[data-hero-dim]'), { opacity: 0.45, duration: 0.3 }, 0.3)
@@ -111,7 +111,7 @@ export default function Hero({ ready }: { ready: boolean }) {
           <div data-hero-dim className="pointer-events-none absolute inset-0 bg-ink opacity-0" />
         </div>
 
-        <div data-hero-title className="container-x relative flex h-full flex-col justify-center will-change-transform">
+        <div data-hero-title className="container-x relative flex h-full flex-col justify-center">
           <p data-hero-fade className="eyebrow mb-6 flex items-center gap-3 text-mist md:mb-8">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-lime" />
             Rainlife Media — Creative media agency
@@ -168,7 +168,7 @@ export default function Hero({ ready }: { ready: boolean }) {
         <div className="container-x pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2">
           <div
             data-statement-glow
-            className="absolute -left-[10%] top-1/2 h-[60vmin] w-[60vmin] -translate-y-1/2 rounded-full bg-lime/10 opacity-0 blur-[100px]"
+            className="absolute -left-[10%] top-1/2 h-[80vmin] w-[80vmin] -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.16)_0%,rgba(185,243,106,0.05)_40%,transparent_70%)] opacity-0"
           />
           <p data-statement-kicker className="eyebrow relative mb-6 flex items-center gap-3 text-lime opacity-0">
             <span className="relative flex h-2 w-2">

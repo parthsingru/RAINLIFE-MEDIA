@@ -19,6 +19,7 @@ export default function FlowLines({ className = '', lines = 26 }: { className?: 
     let h = 0
     let raf = 0
     let visible = false
+    let grads: CanvasGradient[] = []
     const pointer = { x: 0.5, y: 0.5, k: 0, tk: 0 }
 
     const resize = () => {
@@ -28,25 +29,30 @@ export default function FlowLines({ className = '', lines = 26 }: { className?: 
       canvas.width = Math.round(w * dpr)
       canvas.height = Math.round(h * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      // gradients only depend on the width: build them once per resize, not every frame
+      grads = Array.from({ length: lines }, (_, i) => {
+        const f = i / (lines - 1)
+        const a = 0.12 + 0.5 * Math.sin(f * Math.PI)
+        const g = ctx.createLinearGradient(0, 0, w, 0)
+        g.addColorStop(0, 'rgba(185,243,106,0)')
+        g.addColorStop(0.35, `rgba(185,243,106,${a})`)
+        g.addColorStop(0.7, `rgba(120,200,90,${a * 0.6})`)
+        g.addColorStop(1, 'rgba(185,243,106,0)')
+        return g
+      })
     }
 
     const draw = (t: number) => {
       ctx.clearRect(0, 0, w, h)
       pointer.k += (pointer.tk - pointer.k) * 0.04
-      const step = w < 700 ? 14 : 10
+      const step = w < 700 ? 18 : 14
       ctx.lineWidth = 1.2
       for (let i = 0; i < lines; i++) {
         const f = i / (lines - 1)
         const base = h * (0.25 + 0.5 * f)
         const amp = h * (0.08 + 0.1 * Math.sin(f * Math.PI))
         const speed = 0.0004 + f * 0.0002
-        const grad = ctx.createLinearGradient(0, 0, w, 0)
-        const a = 0.12 + 0.5 * Math.sin(f * Math.PI)
-        grad.addColorStop(0, 'rgba(185,243,106,0)')
-        grad.addColorStop(0.35, `rgba(185,243,106,${a})`)
-        grad.addColorStop(0.7, `rgba(120,200,90,${a * 0.6})`)
-        grad.addColorStop(1, 'rgba(185,243,106,0)')
-        ctx.strokeStyle = grad
+        ctx.strokeStyle = grads[i]
         ctx.beginPath()
         for (let x = -step; x <= w + step; x += step) {
           const u = x / w

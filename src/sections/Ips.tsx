@@ -300,8 +300,7 @@ export default function Ips({ ready }: { ready: boolean }) {
             {
               autoAlpha: 0,
               y: -50,
-              filter: "blur(6px)",
-              duration: 0.35,
+                            duration: 0.35,
               ease: "power2.in",
             },
             at + 0.1,

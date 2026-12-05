@@ -1,3 +1,8 @@
+/** Custom cursor styles (see components/Cursor.tsx). CURSOR_STYLE is what visitors get. */
+export const CURSOR_STYLES = ['ring', 'spotlight', 'viewfinder', 'trail', 'native'] as const
+export type CursorStyle = (typeof CURSOR_STYLES)[number]
+export const CURSOR_STYLE: CursorStyle = 'ring'
+
 export const INSTAGRAM_URL = 'https://www.instagram.com/rainlifemedia/?hl=en'
 
 export const LOGO_SRC = `${import.meta.env.BASE_URL}img/rainlife-media-logo.jpg`

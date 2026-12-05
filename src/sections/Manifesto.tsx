@@ -56,7 +56,7 @@ export default function Manifesto({ ready }: { ready: boolean }) {
           .to(q('[data-glow]'), { ...glowPos[i], duration: 0.6, ease: 'sine.inOut' }, at)
           .to(q('[data-progress]'), { scaleX: (i + 1) / PAIRS.length, duration: 0.6 }, at)
         if (i < PAIRS.length - 1)
-          tl.to(p, { yPercent: -18, autoAlpha: 0, filter: 'blur(6px)', duration: 0.3, ease: 'power2.in' }, at + 0.95)
+          tl.to(p, { yPercent: -18, autoAlpha: 0, duration: 0.3, ease: 'power2.in' }, at + 0.95)
       })
       tl.to({}, { duration: 0.3 })
     }, root)

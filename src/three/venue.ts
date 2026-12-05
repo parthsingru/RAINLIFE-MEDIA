@@ -18,6 +18,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
@@ -70,8 +72,13 @@ function haloTexture() {
 const glow = (c: THREE.Color, k: number) => new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(k), toneMapped: false })
 
 export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUrl: string }): Promise<Venue> {
-  const renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5))
+  // no canvas MSAA: on desktop the bloom composer renders off-screen (where MSAA never applies)
+  // and an FXAA pass smooths the final image; on mobile it costs more than it gives
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
+  const MAX_DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5)
+  const MIN_DPR = mobile ? 0.7 : 0.85
+  let dpr = MAX_DPR
+  renderer.setPixelRatio(dpr)
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1
@@ -489,8 +496,13 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         col = mix(col, col * 0.12 + vec3(lum) * 1.9, uLogo);
         col += vec3(uFlash) * 0.6;
         // LED pixel grid
-        vec2 g = fract(uv * vec2(260.0, 112.0)) - 0.5;
-        col *= 0.3 + 0.95 * smoothstep(0.5, 0.22, length(g));
+        // pixel grid, faded to its average brightness where cells shrink below a screen pixel
+        // (otherwise it aliases into a flickering moire as the camera moves)
+        vec2 cell = uv * vec2(260.0, 112.0);
+        vec2 g = fract(cell) - 0.5;
+        float fw = max(fwidth(cell.x), fwidth(cell.y));
+        float dots = 0.3 + 0.95 * smoothstep(0.5, 0.22, length(g));
+        col *= mix(dots, 0.68, smoothstep(0.25, 0.7, fw));
         gl_FragColor = vec4(col * uE, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -904,14 +916,23 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
+  let fxaa: ShaderPass | null = null
   if (!mobile) {
     composer = new EffectComposer(renderer)
     composer.addPass(new RenderPass(scene, camera))
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.38, 0.9))
     composer.addPass(new OutputPass())
+    fxaa = new ShaderPass(FXAAShader)
+    composer.addPass(fxaa)
   }
 
   /* ---------------------------------------------------------- simulation */
+  let frameNo = 0
+  // adaptive resolution: if frames run slow for a while, render fewer pixels; recover when fast
+  let slowFor = 0
+  let fastFor = 0
+  let lastW = 1280
+  let lastH = 720
   let lastIntro = -1
   let lastScroll = 0
   let flash = 0
@@ -1197,6 +1218,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
     /* crowd */
     const inArena = camPos.z < 12
+    frameNo++
     let a = 0
     let ph = 0
     const hype = lerp(0.35, 1, reveal) + flash * 0.6
@@ -1206,7 +1228,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       if (p.actor) {
         // a modelled person: animation from the clip, plus the same bounce on the beat
         p.actor.obj.position.y = bounce * 0.6
-        if (inArena) p.actor.mixer.update(dt)
+        if (inArena && (i + frameNo) % 2 === 0) p.actor.mixer.update(dt * 2)
         crowd.setMatrixAt(i, m4.compose(zero, q4.identity(), zero))
         for (let k = 0; k < p.arms; k++) arms.setMatrixAt(a++, m4)
         continue
@@ -1286,11 +1308,40 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
     if (composer) composer.render(dt)
     else renderer.render(scene, camera)
+
+    // dt is clamped at 0.05 upstream; ~>22 ms means we are missing 60 fps
+    if (dt > 0.022) {
+      slowFor += dt
+      fastFor = 0
+    } else if (dt < 0.0175) {
+      fastFor += dt
+      slowFor = 0
+    }
+    if (slowFor > 1.2 && dpr > MIN_DPR) {
+      dpr = Math.max(MIN_DPR, +(dpr - 0.15).toFixed(2))
+      applySize()
+      slowFor = 0
+    } else if (fastFor > 4 && dpr < MAX_DPR) {
+      dpr = Math.min(MAX_DPR, +(dpr + 0.1).toFixed(2))
+      applySize()
+      fastFor = 0
+    }
+  }
+
+  const applySize = () => {
+    renderer.setPixelRatio(dpr)
+    renderer.setSize(lastW, lastH, false)
+    if (composer) {
+      composer.setPixelRatio(dpr)
+      composer.setSize(lastW, lastH)
+    }
+    if (fxaa) fxaa.material.uniforms['resolution'].value.set(1 / (lastW * dpr), 1 / (lastH * dpr))
   }
 
   const resize = (w: number, h: number) => {
-    renderer.setSize(w, h, false)
-    composer?.setSize(w, h)
+    lastW = w
+    lastH = h
+    applySize()
     camera.aspect = w / h
     camera.fov = camera.aspect < 0.8 ? 68 : camera.aspect < 1.2 ? 60 : 52
     camera.updateProjectionMatrix()
