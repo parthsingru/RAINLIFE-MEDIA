@@ -8,14 +8,17 @@ import { scrollToTarget } from '../lib/scroll'
 import Venue from '../components/Venue'
 import { venueInput } from '../lib/venue'
 
-const CAPTIONS = [
-  { at: [0.36, 0.64], kicker: 'Chapter one', text: 'Every idea deserves a stage.' },
-  { at: [0.64, 1], kicker: 'Chapter two', text: 'We build nights people remember.' },
+// one statement, revealed phrase by phrase as you scroll over the crowd
+const STATEMENT = [
+  { text: 'Every idea', lime: false },
+  { text: 'deserves a stage.', lime: true },
+  { text: 'We turn it into', lime: false },
+  { text: 'a night they never forget.', lime: true },
 ] as const
 
 /**
  * Pinned cinematic hero. The stage stays fixed for ~2.4 screens while scroll
- * drives: headline exit → two story captions → hand-off to the light About
+ * drives: headline exit → one phrase-by-phrase statement → hand-off to the About
  * section. Behind it runs the live 3D venue the intro walked you into; scroll
  * cranes the camera up over the crowd. A film in frames/hero replaces it if present.
  */
@@ -69,12 +72,17 @@ export default function Hero({ ready }: { ready: boolean }) {
         // dim the show slightly behind the story captions
         .to(q('[data-hero-dim]'), { opacity: 0.45, duration: 0.3 }, 0.3)
 
-      CAPTIONS.forEach((c, i) => {
-        const [a, b] = c.at
-        const el = q(`[data-caption="${i}"]`)
-        tl.fromTo(el, { opacity: 0, y: 40, filter: 'blur(8px)' }, { opacity: 1, y: 0, filter: 'blur(0px)', duration: 0.08 }, a)
-        if (i < CAPTIONS.length - 1) tl.to(el, { opacity: 0, y: -40, filter: 'blur(8px)', duration: 0.07 }, b - 0.06)
+      tl.fromTo(q('[data-statement-kicker]'), { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.06 }, 0.36)
+        .fromTo(q('[data-statement-glow]'), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.3 }, 0.36)
+      q('[data-statement-line]').forEach((el, i) => {
+        tl.fromTo(
+          el,
+          { yPercent: 105, opacity: 0, rotate: 2 },
+          { yPercent: 0, opacity: 1, rotate: 0, duration: 0.09, ease: 'power3.out' },
+          0.4 + i * 0.11,
+        )
       })
+      tl.fromTo(q('[data-statement-rule]'), { scaleX: 0 }, { scaleX: 1, duration: 0.5 }, 0.4)
       // keep the timeline's length at exactly 1 so caption timings map to scroll progress
       tl.set({}, {}, 1)
     }, root)
@@ -157,16 +165,32 @@ export default function Hero({ ready }: { ready: boolean }) {
           </a>
         </div>
 
-        {CAPTIONS.map((c, i) => (
+        <div className="container-x pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2">
           <div
-            key={i}
-            data-caption={i}
-            className="container-x pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 opacity-0"
-          >
-            <p className="eyebrow mb-5 text-lime">{c.kicker}</p>
-            <p className="display max-w-[14ch] text-[11vw] text-paper md:text-[6.4vw]">{c.text}</p>
+            data-statement-glow
+            className="absolute -left-[10%] top-1/2 h-[60vmin] w-[60vmin] -translate-y-1/2 rounded-full bg-lime/10 opacity-0 blur-[100px]"
+          />
+          <p data-statement-kicker className="eyebrow relative mb-6 flex items-center gap-3 text-lime opacity-0">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime opacity-70" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-lime" />
+            </span>
+            Live — Rainlife Media after dark
+          </p>
+          <p className="display relative max-w-[18ch] text-[10vw] text-paper md:text-[5.6vw]">
+            <span className="sr-only">{STATEMENT.map((l) => l.text).join(' ')}</span>
+            {STATEMENT.map((l, i) => (
+              <span key={i} aria-hidden="true" className="line-mask">
+                <span data-statement-line className={`line-inner origin-left opacity-0 ${l.lime ? 'text-lime' : ''}`}>
+                  {l.text}
+                </span>
+              </span>
+            ))}
+          </p>
+          <div className="relative mt-8 h-px w-full max-w-xl bg-paper/15">
+            <div data-statement-rule className="h-full origin-left scale-x-0 bg-lime" />
           </div>
-        ))}
+        </div>
       </div>
     </section>
   )

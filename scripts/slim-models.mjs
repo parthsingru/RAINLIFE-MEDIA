@@ -42,6 +42,8 @@ mkdirSync(OUT, { recursive: true })
 for (const name of FILES) {
   const doc = await io.read(`${SRC}/${name}.gltf`)
   for (const anim of doc.getRoot().listAnimations()) if (!KEEP.has(anim.getName())) anim.dispose()
+  // no props: the pack's Suit character carries a pistol, which has no place at a RAINLIFE door
+  for (const node of doc.getRoot().listNodes()) if (/pistol|gun|weapon/i.test(node.getName())) node.dispose()
   // palette: one small colour texture per character, so its parts share a material and can be joined into fewer draw calls
   // (the Suit keeps its named materials: the venue recolours them into the RAINLIFE crew look)
   const merge = name === 'Suit' ? [] : [palette({ min: 2 }), joinSkinned()]

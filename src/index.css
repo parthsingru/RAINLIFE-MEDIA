@@ -89,6 +89,11 @@
     mix-blend-mode: overlay;
     animation: grain 1.2s steps(6) infinite;
   }
+  /* Outlined display text (used in the dark disciplines marquee) */
+  .text-outline {
+    color: transparent;
+    -webkit-text-stroke: 1px rgba(245, 244, 239, 0.45);
+  }
   .placeholder-tile {
     background:
       radial-gradient(120% 80% at 20% 0%, rgba(185, 243, 106, 0.1), transparent 60%),
@@ -124,6 +129,20 @@
 @keyframes ip-drift {
   from { transform: translate3d(0, 0, 0) scale(1); }
   to { transform: translate3d(14%, 10%, 0) scale(1.15); }
+}
+
+@keyframes marquee-rev {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes glow-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.12); }
 }
 
 @keyframes scroll-cue {
