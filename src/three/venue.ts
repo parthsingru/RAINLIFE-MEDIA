@@ -70,7 +70,11 @@ const glow = (c: THREE.Color, k: number) => new THREE.MeshBasicMaterial({ color:
 
 export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUrl: string }): Promise<Venue> {
   const renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5))
+  // resolution steps: start sharp, step down automatically if the frame rate drops
+  const DPR_STEPS = mobile ? [1, 0.85, 0.7] : [1.25, 1, 0.8]
+  let dprStep = 0
+  const dpr = () => Math.min(window.devicePixelRatio || 1, DPR_STEPS[dprStep])
+  renderer.setPixelRatio(dpr())
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1
@@ -183,8 +187,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
     m.position.set(x, y, z)
     scene.add(m)
+    statics.push(m)
     return m
   }
+  const statics: THREE.Mesh[] = []
 
   /* ------------------------------------------------------- entrance gate */
   const GATE_Z = 22
@@ -327,7 +333,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         }),
       }),
     )
-    back.position.set(4.54, 1.45, BOOTH_Z)
+    back.position.set(4.5, 1.45, BOOTH_Z)
     back.rotation.y = -Math.PI / 2
     scene.add(back)
     // signs: one you read while approaching, one above the window
@@ -362,11 +368,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     over.position.set(2.33, 2.45, BOOTH_Z)
     over.rotation.y = -Math.PI / 2
     scene.add(over)
-    const warm = new THREE.PointLight(0xffe2b8, 5, 5, 1.6)
-    warm.position.set(BX, 2.3, BOOTH_Z)
-    const spill = new THREE.PointLight(0xfff1dc, 2.2, 4.5, 1.6)
-    spill.position.set(1.7, 2.6, BOOTH_Z)
-    scene.add(warm, spill)
+    const warm = new THREE.PointLight(0xfff0d8, 6, 6, 1.5)
+    warm.position.set(2.2, 2.5, BOOTH_Z)
+    scene.add(warm)
   }
   const boothCrew = { x: BX + 0.1, z: BOOTH_Z + 0.5 } // placed once figureGeo exists (below)
 
@@ -470,8 +474,12 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         float bf = fract(uBeat);
         float pulse = exp(-bf * 5.0);
         // chevrons racing outward from the centre on the beat
-        float chev = fract(abs(p.x) * 1.6 - abs(p.y) * 0.9 - uBeat * 0.5);
-        float chevrons = smoothstep(0.0, 0.08, chev) * smoothstep(0.32, 0.18, chev);
+        // (edges widened by the pixel footprint so distant stripes don't stair-step or flicker)
+        float cv = abs(p.x) * 1.6 - abs(p.y) * 0.9 - uBeat * 0.5;
+        float cw = fwidth(cv);
+        float chev = fract(cv);
+        float chevrons = smoothstep(-cw, 0.08 + cw, chev) * smoothstep(0.32 + cw, 0.18 - cw, chev);
+        chevrons = mix(chevrons, 0.22, clamp(cw * 3.0 - 0.5, 0.0, 1.0));
         vec3 ripple = uA * chevrons * 1.4 * (0.6 + 0.4 * pulse) + uB * 0.06;
         // sweeping light bars
         float bars = smoothstep(0.4, 0.55, sin(uv.x * 16.0 + uTime * 2.4 + sin(uv.y * 3.0 + uTime) * 1.6) * 0.5 + 0.5);
@@ -486,8 +494,14 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         col = mix(col, col * 0.12 + vec3(lum) * 1.9, uLogo);
         col += vec3(uFlash) * 0.6;
         // LED pixel grid
-        vec2 g = fract(uv * vec2(260.0, 112.0)) - 0.5;
-        col *= 0.3 + 0.95 * smoothstep(0.5, 0.22, length(g));
+        // LED pixel grid; fades to its average brightness once a cell gets smaller than a
+        // screen pixel, otherwise it turns into moire bands
+        vec2 gc = uv * vec2(260.0, 112.0);
+        vec2 gw = fwidth(gc);
+        vec2 g = fract(gc) - 0.5;
+        float aa = max(gw.x, gw.y);
+        float dots = 0.3 + 0.95 * smoothstep(0.5 + aa * 0.5, 0.22 - aa * 0.5, length(g));
+        col *= mix(dots, 0.72, clamp(aa * 1.6 - 0.35, 0.0, 1.0));
         gl_FragColor = vec4(col * uE, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -584,7 +598,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   })()
   const armGeo = new THREE.CapsuleGeometry(0.045, 0.55, 3, 6)
   armGeo.translate(0, 0.3, 0)
-  const crowdMat = new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 0.8, metalness: 0.15 })
+  const crowdMat = new THREE.MeshLambertMaterial({ color: 0x070707 }) // silhouettes: cheap per-pixel lighting
   type Person = { x: number; z: number; ph: number; s: number; arms: number; phone: boolean; jump: number }
   const people: Person[] = []
   for (let i = 0; i < N; i++) {
@@ -662,12 +676,12 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const scannerMat = glow(LIME, 1)
   const scanner = box(0.12, 0.18, 0.05, scannerMat, 2.2, 1.12, GATE_Z + 1.45)
   scanner.rotation.y = 0.5
-  const scanLight = new THREE.PointLight(LIME, 0, 3.5, 2)
-  scanLight.position.set(2.1, 1.2, GATE_Z + 1.6)
-  scene.add(scanLight)
+  const scanHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, color: LIME, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }))
+  scanHalo.position.set(2.15, 1.14, GATE_Z + 1.5)
+  scene.add(scanHalo)
 
   /* ------------------------------------------------------------- confetti */
-  const CONF = mobile ? 220 : 600
+  const CONF = mobile ? 360 : 960
   const confetti = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.08, 0.13), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false }), CONF)
   confetti.frustumCulled = false
   const cPal = [LIME, WHITE, MAGENTA, VIOLET, LIME]
@@ -680,6 +694,53 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     cLife[i] = 0
   }
   scene.add(confetti)
+
+  /* ------------------------------------------------------------ fireworks */
+  // shells launched from behind the stage; each bursts into a sphere of fading sparks
+  const FW = mobile ? 1100 : 3000
+  const fwGeo = new THREE.BufferGeometry()
+  const fwPos = new Float32Array(FW * 3)
+  const fwVel = new Float32Array(FW * 3)
+  const fwCol = new Float32Array(FW * 3)
+  const fwBase = new Float32Array(FW * 3)
+  const fwLife = new Float32Array(FW)
+  const fwMax = new Float32Array(FW)
+  fwPos.fill(-999)
+  fwGeo.setAttribute('position', new THREE.BufferAttribute(fwPos, 3))
+  fwGeo.setAttribute('color', new THREE.BufferAttribute(fwCol, 3))
+  const fireworks = new THREE.Points(
+    fwGeo,
+    new THREE.PointsMaterial({ size: 1.15, map: halo, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+  )
+  fireworks.frustumCulled = false
+  scene.add(fireworks)
+  const FW_PAL = [LIME, WHITE, MAGENTA, VIOLET, new THREE.Color(1, 0.72, 0.3)]
+  type Shell = { p: THREE.Vector3; v: THREE.Vector3; fuse: number; wait: number; c: THREE.Color; n: number }
+  const shells: Shell[] = []
+  let fwNext = 0
+  let fwAlive = 0
+  const spark = (x: number, y: number, z: number, vx: number, vy: number, vz: number, c: THREE.Color, life: number) => {
+    const i = fwNext
+    fwNext = (fwNext + 1) % FW
+    const o = i * 3
+    fwPos[o] = x; fwPos[o + 1] = y; fwPos[o + 2] = z
+    fwVel[o] = vx; fwVel[o + 1] = vy; fwVel[o + 2] = vz
+    fwBase[o] = c.r; fwBase[o + 1] = c.g; fwBase[o + 2] = c.b
+    fwLife[i] = fwMax[i] = life
+  }
+  const launch = (count: number, spread = 1) => {
+    for (let k = 0; k < count; k++) {
+      shells.push({
+        p: v3(rnd(-22, 22) * spread, 2, rnd(-47, -43)),
+        v: v3(rnd(-1.5, 1.5), rnd(18, 22), rnd(-0.5, 0.5)),
+        fuse: rnd(0.85, 1.15),
+        wait: k * rnd(0.22, 0.42) + (k > count / 2 ? 0.6 : 0),
+        c: FW_PAL[(k + Math.floor(rnd(0, 5))) % FW_PAL.length],
+        n: mobile ? 80 : 190,
+      })
+    }
+  }
+  const tmpFw = new THREE.Color()
 
   /* ------------------------------------------------------------------ CO2 */
   const JETS = [-12, -8, -4, 4, 8, 12]
@@ -700,16 +761,17 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
   /* -------------------------------------------------------------- camera */
   // two legs: up the plaza to the box office window, then on through the gate
-  const WIN = v3(1.05, 1.65, BOOTH_Z)
-  const approachPath = new THREE.CatmullRomCurve3([v3(-0.2, 1.65, 57), v3(0, 1.65, 50), v3(0.6, 1.65, 45), WIN])
-  const walkPath = new THREE.CatmullRomCurve3([WIN, v3(0.6, 1.66, 36.5), v3(0, 1.66, 30), v3(0, 1.66, 22), v3(0, 1.66, 12), v3(0, 1.7, 2.5), v3(0, 1.84, -4.6)])
+  // stand back from the window so the whole booth, its signs and the crew stay in frame
+  const WIN = v3(-1.15, 1.65, BOOTH_Z + 2.6)
+  const approachPath = new THREE.CatmullRomCurve3([v3(-0.2, 1.65, 57), v3(-0.1, 1.65, 50), v3(-0.8, 1.65, 47.5), WIN])
+  const walkPath = new THREE.CatmullRomCurve3([WIN, v3(0.3, 1.66, 36.5), v3(0, 1.66, 30), v3(0, 1.66, 22), v3(0, 1.66, 12), v3(0, 1.7, 2.5), v3(0, 1.84, -4.6)])
   const cranePath = new THREE.CatmullRomCurve3([v3(0, 1.84, -4.6), v3(0, 4.2, -10), v3(0, 7.6, -17.5)])
   const approachLen = approachPath.getLength()
   const walkLen = walkPath.getLength()
   const camPos = new THREE.Vector3()
   const look = new THREE.Vector3()
   const stageFocus = v3(0, 6.2, -42)
-  const boothLook = v3(2.6, 1.42, BOOTH_Z - 0.05)
+  const boothLook = v3(3.0, 1.85, BOOTH_Z - 0.4)
   /** camera position for an intro value; returns metres walked (drives the stride) */
   const placeCamera = (intro: number, out: THREE.Vector3) => {
     if (intro < BOX_AT) {
@@ -847,9 +909,12 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
   if (!mobile) {
-    composer = new EffectComposer(renderer)
+    // multisampled target: without it the post chain renders aliased, and thin LED
+    // strips / arches shimmer and stair-step
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
+    composer = new EffectComposer(renderer, rt)
     composer.addPass(new RenderPass(scene, camera))
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.38, 0.9))
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.38, 0.9))
     composer.addPass(new OutputPass())
   }
 
@@ -871,7 +936,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const UP = new THREE.Vector3(0, 1, 0)
   const zero = new THREE.Vector3(0, 0, 0)
 
-  const burst = (t: number, confettiToo: boolean) => {
+  const burst = (t: number, confettiToo: boolean, shellsToFire = 0, overhead = false) => {
+    launch(shellsToFire)
     lastBurst = t
     flash = 1
     // CO2 jets fire straight up from the stage lip
@@ -885,14 +951,21 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     // confetti cannons shoot out over the crowd
     for (let i = 0; i < CONF; i++) {
       const side = i % 2 ? 1 : -1
-      cPos.set([side * rnd(4, 12), 2.2, -36], i * 3)
-      cVel.set([rnd(-3, 3) - side * 1.2, rnd(9, 15), rnd(5, 12)], i * 3)
+      if (overhead && i % 2 === 0) {
+        // half of it rains down right around you
+        cPos.set([camPos.x + rnd(-7, 7), rnd(5.5, 11), camPos.z + rnd(-12, 1)], i * 3)
+        cVel.set([rnd(-1, 1), rnd(-0.5, 1.5), rnd(-1, 1)], i * 3)
+      } else {
+        cPos.set([side * rnd(4, 12), 2.2, -36], i * 3)
+        cVel.set([rnd(-3, 3) - side * 1.2, rnd(9, 15), rnd(5, 12)], i * 3)
+      }
       cRot.set([rnd(0, 6), rnd(0, 6), rnd(0, 6)], i * 3)
       cLife[i] = rnd(6, 10)
     }
   }
 
   const frame = (t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }) => {
+    if (import.meta.env.DEV) Object.assign(window, { __three: { scene, camera, ticket, band, frame, composer } })
     const intro = clamp01(input.intro)
     const scroll = clamp01(input.scroll)
     const beat = (t * BPM) / 60
@@ -906,9 +979,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     const energy = lerp(0.3, 1, reveal) * (1 + scroll * 0.25)
 
     // the drop: once on the way in, again at the second hero caption, CO2 now and then
-    if (lastIntro >= 0 && lastIntro < DROP_AT && intro >= DROP_AT) burst(t, true)
-    if (lastScroll < 0.66 && scroll >= 0.66) burst(t, true)
-    if (intro >= 1 && t - lastBurst > 24) burst(t, false)
+    if (lastIntro >= 0 && lastIntro < DROP_AT && intro >= DROP_AT) burst(t, true, mobile ? 7 : 11, true)
+    if (lastScroll < 0.66 && scroll >= 0.66) burst(t, true, mobile ? 5 : 8)
+    if (intro >= 1 && t - lastBurst > 24) burst(t, false, 3)
     lastIntro = intro
     lastScroll = scroll
     flash = Math.max(0, flash - dt * 1.6)
@@ -941,6 +1014,12 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     if (camera.aspect > 1.1) look.x += -7.5 * settled * (1 - scroll * 0.6)
     look.x += pointer.x * 2.4 * settled
     look.y += pointer.y * 1.2 * settled
+    // a wider lens while you stand at the box office
+    const fov = baseFov + 9 * atWindow
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
     camera.position.copy(camPos)
     camera.lookAt(look)
     camera.rotateZ(Math.sin(stepPh * 0.5) * 0.004 * walking)
@@ -956,7 +1035,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     ticket.visible = intro > BOX_AT + 0.02 && intro < SCAN_AT && intro < 1
     if (ticket.visible) {
       const k = sstep(0.12, 0.5, hp)
-      pose(ticket, k, [0.32, -0.34, -1.25, -1.35, 0.4, 0.1], [-0.035, -0.072, -0.36, -0.26, 0.08, 0.05])
+      pose(ticket, k, [0.85, -0.7, -3.6, -1.35, 0.4, 0.1], [-0.075, -0.098, -0.38, -0.34, 0.1, 0.06])
       const away = sstep(BOX_END + 0.02, BOX_END + 0.09, intro)
       ticket.position.y -= away * 0.35
       ticket.rotation.x -= away * 0.6
@@ -966,7 +1045,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     band.visible = intro > BOX_AT + 0.08 && intro < SCAN_AT + 0.09 && intro < 1
     if (band.visible) {
       const k = sstep(0.45, 0.8, hp)
-      pose(band, k, [0.36, -0.36, -1.2, 0.2, 0, 0.2], [0.085, -0.098, -0.37, 0.95, 0.3, -0.35])
+      pose(band, k, [0.9, -0.72, -3.5, 0.2, 0, 0.2], [0.1, -0.112, -0.37, 0.95, 0.3, -0.35])
       const lift = glance
       band.position.x += lift * 0.03
       band.position.y += lift * 0.06
@@ -984,7 +1063,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       // stride phase follows distance travelled, so feet don't skate
       const ph = (36 - z) * 2.4 + g.ph
       const bob = Math.abs(Math.cos(ph)) * 0.04
-      const x = g.x + Math.sin(ph) * 0.03
+      // keep the sightline to the box office window clear: guests pass it on the far side
+      const nearBooth = sstep(BOOTH_Z + 5, BOOTH_Z + 2, z) * sstep(BOOTH_Z - 7, BOOTH_Z - 3, z)
+      const x = lerp(g.x, -2.15 - Math.abs(g.x) * 0.35, nearBooth) + Math.sin(ph) * 0.03
       vv.set(x, gone ? -10 : bob, z)
       q4.setFromEuler(e4.set(0, Math.PI + Math.sin(ph) * 0.06, Math.sin(ph) * 0.025))
       vs.setScalar(gone ? 0.0001 : g.s)
@@ -1011,7 +1092,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     guestLimbs.instanceMatrix.needsUpdate = true
     const scan = sstep(SCAN_AT - 0.012, SCAN_AT, intro) * (1 - sstep(SCAN_AT + 0.04, SCAN_AT + 0.1, intro))
     scannerMat.color.copy(LIME).multiplyScalar(0.5 + scan * 5 * (0.6 + 0.4 * Math.sin(t * 40)))
-    scanLight.intensity = scan * 6
+    scanHalo.scale.setScalar(0.05 + scan * 0.9)
+    ;(scanHalo.material as THREE.SpriteMaterial).opacity = scan
 
     /* tunnel chase */
     tunnelCol.setRGB(0, 0, 0)
@@ -1151,6 +1233,57 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     arms.instanceMatrix.needsUpdate = true
     phones.instanceMatrix.needsUpdate = true
 
+    /* fireworks */
+    for (let k = shells.length - 1; k >= 0; k--) {
+      const sh = shells[k]
+      if (sh.wait > 0) {
+        sh.wait -= dt
+        continue
+      }
+      sh.v.y -= 9.8 * dt
+      sh.p.addScaledVector(sh.v, dt)
+      sh.fuse -= dt
+      spark(sh.p.x, sh.p.y, sh.p.z, rnd(-0.3, 0.3), -1, rnd(-0.3, 0.3), tmpFw.setRGB(1, 0.75, 0.45), 0.45) // rising trail
+      if (sh.fuse <= 0) {
+        for (let j = 0; j < sh.n; j++) {
+          const u = rnd(-1, 1)
+          const a = rnd(0, Math.PI * 2)
+          const r = Math.sqrt(1 - u * u)
+          const sp = rnd(9, 13)
+          const c = j % 9 === 0 ? WHITE : sh.c
+          spark(sh.p.x, sh.p.y, sh.p.z, r * Math.cos(a) * sp, u * sp, r * Math.sin(a) * sp, c, rnd(1.5, 2.4))
+        }
+        flash = Math.max(flash, 0.18)
+        shells.splice(k, 1)
+      }
+    }
+    fwAlive = Math.max(0, fwAlive - dt)
+    if (shells.length) fwAlive = 2.6
+    if (fwAlive > 0) {
+      for (let i = 0; i < FW; i++) {
+        const o = i * 3
+        if (fwLife[i] <= 0) {
+          fwCol[o] = fwCol[o + 1] = fwCol[o + 2] = 0
+          continue
+        }
+        fwLife[i] -= dt
+        fwVel[o] *= 1 - 1.3 * dt
+        fwVel[o + 1] = fwVel[o + 1] * (1 - 1.3 * dt) - 4.5 * dt
+        fwVel[o + 2] *= 1 - 1.3 * dt
+        fwPos[o] += fwVel[o] * dt
+        fwPos[o + 1] += fwVel[o + 1] * dt
+        fwPos[o + 2] += fwVel[o + 2] * dt
+        const k = Math.max(0, fwLife[i] / fwMax[i])
+        const tw = k < 0.4 ? 0.6 + 0.4 * Math.sin(t * 60 + i) : 1 // crackle as it dies
+        const b = k * k * tw * 2.2
+        fwCol[o] = fwBase[o] * b
+        fwCol[o + 1] = fwBase[o + 1] * b
+        fwCol[o + 2] = fwBase[o + 2] * b
+      }
+      fwGeo.attributes.position.needsUpdate = true
+      fwGeo.attributes.color.needsUpdate = true
+    }
+
     /* confetti */
     for (let i = 0; i < CONF; i++) {
       if (cLife[i] <= 0) {
@@ -1202,13 +1335,31 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
     if (composer) composer.render(dt)
     else renderer.render(scene, camera)
+
+    // adaptive resolution: sustained slow frames step the pixel ratio down
+    if (dt > 0) {
+      slow = dt > 1 / 42 ? slow + dt : Math.max(0, slow - dt * 0.5)
+      if (slow > 1.5 && dprStep < DPR_STEPS.length - 1) {
+        dprStep++
+        slow = 0
+        renderer.setPixelRatio(dpr())
+        composer?.setPixelRatio(dpr())
+        resize(size.w, size.h)
+      }
+    }
   }
+  let slow = 0
+  const size = { w: 1, h: 1 }
+  let baseFov = 52
 
   const resize = (w: number, h: number) => {
+    size.w = w
+    size.h = h
     renderer.setSize(w, h, false)
     composer?.setSize(w, h)
     camera.aspect = w / h
-    camera.fov = camera.aspect < 0.8 ? 68 : camera.aspect < 1.2 ? 60 : 52
+    baseFov = camera.aspect < 0.8 ? 68 : camera.aspect < 1.2 ? 60 : 52
+    camera.fov = baseFov
     camera.updateProjectionMatrix()
   }
 
@@ -1224,6 +1375,26 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     composer?.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
+  }
+
+  // static set pieces: merge every box sharing a material into one mesh (hundreds of draw calls -> a handful)
+  {
+    const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>()
+    for (const m of statics) {
+      if (m.material === scannerMat) continue
+      m.updateMatrix()
+      const g = (m.geometry as THREE.BufferGeometry).clone().applyMatrix4(m.matrix)
+      m.geometry.dispose()
+      scene.remove(m)
+      const list = byMat.get(m.material as THREE.Material) ?? []
+      list.push(g)
+      byMat.set(m.material as THREE.Material, list)
+    }
+    byMat.forEach((list, mat) => {
+      const merged = mergeGeometries(list)
+      list.forEach((g) => g.dispose())
+      if (merged) scene.add(new THREE.Mesh(merged, mat))
+    })
   }
 
   // compile every shader up front so the walk-in never hitches on first sight of the stage

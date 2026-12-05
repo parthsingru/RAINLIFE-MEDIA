@@ -12,7 +12,7 @@ npm run build    # static site in dist/ (relative paths — host anywhere, incl.
 
 | # | Section | Interaction |
 |---|---------|-------------|
-| 1 | Intro (`components/Intro.tsx`) | ~20 s first-person "venue film": arrival plaza with RAINLIFE MEDIA banners and a queue line → stop at the box office, where a RAINLIFE MEDIA ticket and wristband are handed to you (held in view) → wristband scanned at the gate → LED tunnel → open-air show with lights and lasers (white flash on the music drop). Letterbox bars, POV HUD, timecode, four captions. Skip button; shown once per browser session (`?intro=1` replays it). Without WebGL: a simple logo reveal. |
+| 1 | Intro (`components/Intro.tsx`) | ~20 s first-person "venue film": arrival plaza with RAINLIFE MEDIA banners and a queue line → stop at the box office (wide shot of the whole booth and its signs) where a RAINLIFE MEDIA ticket and wristband are handed to you (held in view) → wristband scanned at the gate → LED tunnel → open-air show with lights and lasers; on the music drop a white flash, a fireworks salvo behind the stage and confetti cannons plus confetti falling around you. Letterbox bars, POV HUD, timecode, four captions. Skip button; shown once per browser session (`?intro=1` replays it). Without WebGL: a simple logo reveal. |
 | 2 | Hero | Pinned 2 screens. The live 3D venue keeps playing behind the headline; scroll cranes the camera up over the crowd (confetti burst at chapter two), two story captions, then straight into About (no blank hand-off screen). |
 | 3 | About | Pinned headline whose words light up with scroll, intro copy, disciplines marquee. |
 | 4 | Expertise | Five editorial rows, each with its own hover effect + animated motif card following the cursor (desktop); tap accordion on touch. |
@@ -40,7 +40,12 @@ no smooth scroll) and is remembered. The footer has a switch back ("Turn animati
 procedural, synced to a 124 BPM clock: gate with the original logo, LED tunnel chase, stage
 with truss, line arrays and an LED wall (logo, beat chevrons, light sweeps), moving heads in fan / wave /
 chase patterns, lasers, sky searchlights, ~1,300-person crowd with phone lights, CO2 jets,
-confetti cannons and rain. Desktop adds bloom; mobile uses fewer fixtures and people.
+confetti cannons and fireworks. Desktop adds bloom; mobile uses fewer fixtures and people.
+
+Performance: static set pieces are merged into a few meshes, the post chain renders into a
+multisampled target (no shimmer on thin LED strips), the LED wall shader filters its pixel grid and
+chevrons by screen footprint (no moiré), and the pixel ratio steps down automatically if frames
+stay slow.
 
 - The walk-in waits at the door for an **Enter** click: guests walk in ahead of you, door staff
   scan your wristband ("All access"), then the tunnel and the drop.
