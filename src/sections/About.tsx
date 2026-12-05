@@ -133,7 +133,7 @@ export default function About({ ready }: { ready: boolean }) {
 
         {/* Ideas in motion, for real: a clip from a RAINLIFE MEDIA night (Talam, with Raasta Nagpur) */}
         <div className="mt-16 grid items-center gap-10 md:mt-24 md:grid-cols-12 md:gap-8">
-          <div className="md:col-span-5">
+          <div className="md:col-span-4">
             <p data-reveal className="eyebrow flex items-center gap-3 text-lime/80">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime opacity-70" />
@@ -145,7 +145,7 @@ export default function About({ ready }: { ready: boolean }) {
               Fresh from <span className="text-lime">the floor.</span>
             </p>
             <p data-reveal data-delay="0.12" className="mt-6 max-w-sm leading-relaxed text-paper/60">
-              Talam at Raasta Nagpur, produced with @raastanagpur.
+              Moments from our nights and our own festivals, as they happen.
             </p>
             <a
               data-reveal
@@ -160,13 +160,31 @@ export default function About({ ready }: { ready: boolean }) {
               <span className="sr-only">(opens Instagram in a new tab)</span>
             </a>
           </div>
-          <div data-reveal data-delay="0.1" className="md:col-span-5 md:col-start-8">
-            <ShowClip
-              src={`${import.meta.env.BASE_URL}img/ideas/talam-dj.mp4`}
-              poster={`${import.meta.env.BASE_URL}img/ideas/talam-dj-poster.webp`}
-              label="Talam at Raasta Nagpur: a DJ performing behind the decks"
-            />
-          </div>
+          {[
+            {
+              file: 'talam-dj',
+              label: 'Talam at Raasta Nagpur: a DJ performing behind the decks',
+              caption: 'Talam at Raasta Nagpur, with @raastanagpur',
+            },
+            {
+              file: 'winteryard-santa',
+              label: 'Winter Yard Festival teaser: Santa is coming to Nagpur, 26 and 27 December',
+              caption: 'Winter Yard Festival, Santa is coming, 26 & 27 Dec',
+            },
+          ].map((c, i) => (
+            <figure key={c.file} data-reveal data-delay={String(0.1 + i * 0.12)} className={`md:col-span-4 ${i === 1 ? 'md:mt-28' : ''}`}>
+              <ShowClip
+                src={`${import.meta.env.BASE_URL}img/ideas/${c.file}.mp4`}
+                poster={`${import.meta.env.BASE_URL}img/ideas/${c.file}-poster.webp`}
+                label={c.label}
+                ratio={c.file === 'talam-dj' ? 'aspect-[720/902]' : 'aspect-[9/16]'}
+              />
+              <figcaption className="mt-4 flex items-center gap-2 text-[0.8rem] text-paper/55">
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-lime" />
+                {c.caption}
+              </figcaption>
+            </figure>
+          ))}
         </div>
       </div>
 

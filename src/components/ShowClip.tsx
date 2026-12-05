@@ -5,7 +5,19 @@ import { prefersReducedMotion } from '../lib/gsap'
  * A silent looping clip from a RAINLIFE MEDIA show, in a dark frame with a slowly
  * travelling lime edge. Downloads/plays only while on screen; reduced motion keeps the poster.
  */
-export default function ShowClip({ src, poster, label, className = '' }: { src: string; poster: string; label: string; className?: string }) {
+export default function ShowClip({
+  src,
+  poster,
+  label,
+  ratio = 'aspect-[9/16]',
+  className = '',
+}: {
+  src: string
+  poster: string
+  label: string
+  ratio?: string
+  className?: string
+}) {
   const ref = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -32,7 +44,7 @@ export default function ShowClip({ src, poster, label, className = '' }: { src: 
         aria-hidden="true"
         className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[180%] -translate-x-1/2 -translate-y-1/2 bg-[conic-gradient(from_0deg,transparent_0deg,rgba(185,243,106,0.85)_50deg,transparent_110deg,transparent_200deg,rgba(185,243,106,0.4)_250deg,transparent_300deg)] opacity-50 [animation:spin-slow_9s_linear_infinite] group-hover:opacity-100"
       />
-      <div className="relative aspect-[720/902] overflow-hidden rounded-md bg-ink">
+      <div className={`relative overflow-hidden rounded-md bg-ink ${ratio}`}>
         <video
           ref={ref}
           src={src}
