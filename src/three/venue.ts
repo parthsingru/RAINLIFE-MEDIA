@@ -18,6 +18,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 
@@ -152,6 +153,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         // wet floor: streaky reflection of the LED wall toward the viewer
         float streak = 0.55 + 0.45 * hash(floor(vW.xz * vec2(5.0, 0.7)));
         c += uWall * exp(-abs(vW.x) / 8.0) * smoothstep(-2.0, -40.0, vW.z) * streak * 0.2;
+        // the packed crowd shades the floor it stands on (otherwise bright floor shows
+        // between the nearest silhouettes and they read as floating blobs)
+        float crowdArea = smoothstep(-1.5, -4.5, vW.z) * smoothstep(-33.0, -30.0, vW.z) * smoothstep(17.0, 13.0, abs(vW.x));
+        c *= 1.0 - 0.9 * crowdArea;
         // spill from the tunnel arches
         c += uTunnel * step(abs(vW.x), 3.3) * step(2.0, vW.z) * step(vW.z, 21.0) * 0.16;
         float f = exp(-uFogD * uFogD * vDepth * vDepth);
@@ -491,7 +496,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         float inL = step(0.0, lp.x) * step(lp.x, 1.0) * step(0.0, lp.y) * step(lp.y, 1.0);
         vec2 tuv = vec2(0.102 + lp.x * 0.804, 0.372 + lp.y * 0.27);
         float lum = dot(texture2D(uLogoTex, tuv).rgb, vec3(0.299, 0.587, 0.114)) * inL;
-        col = mix(col, col * 0.12 + vec3(lum) * 1.9, uLogo);
+        col = mix(col, col * 0.12 + vec3(lum) * 1.35, uLogo);
         col += vec3(uFlash) * 0.6;
         // LED pixel grid
         // LED pixel grid; fades to its average brightness once a cell gets smaller than a
@@ -540,10 +545,11 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       fragmentShader: /* glsl */ `uniform vec3 uColor; uniform float uI; uniform float uFogD;
         varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vDepth;
         void main(){
-          float core = pow(abs(dot(normalize(vN), normalize(vV))), 1.8);
-          float along = pow(vUv.y, 2.2);
+          // soft volumetric falloff: bright core, feathered edges, fading out before the floor
+          float core = pow(abs(dot(normalize(vN), normalize(vV))), 3.0);
+          float along = pow(vUv.y, 2.2) * smoothstep(0.0, 0.25, vUv.y);
           float f = exp(-uFogD * uFogD * vDepth * vDepth);
-          gl_FragColor = vec4(uColor, core * along * uI * f * 0.5);
+          gl_FragColor = vec4(uColor, core * along * uI * f * 0.42);
           #include <colorspace_fragment>
         }`,
     })
@@ -909,13 +915,14 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
   if (!mobile) {
-    // multisampled target: without it the post chain renders aliased, and thin LED
-    // strips / arches shimmer and stair-step
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
-    composer = new EffectComposer(renderer, rt)
+    // the post chain bypasses the canvas's own anti-aliasing, so thin LED strips and arches
+    // stair-step and shimmer; an SMAA pass at the end smooths them. (A multisampled render
+    // target was tried and renders black after a resize on some GPUs.)
+    composer = new EffectComposer(renderer)
     composer.addPass(new RenderPass(scene, camera))
     composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.38, 0.9))
     composer.addPass(new OutputPass())
+    composer.addPass(new SMAAPass())
   }
 
   /* ---------------------------------------------------------- simulation */
@@ -1188,14 +1195,15 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       for (let j = 0; j < PER_SRC; j++) {
         const idx = s * PER_SRC + j
         const yaw = (j / (PER_SRC - 1) - 0.5) * spread + Math.sin((beat * Math.PI) / 8 + s) * 0.35
-        const pitch = s === 2 ? -0.1 - 0.08 * Math.sin((beat * Math.PI) / 4) : 0.05 + 0.12 * Math.sin((beat * Math.PI) / 4 + s * 1.3)
+        // floor lasers stay above head height so they never slice through the crowd as broken dashes
+        const pitch = s === 2 ? -0.08 - 0.05 * Math.sin((beat * Math.PI) / 4) : 0.1 + 0.07 * Math.sin((beat * Math.PI) / 4 + s * 1.3)
         vv.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
         q4.setFromUnitVectors(UP, vv)
         const on = laserAmt > 0.02 ? 1 : 0
         vs.set(on, 95 * on, on)
         m4.compose(src, q4, vs)
         lasers.setMatrixAt(idx, m4)
-        tmpC.copy(s === 2 ? WHITE : LIME).multiplyScalar(laserAmt * (0.9 + 0.8 * pulse) * 1.6)
+        tmpC.copy(s === 2 ? WHITE : LIME).multiplyScalar(laserAmt * (0.8 + 0.6 * pulse) * 1.05)
         lasers.setColorAt(idx, tmpC)
       }
     })
