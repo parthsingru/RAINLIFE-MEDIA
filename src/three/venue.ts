@@ -20,6 +20,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
+import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
 
 export type VenueInput = { intro: number; scroll: number }
 export type Venue = {
@@ -80,6 +81,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   scene.background = FOG.clone()
   scene.fog = new THREE.FogExp2(FOG.getHex(), FOG_D)
   const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 600)
+  // character models load while the rest of the venue is built
+  const castPromise = loadCast(import.meta.env.BASE_URL)
 
   // the ORIGINAL logo file (white wordmark on black). It is only displayed —
   // light-emitting, so its black background disappears — never redrawn.
@@ -585,7 +588,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const armGeo = new THREE.CapsuleGeometry(0.045, 0.55, 3, 6)
   armGeo.translate(0, 0.3, 0)
   const crowdMat = new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 0.8, metalness: 0.15 })
-  type Person = { x: number; z: number; ph: number; s: number; arms: number; phone: boolean; jump: number }
+  type Person = { x: number; z: number; ph: number; s: number; arms: number; phone: boolean; jump: number; actor?: Actor }
   const people: Person[] = []
   for (let i = 0; i < N; i++) {
     const z = -34 + Math.pow(Math.random(), 1.35) * 27 // denser near the stage
@@ -638,16 +641,19 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   guestMesh.frustumCulled = guestLimbs.frustumCulled = false
   scene.add(guestMesh, guestLimbs)
   // security either side of the way in; the right one scans your wristband
+  const doorFigures: THREE.Mesh[] = []
   for (const sx of [-1, 1]) {
     const s = new THREE.Mesh(figureGeo, crowdMat)
     s.position.set(sx * 2.55, 0, GATE_Z + 1.2)
     s.scale.set(1.3, 1.05, 1.3)
     scene.add(s)
+    doorFigures.push(s)
     for (const lx of [-0.12, 0.12]) {
       const leg = new THREE.Mesh(limbGeo, crowdMat)
       leg.position.set(sx * 2.55 + lx * 1.3, 0.84, GATE_Z + 1.2)
       leg.scale.set(0.09, 0.4, 0.09)
       scene.add(leg)
+      doorFigures.push(leg)
     }
   }
   // box office crew member behind the window, off to one side of the logo
@@ -659,6 +665,58 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   crewArm.position.set(boothCrew.x, 1.42, boothCrew.z - 0.28)
   crewArm.scale.set(0.055, 0.3, 0.055)
   scene.add(crewArm)
+
+  /* ------------------------------------- character models (Quaternius, CC0) */
+  // the nearest crowd rows, the guests walking in, door staff and box office crew become
+  // real animated people; everyone further back stays a code-built silhouette
+  const cast = await castPromise
+  const guestActors: Actor[] = []
+  const crowdActors: Actor[] = []
+  const staffActors: Actor[] = []
+  let crewActor: Actor | null = null
+  if (cast) {
+    dressStaff(cast.staff, LIME)
+    const K = mobile ? 16 : 48
+    const near = people
+      .map((p, i) => ({ i, d: Math.hypot(p.x, p.z + 4.6) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, K)
+    near.forEach(({ i }, n) => {
+      const p = people[i]
+      const a = makeActor(cast.guests[n % 4], 1.75 * p.s)
+      a.obj.position.set(p.x, 0, p.z)
+      a.obj.rotation.y = Math.PI + rnd(-0.3, 0.3) // facing the stage (models face +z)
+      play(a, p.arms > 0 ? 'Wave' : n % 2 ? 'Idle' : 'Idle_Neutral', { offset: rnd(0, 3), speed: rnd(0.9, 1.15) })
+      scene.add(a.obj)
+      p.actor = a
+      crowdActors.push(a)
+    })
+    guests.forEach((g, i) => {
+      const a = makeActor(cast.guests[(i + 1) % 4], 1.75 * g.s)
+      a.obj.rotation.y = Math.PI // walking toward the gate
+      play(a, 'Walk', { offset: rnd(0, 1), speed: 1 })
+      scene.add(a.obj)
+      guestActors.push(a)
+    })
+    guestMesh.visible = guestLimbs.visible = false
+    for (const sx of [-1, 1]) {
+      const a = makeActor(cast.staff, 1.86)
+      addLogoPatches(a, logoCrop)
+      a.obj.position.set(sx * 2.55, 0, GATE_Z + 1.2)
+      a.obj.rotation.y = -sx * 0.35 // facing the arrivals
+      play(a, 'Idle', { offset: rnd(0, 2) })
+      scene.add(a.obj)
+      staffActors.push(a)
+    }
+    doorFigures.forEach((m) => (m.visible = false))
+    crewActor = makeActor(cast.staff, 1.78)
+    addLogoPatches(crewActor, logoCrop)
+    crewActor.obj.position.set(boothCrew.x + 0.15, 0, boothCrew.z - 0.35)
+    crewActor.obj.rotation.y = -Math.PI / 2 // facing out of the window
+    play(crewActor, 'Idle')
+    scene.add(crewActor.obj)
+    crew.visible = crewArm.visible = false
+  }
   const scannerMat = glow(LIME, 1)
   const scanner = box(0.12, 0.18, 0.05, scannerMat, 2.2, 1.12, GATE_Z + 1.45)
   scanner.rotation.y = 0.5
@@ -893,6 +951,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   }
 
   const frame = (t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }) => {
+    if (import.meta.env.DEV) Object.assign(window, { __three: { frame, scene, camera } }) // dev-only inspection hook
     const intro = clamp01(input.intro)
     const scroll = clamp01(input.scroll)
     const beat = (t * BPM) / 60
@@ -990,6 +1049,12 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       vs.setScalar(gone ? 0.0001 : g.s)
       m4.compose(vv, q4, vs)
       guestMesh.setMatrixAt(i, m4)
+      const ga = guestActors[i]
+      if (ga) {
+        ga.obj.visible = !gone && intro < 1
+        ga.obj.position.set(g.x, 0, z)
+        if (ga.obj.visible) ga.mixer.update(dt)
+      }
       const sw = Math.sin(ph)
       // legs (hip at 0.84) and arms (shoulder at 1.44), opposite phase
       const limbs: [number, number, number, number, number][] = [
@@ -1120,13 +1185,32 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     lasers.instanceMatrix.needsUpdate = true
     lasers.instanceColor!.needsUpdate = true
 
+    /* staff models: only animated while you can see them */
+    const onPlaza = camPos.z > 14 && intro < 1
+    for (const s of staffActors) if (onPlaza) s.mixer.update(dt)
+    if (crewActor && onPlaza) {
+      // reaches across the counter while your ticket and band are handed over
+      const handing = intro > BOX_AT + 0.01 && intro < BOX_AT + (BOX_END - BOX_AT) * 0.75
+      play(crewActor, handing ? 'Interact' : 'Idle', { fade: 0.35 })
+      crewActor.mixer.update(dt)
+    }
+
     /* crowd */
+    const inArena = camPos.z < 12
     let a = 0
     let ph = 0
     const hype = lerp(0.35, 1, reveal) + flash * 0.6
     for (let i = 0; i < N; i++) {
       const p = people[i]
       const bounce = Math.pow(Math.abs(Math.sin(beat * Math.PI + p.ph * 0.15)), 3) * p.jump * hype
+      if (p.actor) {
+        // a modelled person: animation from the clip, plus the same bounce on the beat
+        p.actor.obj.position.y = bounce * 0.6
+        if (inArena) p.actor.mixer.update(dt)
+        crowd.setMatrixAt(i, m4.compose(zero, q4.identity(), zero))
+        for (let k = 0; k < p.arms; k++) arms.setMatrixAt(a++, m4)
+        continue
+      }
       vv.set(p.x, bounce, p.z)
       vs.set(p.s, p.s, p.s)
       m4.compose(vv, q4.identity(), vs)

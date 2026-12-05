@@ -59,6 +59,20 @@ confetti cannons and rain. Desktop adds bloom; mobile uses fewer fixtures and pe
 - Ticket and wristband artwork are drawn in `three/venue.ts` (`ticketTex`, `bandTex`); the
   original logo file is placed on them as-is.
 
+## People in the venue (character models)
+
+The nearest crowd rows (48 on desktop, 16 on mobile), the guests walking in, the two door staff
+and the box office crew are animated characters from Quaternius' **Ultimate Modular Men Pack**
+(CC0, `public/models/crowd/LICENSE.txt`). The crew wear the Suit character recoloured black with a
+lime tie, with the original logo file on the chest and back (`src/three/cast.ts`); the crew member
+reaches across the counter while your pass is handed over. Everyone further back stays a code-built
+silhouette, and if the models fail to load within 12 s the whole venue falls back to silhouettes.
+
+The GLBs (about 3.5 MB together) are built from the original downloads with
+`node scripts/slim-models.mjs`: it keeps only the Idle / Idle_Neutral / Wave / Walk / Interact
+animations, merges each guest's colours into one palette texture, joins parts to cut draw calls and
+compresses with meshopt. Put the source `.gltf` files in `models-src/quaternius/` (not committed).
+
 ## 3D motion graphics
 
 All visuals are generated live with three.js (`src/three/scenes.ts`, rendered by

@@ -33,3 +33,8 @@ public/audio/*.wav
 *.njsproj
 *.sln
 *.sw?
+
+# Quaternius source characters (big glTF); slimmed copies live in public/models/crowd
+models-src
+# local model comparison page
+crowd-demo.html
