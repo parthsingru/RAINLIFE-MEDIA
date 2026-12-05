@@ -9,8 +9,8 @@ import { CURSOR_STYLE, CURSOR_STYLES, type CursorStyle } from '../lib/site'
  *   viewfinder camera crop marks that snap around whatever you hover
  *   trail      lime dot with a short comet tail
  *   native     the system cursor
- * Try them with ?cursor=<style> (remembered in this browser). In development a small
- * picker sits bottom-left.
+ * The site uses CURSOR_STYLE. To preview another, open the page with ?cursor=<style>
+ * (remembered in that browser; ?cursor=ring goes back). Visitors never see a picker.
  *
  * Performance: the dot is placed directly on every pointer event (no easing, so it never
  * lags the hand); the trailing parts use one rAF loop that sleeps once they settle; only
@@ -37,7 +37,7 @@ const TRAIL = 10
 
 export default function Cursor() {
   const [enabled] = useState(() => !isTouch())
-  const [style, setStyle] = useState<CursorStyle>(initialStyle)
+  const [style] = useState<CursorStyle>(initialStyle)
   const [label, setLabel] = useState('')
   const labelRef = useRef('')
   const dot = useRef<HTMLDivElement>(null)
@@ -168,15 +168,6 @@ export default function Cursor() {
     }
   }, [enabled, style])
 
-  const choose = (s: CursorStyle) => {
-    try {
-      localStorage.setItem(KEY, s)
-    } catch {
-      /* ignore */
-    }
-    setStyle(s)
-  }
-
   if (!enabled) return null
   const base = 'pointer-events-none fixed left-0 top-0 opacity-0 will-change-transform'
   return (
@@ -239,20 +230,6 @@ export default function Cursor() {
         </div>
       )}
 
-      {import.meta.env.DEV && (
-        <div className="fixed bottom-4 left-4 z-[210] flex gap-1 rounded-full border border-paper/15 bg-ink/80 p-1 text-[0.65rem] backdrop-blur" aria-label="Cursor style (dev only)">
-          {CURSOR_STYLES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => choose(s)}
-              className={`rounded-full px-2.5 py-1 capitalize ${s === style ? 'bg-lime text-ink' : 'text-paper/70 hover:text-paper'}`}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
     </>
   )
 }
