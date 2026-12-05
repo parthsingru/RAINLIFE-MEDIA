@@ -5,11 +5,28 @@ import type { SceneKind, SceneOpts } from "../three/scenes";
 // Scenes are built one at a time, each in an idle moment, so a section with several
 // (Work has four) doesn't stall the scroll while they all compile at once.
 let buildQueue: Promise<void> = Promise.resolve();
+// building a scene (shader compile, geometry upload) costs a frame or two, so wait for a
+// gap in scrolling first; a slow, constant scroll still gets its scenes after ~1.2 s
+let lastScroll = 0;
+if (typeof window !== "undefined")
+  window.addEventListener("scroll", () => (lastScroll = performance.now()), { passive: true });
+const scrollQuiet = () =>
+  new Promise<void>((r) => {
+    const t0 = performance.now();
+    const check = () =>
+      performance.now() - lastScroll > 140 || performance.now() - t0 > 1200
+        ? r()
+        : setTimeout(check, 80);
+    check();
+  });
 const whenIdle = () =>
-  new Promise<void>((r) =>
-    "requestIdleCallback" in window
-      ? window.requestIdleCallback(() => r(), { timeout: 400 })
-      : setTimeout(r, 60),
+  scrollQuiet().then(
+    () =>
+      new Promise<void>((r) =>
+        "requestIdleCallback" in window
+          ? window.requestIdleCallback(() => r(), { timeout: 400 })
+          : setTimeout(r, 60),
+      ),
   );
 // how many scenes are animating right now; with 3+ on screen each drops to ~30 fps
 let animating = 0;

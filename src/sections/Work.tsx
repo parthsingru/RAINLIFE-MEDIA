@@ -222,7 +222,7 @@ export default function Work({ ready }: { ready: boolean }) {
               className={`rounded-full border px-4 py-2.5 text-[0.8rem] font-medium transition-colors duration-300 ${
                 filter === f
                   ? "border-lime bg-lime text-ink shadow-[0_0_24px_rgba(185,243,106,0.35)]"
-                  : "border-paper/15 bg-ink/40 backdrop-blur-sm hover:border-lime hover:text-lime"
+                  : "border-paper/15 bg-ink/70 hover:border-lime hover:text-lime"
               }`}
             >
               {f}
@@ -243,7 +243,7 @@ export default function Work({ ready }: { ready: boolean }) {
                 <div className="relative overflow-hidden rounded-sm p-px">
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[160%] -translate-x-1/2 -translate-y-1/2 bg-[conic-gradient(from_0deg,transparent_0deg,rgba(185,243,106,0.9)_40deg,transparent_90deg,transparent_180deg,rgba(185,243,106,0.5)_220deg,transparent_270deg)] opacity-40 transition-opacity duration-500 [animation:spin-slow_7s_linear_infinite] group-hover:opacity-100"
+                    className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[160%] -translate-x-1/2 -translate-y-1/2 bg-[conic-gradient(from_0deg,transparent_0deg,rgba(185,243,106,0.9)_40deg,transparent_90deg,transparent_180deg,rgba(185,243,106,0.5)_220deg,transparent_270deg)] opacity-40 transition-opacity duration-500 will-change-transform [animation:spin-slow_7s_linear_infinite] group-hover:opacity-100"
                   />
                   <div
                     data-reveal-mask
@@ -271,7 +271,7 @@ export default function Work({ ready }: { ready: boolean }) {
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink/90 to-transparent" />
                       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-6 text-paper md:p-9">
                         <div className="flex items-start justify-between">
-                          <span className="eyebrow rounded-full border border-paper/25 bg-ink/40 px-3 py-1.5 text-[0.6rem] text-paper/80 backdrop-blur-sm">
+                          <span className="eyebrow rounded-full border border-paper/25 bg-ink/70 px-3 py-1.5 text-[0.6rem] text-paper/80">
                             Concept visual
                           </span>
                           <span className="eyebrow text-paper/50">

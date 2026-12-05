@@ -23,7 +23,7 @@ export default function FlowLines({ className = '', lines = 18 }: { className?: 
     const pointer = { x: 0.5, y: 0.5, k: 0, tk: 0 }
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.75)
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25)
       w = canvas.clientWidth
       h = canvas.clientHeight
       canvas.width = Math.round(w * dpr)

@@ -21,6 +21,11 @@ export default function Manifesto({ ready }: { ready: boolean }) {
     const ctx = gsap.context(() => {
       const q = gsap.utils.selector(root)
       const pairs = q('[data-pair]')
+      // counter: a plain textContent write, only when the number actually changes
+      const counter = q('[data-counter]')[0] as HTMLElement | undefined
+      const setCount = (n: number) => {
+        if (counter && counter.textContent !== String(n)) counter.textContent = String(n)
+      }
       gsap.set(pairs, { autoAlpha: 0 })
       const tl = gsap.timeline({
         defaults: { ease: 'power3.out' },
@@ -50,15 +55,16 @@ export default function Manifesto({ ready }: { ready: boolean }) {
             { backgroundSize: '100% 0.07em', duration: 0.25, ease: 'power2.inOut' },
             at + 0.3,
           )
-          .to(lines[0], { color: '#5a5a57', duration: 0.2 }, at + 0.3)
+          .to(lines[0], { opacity: 0.38, duration: 0.2 }, at + 0.3)
           .fromTo(lines[1], { yPercent: 110 }, { yPercent: 0, duration: 0.3 }, at + 0.4)
-          .fromTo(q('[data-counter]')[0], { innerText: i }, { innerText: i + 1, snap: { innerText: 1 }, duration: 0.01 }, at)
           .to(q('[data-glow]'), { ...glowPos[i], duration: 0.6, ease: 'sine.inOut' }, at)
           .to(q('[data-progress]'), { scaleX: (i + 1) / PAIRS.length, duration: 0.6 }, at)
         if (i < PAIRS.length - 1)
           tl.to(p, { yPercent: -18, autoAlpha: 0, duration: 0.3, ease: 'power2.in' }, at + 0.95)
       })
       tl.to({}, { duration: 0.3 })
+      // scrolling back up past a statement restores its number
+      tl.eventCallback('onUpdate', () => setCount(Math.min(PAIRS.length, Math.floor(tl.time() / 1.2) + 1)))
     }, root)
     return () => ctx.revert()
   }, [ready, staticMode])
@@ -70,12 +76,12 @@ export default function Manifesto({ ready }: { ready: boolean }) {
       </h2>
       <div
         data-manifesto-pin
-        className={`grain relative overflow-hidden ${staticMode ? 'py-28' : 'h-[100svh]'}`}
+        className={`relative overflow-hidden ${staticMode ? 'py-28' : 'h-[100svh]'}`}
       >
         <div
           data-glow
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 -ml-[35vmax] -mt-[35vmax] h-[70vmax] w-[70vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.13),transparent_60%)]"
+          className="pointer-events-none absolute left-1/2 top-1/2 -ml-[35vmax] -mt-[35vmax] h-[70vmax] w-[70vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.13),transparent_60%)] will-change-transform"
         />
         <div className="container-x relative flex h-full flex-col justify-between py-24 md:py-28">
           <div className="flex items-center justify-between text-mist">
@@ -101,7 +107,7 @@ export default function Manifesto({ ready }: { ready: boolean }) {
               >
                 <p className="display text-[9.4vw] text-paper md:text-[6.6vw]">
                   <span className="line-mask">
-                    <span className="line-inner">
+                    <span className="line-inner will-change-transform">
                       {/* strike drawn as a background so it crosses every wrapped line */}
                       <span
                         data-strike
