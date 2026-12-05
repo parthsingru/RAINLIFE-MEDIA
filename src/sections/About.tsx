@@ -4,8 +4,8 @@ import { useReveal } from '../lib/useReveal'
 import Words from '../components/Words'
 import ThreeStage from '../components/ThreeStage'
 import PulseField from '../components/PulseField'
-import InstagramPost from '../components/InstagramPost'
-import { IG_POSTS, INSTAGRAM_URL } from '../lib/site'
+import ShowClip from '../components/ShowClip'
+import { INSTAGRAM_URL } from '../lib/site'
 
 const DISCIPLINES = [
   'Events & Experiences',
@@ -131,18 +131,21 @@ export default function About({ ready }: { ready: boolean }) {
           </figcaption>
         </figure>
 
-        {/* Ideas in motion, for real: straight from @rainlifemedia */}
-        <div className="mt-16 grid gap-10 md:mt-24 md:grid-cols-12 md:gap-8">
-          <div className="md:col-span-4">
+        {/* Ideas in motion, for real: a clip from a RAINLIFE MEDIA night (Talam, with Raasta Nagpur) */}
+        <div className="mt-16 grid items-center gap-10 md:mt-24 md:grid-cols-12 md:gap-8">
+          <div className="md:col-span-5">
             <p data-reveal className="eyebrow flex items-center gap-3 text-lime/80">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime opacity-70" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-lime" />
               </span>
-              Ideas in motion — on Instagram
+              Ideas in motion — live
             </p>
-            <p data-reveal data-delay="0.08" className="display mt-6 max-w-[11ch] text-5xl md:text-[4vw]">
-              Fresh from <span className="text-lime">the feed.</span>
+            <p data-reveal data-delay="0.08" className="display mt-6 max-w-[11ch] text-5xl md:text-[4.4vw]">
+              Fresh from <span className="text-lime">the floor.</span>
+            </p>
+            <p data-reveal data-delay="0.12" className="mt-6 max-w-sm leading-relaxed text-paper/60">
+              Talam at Raasta Nagpur, produced with @raastanagpur.
             </p>
             <a
               data-reveal
@@ -157,11 +160,13 @@ export default function About({ ready }: { ready: boolean }) {
               <span className="sr-only">(opens Instagram in a new tab)</span>
             </a>
           </div>
-          {IG_POSTS.map((p, i) => (
-            <div key={p.code} data-reveal data-delay={String(0.1 + i * 0.12)} className={`md:col-span-4 ${i === 1 ? 'md:mt-24' : ''}`}>
-              <InstagramPost code={p.code} label={p.label} />
-            </div>
-          ))}
+          <div data-reveal data-delay="0.1" className="md:col-span-5 md:col-start-8">
+            <ShowClip
+              src={`${import.meta.env.BASE_URL}img/ideas/talam-dj.mp4`}
+              poster={`${import.meta.env.BASE_URL}img/ideas/talam-dj-poster.webp`}
+              label="Talam at Raasta Nagpur: a DJ performing behind the decks"
+            />
+          </div>
         </div>
       </div>
 
