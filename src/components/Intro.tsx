@@ -38,7 +38,7 @@ const timecode = (s: number) => {
  * Opening film. A first-person walk into a RAINLIFE MEDIA production: the
  * runway and gate, the LED tunnel, then the open-air show — rendered live by
  * the 3D venue behind the hero, framed here with letterbox bars, captions and
- * a viewfinder HUD. Skippable; shown once per session (add ?intro=1 to replay);
+ * a viewfinder HUD. Skippable; plays on every load (?intro=0 skips it);
  * skipped for reduced motion. Without WebGL it falls back to a logo reveal.
  */
 export default function Intro({ onDone }: { onDone: () => void }) {
@@ -60,8 +60,6 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     const finish = () => {
       if (done.current) return
       done.current = true
-      // mark as seen only once it has actually played (StrictMode runs effects twice in dev)
-      sessionStorage.setItem('rlm-intro', '1')
       startScroll()
       onDone()
     }
@@ -69,9 +67,9 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       el.style.display = 'none'
     }
 
-    const force = new URLSearchParams(window.location.search).has('intro')
-    const seen = sessionStorage.getItem('rlm-intro') === '1'
-    if (prefersReducedMotion() || (seen && !force)) {
+    // plays on every visit (Skip is always there); ?intro=0 jumps straight to the site
+    const skipParam = new URLSearchParams(window.location.search).get('intro') === '0'
+    if (prefersReducedMotion() || skipParam) {
       venueInput.intro = 1
       hide()
       finish()
