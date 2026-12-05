@@ -1,5 +1,18 @@
 /** Custom cursor styles (see components/Cursor.tsx). CURSOR_STYLE is what visitors get. */
-export const CURSOR_STYLES = ['ring', 'spotlight', 'viewfinder', 'trail', 'native'] as const
+export const CURSOR_STYLES = [
+  'ring',
+  'spotlight',
+  'viewfinder',
+  'trail',
+  'blob',
+  'raindrop',
+  'laser',
+  'equalizer',
+  'sparks',
+  'badge',
+  'arrow',
+  'native',
+] as const
 export type CursorStyle = (typeof CURSOR_STYLES)[number]
 export const CURSOR_STYLE: CursorStyle = 'ring'
 
