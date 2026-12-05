@@ -6,7 +6,7 @@ import { prefersReducedMotion } from '../lib/gsap'
  * frame like an audio waveform / light trails, bending toward the pointer. 2D canvas,
  * runs only while on screen, a single still frame for reduced motion.
  */
-export default function FlowLines({ className = '', lines = 26 }: { className?: string; lines?: number }) {
+export default function FlowLines({ className = '', lines = 18 }: { className?: string; lines?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -72,8 +72,13 @@ export default function FlowLines({ className = '', lines = 26 }: { className?: 
       }
     }
 
+    let lastDraw = 0
     const loop = (t: number) => {
-      draw(t)
+      // ~40 fps is plenty for slow ribbons and leaves room for the 3D tiles below
+      if (t - lastDraw > 24) {
+        lastDraw = t
+        draw(t)
+      }
       if (visible && !reduced) raf = requestAnimationFrame(loop)
     }
     const io = new IntersectionObserver(([e]) => {

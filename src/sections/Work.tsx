@@ -158,7 +158,7 @@ export default function Work({ ready }: { ready: boolean }) {
       >
         <p
           data-work-ticker
-          className="display text-outline whitespace-nowrap text-[22vw] opacity-40 md:text-[16vw]"
+          className="display text-outline whitespace-nowrap text-[22vw] opacity-40 will-change-transform md:text-[16vw]"
         >
           Work that moves people • Work that moves people •
         </p>
@@ -263,10 +263,9 @@ export default function Work({ ready }: { ready: boolean }) {
                           label={`3D concept visual for ${t.category}: ${title}`}
                         />
                       </div>
-                      <div className="grain pointer-events-none absolute inset-0" />
                       {/* lime scan line sweeping down the tile */}
                       <div
-                        className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-transparent via-lime/15 to-transparent mix-blend-screen [animation:scan_6s_ease-in-out_infinite]"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-transparent via-lime/15 to-transparent [animation:scan_6s_ease-in-out_infinite]"
                         style={{ animationDelay: `${i * 1.3}s` }}
                       />
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink/90 to-transparent" />

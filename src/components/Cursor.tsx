@@ -30,7 +30,7 @@ export default function Cursor() {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-cursor], a, button')
       const v = t?.dataset.cursor
       setLabel(v && v !== 'hover' ? v : '')
-      root.classList.toggle('cursor-hover', !!t)
+      arrow.current?.classList.toggle('is-hover', !!t)
     }
     const leave = () => {
       shown = false
@@ -41,7 +41,7 @@ export default function Cursor() {
     window.addEventListener('pointerover', over, { passive: true })
     document.addEventListener('pointerleave', leave)
     return () => {
-      root.classList.remove('has-cursor', 'cursor-hover')
+      root.classList.remove('has-cursor')
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerover', over)
       document.removeEventListener('pointerleave', leave)
@@ -57,7 +57,7 @@ export default function Cursor() {
           width="22"
           height="26"
           viewBox="0 0 22 26"
-          className="-translate-x-[2px] -translate-y-[2px] drop-shadow-[0_0_8px_rgba(185,243,106,0.6)] transition-transform duration-200 [.cursor-hover_&]:-rotate-12 [.cursor-hover_&]:scale-110"
+          className="-translate-x-[2px] -translate-y-[2px] drop-shadow-[0_0_8px_rgba(185,243,106,0.6)] transition-transform duration-200 [.is-hover_&]:-rotate-12 [.is-hover_&]:scale-110"
         >
           <path d="M2 2 L20 13 L12 14.5 L8.5 23 Z" fill="#b9f36a" stroke="#080808" strokeWidth="1.5" strokeLinejoin="round" />
         </svg>
