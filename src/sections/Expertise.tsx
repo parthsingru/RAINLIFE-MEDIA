@@ -170,14 +170,14 @@ export default function Expertise({ ready }: { ready: boolean }) {
           <div className="md:col-span-8">
             <h2 id="expertise-title" data-reveal-lines className="display text-[12vw] text-paper md:text-[6.2vw]">
               <span className="line-mask">
-                <span className="line-inner">One partner.</span>
+                <span className="line-inner">Five crafts.</span>
               </span>{' '}
               <span className="line-mask">
-                <span className="line-inner text-mist">Five ways to</span>
+                <span className="line-inner text-mist">One crew.</span>
               </span>{' '}
               <span className="line-mask">
                 <span className="line-inner">
-                  move <span className="text-lime">people.</span>
+                  No <span className="text-lime">ordinary nights.</span>
                 </span>
               </span>
             </h2>
