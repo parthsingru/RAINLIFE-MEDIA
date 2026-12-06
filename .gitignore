@@ -38,3 +38,7 @@ public/audio/*.wav
 models-src
 # local model comparison page
 crowd-demo.html
+
+# LED wall video: added locally until its licence for the site is confirmed
+public/video/*.mp4
+public/video/*.webm

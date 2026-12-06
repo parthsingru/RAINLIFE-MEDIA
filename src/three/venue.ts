@@ -539,7 +539,40 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   }
 
   // LED wall + side screens
+  /* Optional video for the LED rig: drop a clip at public/video/ledwall.mp4 and it plays,
+   * muted and looping, across the pixel-mapped wall and on the side screens; without the
+   * file the generated loops run as before. `from`/`to` (seconds) loop just a part of it. */
+  const LED_VIDEO = { src: '/video/ledwall.mp4', from: 0, to: Infinity }
+  const ledVideo = { tex: null as THREE.VideoTexture | null, el: null as HTMLVideoElement | null, on: 0 }
+  const blankTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+  blankTex.needsUpdate = true
+  fetch(LED_VIDEO.src, { method: 'HEAD' })
+    .then((r) => {
+      if (!r.ok || !(r.headers.get('content-type') || '').startsWith('video')) return
+      const v = document.createElement('video')
+      v.src = LED_VIDEO.src
+      v.muted = true
+      v.loop = true
+      v.playsInline = true
+      v.crossOrigin = 'anonymous'
+      v.preload = 'auto'
+      v.addEventListener('loadedmetadata', () => {
+        if (LED_VIDEO.from > 0) v.currentTime = LED_VIDEO.from
+      })
+      v.addEventListener('timeupdate', () => {
+        if (v.currentTime >= LED_VIDEO.to) v.currentTime = LED_VIDEO.from
+      })
+      const tex = new THREE.VideoTexture(v)
+      tex.colorSpace = THREE.SRGBColorSpace
+      ledVideo.el = v
+      ledVideo.tex = tex
+      void v.play().catch(() => {})
+    })
+    .catch(() => {})
   const wallUniforms = () => ({
+    uVideo: { value: blankTex as THREE.Texture },
+    uVideoOn: { value: 0 },
+    uVideoAspect: { value: 16 / 9 },
     uTime: { value: 0 },
     uBeat: { value: 0 },
     uLogo: { value: 0 },
@@ -563,6 +596,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime, uBeat, uLogo, uFlash, uE, uAspect; uniform vec3 uA, uB; uniform sampler2D uLogoTex;
+      uniform sampler2D uVideo; uniform float uVideoOn, uVideoAspect;
       varying vec2 vUv;
       // psychedelic loops for the LED walls, made here rather than played from files: a
       // kaleidoscope, a tunnel, liquid colour and a spiral. Each runs for 16 beats and
@@ -661,6 +695,14 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         vec3 col = mix(clip(cur, p, t), clip(nxt, p, t), x);
         // a gentle swell on the beat (never a flash)
         col *= 0.8 + 0.2 * pulse;
+        // the supplied video, cover-fitted to this screen (or to the whole rig), when loaded
+        if (uVideoOn > 0.0) {
+          vec2 vuv = uv - 0.5;
+          if (uAspect > uVideoAspect) vuv.y *= uVideoAspect / uAspect;
+          else vuv.x *= uAspect / uVideoAspect;
+          vec3 v = texture2D(uVideo, clamp(vuv + 0.5, 0.0, 1.0)).rgb;
+          col = mix(col, v * (0.92 + 0.08 * pulse) * 1.15, uVideoOn);
+        }
         // original logo, centred, at its own aspect ratio
         vec2 lp = (uv - vec2(0.2, 0.267)) / vec2(0.6, 0.466);
         float inL = step(0.0, lp.x) * step(lp.x, 1.0) * step(0.0, lp.y) * step(lp.y, 1.0);
@@ -2071,6 +2113,19 @@ varying float vLaserFade;`)
       u.uE.value = wallE
       u.uA.value.copy(sectionColor)
     }
+    // the supplied video fades in once it is actually playing
+    const vEl = ledVideo.el
+    const vReady = !!vEl && vEl.readyState >= 2 && !vEl.paused
+    ledVideo.on = Math.min(1, Math.max(0, ledVideo.on + (vReady ? dt : -dt) * 0.8))
+    if (vEl && vEl.paused && vEl.readyState >= 2 && !document.hidden) void vEl.play().catch(() => {})
+    for (const mat of [wallMat, sideMat]) {
+      const u = mat.uniforms
+      u.uVideoOn.value = ledVideo.on * ledVideo.on * (3 - 2 * ledVideo.on)
+      if (ledVideo.tex && u.uVideo.value !== ledVideo.tex) {
+        u.uVideo.value = ledVideo.tex
+        if (vEl!.videoWidth) u.uVideoAspect.value = vEl!.videoWidth / vEl!.videoHeight
+      }
+    }
     wallMat.uniforms.uLogo.value = sstep(DROP_AT - 0.05, DROP_AT + 0.02, intro) * (1 - sstep(0.985, 1, intro))
     groundMat.uniforms.uWall.value.copy(sectionColor).multiplyScalar(wallE * (0.6 + 0.4 * pulse) + flash * 0.4)
     // from the air the whole view faces the stage, so its sky glow would wash the horizon
@@ -2390,6 +2445,13 @@ varying float vLaserFade;`)
     })
     textures.forEach((t) => t.dispose())
     grounds.dispose()
+    if (ledVideo.el) {
+      ledVideo.el.pause()
+      ledVideo.el.removeAttribute('src')
+      ledVideo.el.load()
+    }
+    ledVideo.tex?.dispose()
+    blankTex.dispose()
     composer?.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
