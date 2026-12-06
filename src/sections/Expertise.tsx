@@ -10,7 +10,7 @@ import Motif, { motifKeyframes } from '../components/Motif'
  *  beams    → a lime light sweeps through the letters
  *  graph    → letters lift with a growing underline
  *  aperture → tracking opens up like an iris
- *  network  → solid fill gives way to an outline, shifted right
+ *  network  → turns lime and slides right as a glowing node lights up before it
  *  grid     → title flips over to its lime twin
  *
  * Desktop: row heights never change (no layout shift under pinned sections);
@@ -26,7 +26,9 @@ ${motifKeyframes}
 .fx-graph.is-on .svc-title { transform: translateY(-0.06em); }
 .fx-graph.is-on .svc-title::after { transform: scaleX(1); }
 .fx-aperture.is-on .svc-title { letter-spacing: 0.01em; color: #B9F36A; }
-.fx-network.is-on .svc-title { color: transparent; -webkit-text-stroke: 1px #B9F36A; transform: translateX(0.2em); }
+.fx-network .svc-title::before { content: ''; position: absolute; left: -0.36em; top: 50%; width: 0.16em; height: 0.16em; margin-top: -0.08em; border-radius: 50%; background: #B9F36A; box-shadow: 0 0 0.3em rgba(185,243,106,.7); transform: scale(0); transition: transform .8s var(--ease-out-expo); }
+.fx-network.is-on .svc-title { color: #B9F36A; transform: translateX(0.32em); }
+.fx-network.is-on .svc-title::before { transform: scale(1); }
 .fx-grid .svc-flip { position: relative; display: inline-block; overflow: hidden; vertical-align: top; }
 .fx-grid .svc-flip > span { display: block; transition: transform .8s var(--ease-out-expo); }
 .fx-grid .svc-flip > span + span { position: absolute; top: 100%; left: 0; color: #B9F36A; }
