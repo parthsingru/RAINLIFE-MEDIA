@@ -83,7 +83,7 @@ export async function playSoundtrack(leadIn: number): Promise<boolean> {
     // iPhones can ignore a seek made before the file has loaded: seek again once playing,
     // allowing for the time the start took so the drop still lands on cue
     const want = cue + (performance.now() - started) / 1000
-    if (Math.abs(audio.currentTime - want) > 1) audio.currentTime = want
+    if (Math.abs(audio.currentTime - want) > 0.25) audio.currentTime = want
     fadeTo(SOUNDTRACK.volume, 1.2)
     return true
   } catch {

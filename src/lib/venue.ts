@@ -7,6 +7,13 @@ export const venueInput = { intro: 1, scroll: 0, drone: 0 }
 // drone: 0 = in the crowd, 1 = the aerial shot that closes the intro (with fireworks)
 
 /**
+ * While the intro's opaque cover is up (loading + "Enter" gate) nothing of the venue is
+ * visible, so it stops rendering: the GPU and main thread stay free and the page (and the
+ * cursor) stay smooth. The intro releases it the moment the walk-in starts.
+ */
+export const venueRun = { paused: false }
+
+/**
  * Story beats of the walk-in, as `intro` values. The 3D venue measures them from
  * its own camera path when it loads (so they always match what's on screen);
  * the intro overlay reads them to time captions, the ticket HUD and the music.

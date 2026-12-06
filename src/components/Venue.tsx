@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { isTouch, prefersReducedMotion } from '../lib/gsap'
 import { LOGO_SRC } from '../lib/site'
-import { setVenueStatus, venueInput } from '../lib/venue'
+import { setVenueStatus, venueInput, venueRun } from '../lib/venue'
 
 /**
  * Full-bleed host for the 3D venue (src/three/venue.ts). three.js loads lazily;
@@ -50,6 +50,11 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
           // rAF timestamps can be slightly older than performance.now() — never step backwards
           const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
           last = now
+          if (venueRun.paused) {
+            // hidden behind the intro cover: keep the loop alive but draw nothing
+            raf = requestAnimationFrame(frame)
+            return
+          }
           time += dt
           pointer.x += (target.x - pointer.x) * 0.05
           pointer.y += (target.y - pointer.y) * 0.05

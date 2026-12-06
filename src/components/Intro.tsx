@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { gsap, osPrefersReducedMotion, prefersReducedMotion, setReducedMotion } from '../lib/gsap'
 import { startScroll, stopScroll } from '../lib/scroll'
-import { venueInput, venueMeta, whenVenue } from '../lib/venue'
+import { venueInput, venueMeta, venueRun, whenVenue } from '../lib/venue'
 import { playSoundtrack, probeSoundtrack, scanBeep } from '../lib/soundtrack'
 import Logo from './Logo'
 
@@ -62,6 +62,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     let killed = false
 
     const finish = () => {
+      venueRun.paused = false
       if (done.current) return
       done.current = true
       // mark as seen only once it has actually played (StrictMode runs effects twice in dev)
@@ -86,6 +87,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     window.scrollTo(0, 0)
     venueInput.intro = 0
     venueInput.drone = 0
+    // the cover hides the venue until Enter: don't spend the GPU drawing it
+    venueRun.paused = true
 
     const loader = gsap.fromTo(
       q('[data-load-bar]'),
@@ -200,6 +203,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       window.clearTimeout(slowId)
       if (killed || done.current) return
       if (status !== 'ready') {
+        venueRun.paused = false
         loader.kill()
         tl.current = logoOnly()
         return
@@ -213,7 +217,10 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       enterFn.current = async (withSound) => {
         enterFn.current = () => {}
         setPhase('playing')
-        if (withSound) await playSoundtrack(leadIn())
+        venueRun.paused = false
+        // start walking at once; the music joins in parallel (it re-syncs itself to the
+        // walk if the first notes take a moment), so Enter never feels stuck
+        if (withSound) void playSoundtrack(leadIn())
         if (killed || done.current) return
         tl.current = walkIn()
       }
@@ -221,6 +228,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
 
     return () => {
       killed = true
+      venueRun.paused = false
       window.clearTimeout(slowId)
       loader.kill()
       tl.current?.kill()
@@ -253,7 +261,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
               </>
             ) : (
               <div className={`flex flex-col items-center gap-4 transition-opacity duration-500 ${phase === 'playing' ? 'opacity-0' : 'opacity-100'}`}>
-                <p className="eyebrow text-mist">You're on the list</p>
+                <p className="eyebrow text-mist">You're on the guest list</p>
                 <button
                   type="button"
                   autoFocus
