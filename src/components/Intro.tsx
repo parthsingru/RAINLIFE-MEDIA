@@ -307,7 +307,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       <div
         data-pass
         aria-hidden="true"
-        className="pointer-events-none invisible absolute left-1/2 top-[18vh] -translate-x-1/2 md:top-[20vh]"
+        className="pointer-events-none invisible absolute left-1/2 top-[11vh] -translate-x-1/2 md:top-[13vh]"
       >
         <div className="flex items-center gap-3 rounded-full border border-lime/50 bg-ink/60 px-5 py-2.5 backdrop-blur-md">
           <span className="grid h-5 w-5 place-items-center rounded-full bg-lime text-[11px] font-bold text-ink">✓</span>
@@ -319,7 +319,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       <div
         data-scan
         aria-hidden="true"
-        className="pointer-events-none invisible absolute left-1/2 top-[18vh] -translate-x-1/2 md:top-[20vh]"
+        className="pointer-events-none invisible absolute left-1/2 top-[11vh] -translate-x-1/2 md:top-[13vh]"
       >
         <div className="flex items-center gap-3 rounded-full border border-lime/50 bg-ink/60 px-5 py-2.5 backdrop-blur-md">
           <span className="grid h-5 w-5 place-items-center rounded-full bg-lime text-[11px] font-bold text-ink">✓</span>
@@ -332,10 +332,10 @@ export default function Intro({ onDone }: { onDone: () => void }) {
           key={i}
           data-cap={i}
           aria-hidden="true"
-          className="container-x pointer-events-none invisible absolute inset-x-0 bottom-[14vh] md:bottom-[16vh]"
+          className="container-x pointer-events-none invisible absolute inset-x-0 bottom-[12vh] md:bottom-[13vh] md:flex md:flex-col md:items-end md:text-right"
         >
           <p className="eyebrow mb-3 text-lime">{c.kicker}</p>
-          <p className="display max-w-[16ch] text-[11vw] text-paper drop-shadow-[0_4px_30px_rgba(0,0,0,0.6)] md:text-[5.6vw]">{c.text}</p>
+          <p className="display max-w-[22ch] text-[7vw] text-paper drop-shadow-[0_4px_30px_rgba(0,0,0,0.6)] md:text-[2.6vw]">{c.text}</p>
         </div>
       ))}
 
