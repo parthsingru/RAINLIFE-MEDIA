@@ -30,6 +30,7 @@ export default function Manifesto({ ready }: { ready: boolean }) {
       const tl = gsap.timeline({
         defaults: { ease: 'power3.out' },
         scrollTrigger: {
+          id: 'manifesto-pin',
           trigger: '[data-manifesto-pin]',
           start: 'top top',
           end: `+=${PAIRS.length * 110}%`,
@@ -70,7 +71,7 @@ export default function Manifesto({ ready }: { ready: boolean }) {
   }, [ready, staticMode])
 
   return (
-    <section ref={root} id="manifesto" data-theme="dark" className="relative bg-ink" aria-labelledby="manifesto-title">
+    <section ref={root} id="manifesto" data-theme="dark" className="relative" aria-labelledby="manifesto-title">
       <h2 id="manifesto-title" className="sr-only">
         Our creative manifesto
       </h2>

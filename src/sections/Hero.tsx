@@ -5,8 +5,6 @@ import { gsap, ScrollTrigger, useIsoLayoutEffect, prefersReducedMotion } from '.
 import { useFrameSequence } from '../lib/useFrameSequence'
 import { INSTAGRAM_URL } from '../lib/site'
 import { scrollToTarget } from '../lib/scroll'
-import Venue from '../components/Venue'
-import { venueInput } from '../lib/venue'
 
 // one statement, revealed phrase by phrase as you scroll over the crowd
 const STATEMENT = [
@@ -18,15 +16,15 @@ const STATEMENT = [
 
 /**
  * Pinned cinematic hero. The stage stays fixed for ~2.4 screens while scroll
- * drives: headline exit → one phrase-by-phrase statement → hand-off to the About
- * section. Behind it runs the live 3D venue the intro walked you into; scroll
- * cranes the camera up over the crowd. A film in frames/hero replaces it if present.
+ * drives: headline exit → one phrase-by-phrase statement → hand-off to the manifesto.
+ * The live 3D venue behind it belongs to the whole home page (HomeJourney): it opens on
+ * the intro's last aerial frame and scroll flies on from there. A film in frames/hero
+ * covers it here if present.
  */
 export default function Hero({ ready }: { ready: boolean }) {
   const root = useRef<HTMLElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const film = useRef<HTMLCanvasElement>(null)
-  const intensity = useRef(0)
   const seq = useFrameSequence('hero')
 
   // headline entrance once the intro curtain lifts
@@ -61,16 +59,12 @@ export default function Hero({ ready }: { ready: boolean }) {
           end: 'bottom bottom',
           scrub: reduced ? true : 0.8,
           onUpdate: (self) => {
-            intensity.current = self.progress
-            venueInput.scroll = self.progress
             if (seq.available) seq.draw(film.current, self.progress)
           },
         },
       })
       tl.to(q('[data-hero-title]'), { yPercent: -18, scale: 0.92, opacity: 0, duration: 0.34 }, 0)
         .to(q('[data-hero-meta]'), { opacity: 0, y: -30, duration: 0.2 }, 0)
-        // dim the show slightly behind the story captions
-        .to(q('[data-hero-dim]'), { opacity: 0.45, duration: 0.3 }, 0.3)
 
       tl.fromTo(q('[data-statement-kicker]'), { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.06 }, 0.36)
         .fromTo(q('[data-statement-glow]'), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.3 }, 0.36)
@@ -95,19 +89,10 @@ export default function Hero({ ready }: { ready: boolean }) {
   }, [seq.available, seq])
 
   return (
-    <section ref={root} id="top" data-theme="dark" className="relative h-[200vh] bg-ink" aria-label="Introduction">
+    <section ref={root} id="top" data-theme="dark" className="relative h-[200vh]" aria-label="Introduction">
       <div ref={stage} className="sticky top-0 h-[100svh] overflow-hidden">
-        <div data-hero-bg className="grain absolute inset-0">
-          {seq.available ? (
-            <canvas ref={film} aria-hidden="true" className="h-full w-full" />
-          ) : (
-            <Venue intensity={intensity} />
-          )}
-          {/* legibility: left-side shade for the headline, vignette, bottom fade */}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-ink/75 via-ink/25 to-transparent max-md:bg-gradient-to-t max-md:from-ink/85 max-md:via-ink/30" />
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_40%,transparent_45%,rgba(8,8,8,0.8)_100%)]" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-ink to-transparent" />
-          <div data-hero-dim className="pointer-events-none absolute inset-0 bg-ink opacity-0" />
+        <div data-hero-bg className="absolute inset-0">
+          {seq.available && <canvas ref={film} aria-hidden="true" className="h-full w-full bg-ink" />}
         </div>
 
         <div data-hero-title className="container-x relative flex h-full flex-col justify-center">

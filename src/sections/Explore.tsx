@@ -8,7 +8,7 @@ export default function Explore({ ready }: { ready: boolean }) {
   const root = useRef<HTMLElement>(null)
   useReveal(root, [ready])
   return (
-    <section ref={root} id="explore" data-theme="dark" className="relative bg-ink py-28 text-paper md:py-40" aria-labelledby="explore-title">
+    <section ref={root} id="explore" data-theme="dark" className="relative py-28 text-paper md:py-40" aria-labelledby="explore-title">
       <div className="container-x">
         <div className="mb-14 grid gap-8 md:mb-20 md:grid-cols-12">
           <p data-reveal className="eyebrow flex items-center gap-3 text-mist md:col-span-4">

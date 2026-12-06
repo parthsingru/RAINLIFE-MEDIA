@@ -79,7 +79,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     const force = new URLSearchParams(window.location.search).has('intro')
     const seen = sessionStorage.getItem('rlm-intro') === '1'
     if (prefersReducedMotion() || (seen && !force)) {
-      venueInput.intro = 1
+      Object.assign(venueInput, { intro: 1, drone: 0, home: 1 })
       hide()
       finish()
       return
@@ -89,6 +89,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     window.scrollTo(0, 0)
     venueInput.intro = 0
     venueInput.drone = 0
+    venueInput.home = 0
+    venueInput.scroll = 0
     // the cover hides the venue until Enter: don't spend the GPU drawing it
     venueRun.paused = true
 
@@ -98,7 +100,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       { scaleX: 1, duration: 1.6, ease: 'power1.inOut', repeat: -1, yoyo: true },
     )
     skipFn.current = () => {
-      venueInput.intro = 1
+      Object.assign(venueInput, { intro: 1, drone: 0, home: 1 })
       hide()
       finish()
     }
@@ -162,14 +164,15 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       t.to(q('[data-hud]'), { autoAlpha: 0, duration: 0.5 }, out - 0.9)
         .to(q('[data-bar-top]'), { yPercent: -100, duration: 1.1, ease: 'expo.inOut' }, out - 0.9)
         .to(q('[data-bar-bot]'), { yPercent: 100, duration: 1.1, ease: 'expo.inOut' }, out - 0.9)
-        // and glide back down into the crowd as the site opens up
-        .call(() => void gsap.to(venueInput, { drone: 0, duration: 2.6, ease: 'power2.inOut' }), [], out - 0.7)
+        // hand the camera to the page: the drone's last frame is exactly the journey's
+        // first, so the page opens on the same aerial shot and scrolling flies on from it
+        .call(() => Object.assign(venueInput, { home: 1, drone: 0, scroll: 0 }), [], out - 0.7)
         .call(finish, [], out - 0.5)
         .call(hide, [], out + 0.3)
 
       skipFn.current = () => {
         t.kill()
-        gsap.to(venueInput, { intro: 1, drone: 0, duration: 1.1, ease: 'power2.inOut' })
+        gsap.to(venueInput, { intro: 1, drone: 0, home: 1, duration: 1.4, ease: 'power2.inOut' })
         gsap.to(q('[data-cap], [data-hud], [data-cover], [data-scan], [data-pass]'), { autoAlpha: 0, duration: 0.3 })
         gsap.to(q('[data-bar-top]'), { yPercent: -100, duration: 0.9, ease: 'expo.inOut' })
         gsap.to(q('[data-bar-bot]'), { yPercent: 100, duration: 0.9, ease: 'expo.inOut', onComplete: hide })
@@ -180,7 +183,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
 
     /** fallback when WebGL is unavailable: a simple logo reveal */
     const logoOnly = () => {
-      venueInput.intro = 1
+      Object.assign(venueInput, { intro: 1, drone: 0, home: 1 })
       gsap.set(q('[data-bar-top], [data-bar-bot], [data-load]'), { autoAlpha: 0 })
       const t = gsap
         .timeline({ defaults: { ease: 'expo.out' } })

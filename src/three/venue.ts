@@ -9,8 +9,8 @@
  *   z -36 → -43  stage: truss, moving heads, LED wall, side screens, line arrays
  *
  * Driven by two numbers (see lib/venue.ts): `intro` 0→1 walks the first-person
- * camera from the street to the crowd; `scroll` 0→1 then cranes it up over the
- * crowd. Everything else (light show, crowd, lasers, CO2, confetti) runs on a
+ * camera from the street to the crowd; once the intro hands over (`home` 1), `scroll`
+ * 0→1 flies the home page's camera journey, starting on the intro's last aerial frame. Everything else (light show, crowd, lasers, CO2, confetti) runs on a
  * 124 BPM clock.
  */
 import * as THREE from 'three'
@@ -27,7 +27,7 @@ import { addHeadphones, addLogoPatches, bakeBody, dressGuest, dressStaff, dressS
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 
-export type VenueInput = { intro: number; scroll: number; drone?: number }
+export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number }
 export type Venue = {
   canvas: HTMLCanvasElement
   frame(t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }): void
@@ -1419,7 +1419,6 @@ varying float vLaserFade;`)
   const WIN = v3(1.05, 1.65, BOOTH_Z)
   const approachPath = new THREE.CatmullRomCurve3([v3(-0.2, 1.65, 57), v3(0, 1.65, 50), v3(0.6, 1.65, 45), WIN])
   const walkPath = new THREE.CatmullRomCurve3([WIN, v3(0.6, 1.66, 36.5), v3(0, 1.66, 30), v3(0, 1.66, 22), v3(0, 1.66, 12), v3(0, 1.7, 2.5), v3(0, 1.84, -4.6)])
-  const cranePath = new THREE.CatmullRomCurve3([v3(0, 1.84, -4.6), v3(0, 4.2, -10), v3(0, 7.6, -17.5)])
   // closing drone shot: lifts off from your spot in the crowd, climbs and swings out over
   // the audience, ending high and wide on the whole stage with the sky above it
   const dronePath = new THREE.CatmullRomCurve3([
@@ -1430,6 +1429,34 @@ varying float vLaserFade;`)
     v3(-8, 38, 45),
   ])
   const droneLook = new THREE.Vector3()
+  /* home page journey: scroll flies the camera through the show, chapter by chapter.
+   * Key 0 is exactly where the drone shot ends, so the intro's last frame is the page's
+   * first. [scroll, camera position, look target] */
+  const JOURNEY: [number, THREE.Vector3, THREE.Vector3][] = [
+    [0, v3(-8, 38, 45), v3(-7, 18, -46)], // the aerial the intro closes on (hero headline)
+    [0.12, v3(9, 16, 12), v3(-3, 7, -42)], // diving in over the crowd (statement)
+    [0.26, v3(2, 3.4, -8), v3(0, 4.5, -42)], // skimming in over the heads
+    [0.4, v3(-2.5, 2.7, -17), v3(0.5, 4.3, -40)], // in the crowd: connections
+    [0.58, v3(4.2, 3.5, -31), v3(-0.6, 5.2, -41.5)], // the DJ and the LED rig: experiences
+    [0.76, v3(-17, 5.5, -25), v3(3, 6.5, -39)], // side-stage, the flame line: impact
+    [0.9, v3(-4, 14, -4), v3(0, 6, -42)], // rising out of the crowd
+    [1, v3(12, 26, 18), v3(-12, 9, -40)], // the whole grounds, Ferris wheel and all (explore)
+  ]
+  const jPosCurve = new THREE.CatmullRomCurve3(JOURNEY.map((k) => k[1]), false, 'centripetal')
+  const jLookCurve = new THREE.CatmullRomCurve3(JOURNEY.map((k) => k[2]), false, 'centripetal')
+  const jPos = new THREE.Vector3()
+  const jLook = new THREE.Vector3()
+  /** camera pose on the journey for a scroll value (no drift) */
+  const journeyPose = (s: number) => {
+    let i = 0
+    while (i < JOURNEY.length - 2 && s > JOURNEY[i + 1][0]) i++
+    const u = clamp01((s - JOURNEY[i][0]) / (JOURNEY[i + 1][0] - JOURNEY[i][0]))
+    // ease in and out of each chapter so the camera settles a little on every caption
+    const e = lerp(u, u * u * (3 - 2 * u), 0.55)
+    const p = (i + e) / (JOURNEY.length - 1)
+    jPosCurve.getPoint(p, jPos)
+    jLookCurve.getPoint(p, jLook)
+  }
   const approachLen = approachPath.getLength()
   const walkLen = walkPath.getLength()
   const camPos = new THREE.Vector3()
@@ -1644,14 +1671,14 @@ varying float vLaserFade;`)
   let fwClock = 0
   let fwFinale = false
   let fwLive = true
-  const updateFireworks = (dt: number, active: number) => {
+  const updateFireworks = (dt: number, active: number, spacing = 1) => {
     fwClock += dt
     // a steady volley while the drone is up, and one big finale near the top of the climb
     if (active > 0.12) {
       fwTimer -= dt
       if (fwTimer <= 0) {
         launchShell()
-        fwTimer = rnd(0.28, 0.6)
+        fwTimer = rnd(0.28, 0.6) * spacing
       }
       if (!fwFinale && active > 0.6) {
         fwFinale = true
@@ -1777,6 +1804,11 @@ varying float vLaserFade;`)
     if (import.meta.env.DEV) Object.assign(window, { __three: { frame, scene, camera } }) // dev-only inspection hook
     const intro = clamp01(input.intro)
     const scroll = clamp01(input.scroll)
+    const home = clamp01(input.home ?? 0)
+    const droneIn = clamp01(input.drone ?? 0)
+    // up in the air: the intro's drone shot, the top of the home journey that continues it,
+    // and its close, where the camera rises out over the grounds into the fireworks again
+    const air = Math.max(droneIn, home * Math.max(1 - sstep(0.03, 0.24, scroll), sstep(0.84, 0.98, scroll)))
     const beat = (t * BPM) / 60
     const bf = beat - Math.floor(beat)
     // with the soundtrack on, lights hit on the music's real kicks instead of the 124 BPM clock
@@ -1858,7 +1890,7 @@ varying float vLaserFade;`)
     // (fully: the far ground fades into this colour and must meet the sky without a seam)
     // the flames warm the haze orange while they burn (smooth: it follows their envelope)
     hazeCol.lerp(tmpC.setRGB(0.32, 0.08, 0.015), fireK * 0.35)
-    hazeCol.lerp(FOG, sstep(0, 0.3, clamp01(input.drone ?? 0)))
+    hazeCol.lerp(FOG, sstep(0, 0.3, air))
     ;(scene.fog as THREE.FogExp2).color.copy(hazeCol)
     ;(scene.background as THREE.Color).copy(hazeCol)
     // the music only nudges the glow; big swings read as flicker
@@ -1880,7 +1912,6 @@ varying float vLaserFade;`)
 
     /* camera */
     const walked = placeCamera(intro, camPos)
-    if (intro >= 1 && scroll > 0) cranePath.getPointAt(sstep(0, 0.8, scroll), camPos)
     // standing still at the window and once settled in the crowd
     const atWindow = sstep(BOX_AT - 0.04, BOX_AT, intro) * (1 - sstep(BOX_END, BOX_END + 0.04, intro))
     const walking = (1 - atWindow) * (1 - sstep(0.9, 0.98, intro))
@@ -1912,7 +1943,7 @@ varying float vLaserFade;`)
     if (camera.aspect > 1.1) look.x += -7.5 * settled * (1 - scroll * 0.6)
     look.x += pointer.x * 2.4 * settled
     look.y += pointer.y * 1.2 * settled
-    const drone = clamp01(input.drone ?? 0)
+    const drone = droneIn
     if (drone > 0) {
       const k = drone * drone * (3 - 2 * drone)
       dronePath.getPointAt(k, vv)
@@ -1923,10 +1954,21 @@ varying float vLaserFade;`)
       droneLook.set(lerp(0, -7, k), lerp(stageFocus.y, 18, k), lerp(stageFocus.z, -46, k))
       look.lerp(droneLook, sstep(0, 0.35, drone))
     }
-    ;(scene.fog as THREE.FogExp2).density = FOG_D * (1 - 0.7 * drone)
+    if (home > 0) {
+      journeyPose(scroll)
+      // the same slow drift as the drone, fading out as you leave the sky, then a gentle float
+      const hi = 1 - sstep(0, 0.2, scroll)
+      jPos.x += Math.sin(t * 0.25) * 1.2 * hi
+      jPos.y += Math.sin(t * 0.5) * 0.12 * (1 - hi)
+      jLook.x += pointer.x * 1.6
+      jLook.y += pointer.y * 0.8
+      camPos.lerp(jPos, home)
+      look.lerp(jLook, home)
+    }
+    ;(scene.fog as THREE.FogExp2).density = FOG_D * (1 - 0.7 * air)
     camera.position.copy(camPos)
     camera.lookAt(look)
-    camera.rotateZ(Math.sin(stepPh) * 0.003 * walking * pace + Math.sin(t * 0.4) * 0.025 * drone)
+    camera.rotateZ(Math.sin(stepPh) * 0.003 * walking * pace + Math.sin(t * 0.4) * 0.025 * air)
     sky.position.copy(camPos)
 
     /* your pass: handed through the window, held, scanned, put away */
@@ -2032,7 +2074,7 @@ varying float vLaserFade;`)
     wallMat.uniforms.uLogo.value = sstep(DROP_AT - 0.05, DROP_AT + 0.02, intro) * (1 - sstep(0.985, 1, intro))
     groundMat.uniforms.uWall.value.copy(sectionColor).multiplyScalar(wallE * (0.6 + 0.4 * pulse) + flash * 0.4)
     // from the air the whole view faces the stage, so its sky glow would wash the horizon
-    skyMat.uniforms.uGlow.value.copy(sectionColor).multiplyScalar(0.12 * energy * (1 - 0.85 * clamp01(input.drone ?? 0)))
+    skyMat.uniforms.uGlow.value.copy(sectionColor).multiplyScalar(0.12 * energy * (1 - 0.85 * air))
     washA.color.copy(sectionColor)
     washA.intensity = 60 * energy * (0.7 + 0.3 * pulse)
     washB.color.copy(VIOLET).lerp(WHITE, flood)
@@ -2142,7 +2184,7 @@ varying float vLaserFade;`)
       crewActor.mixer.update(dt)
     }
     // the DJ works the decks, and throws a fist up while the flames fire
-    if (djActor && (camPos.z < 24 || clamp01(input.drone ?? 0) > 0)) {
+    if (djActor && (camPos.z < 24 || air > 0)) {
       const hype = t - lastFlames < 2.4 && t - lastFlames >= 0
       play(djActor, hype ? 'Wave' : 'Interact', { fade: 0.4 })
       djActor.mixer.update(dt)
@@ -2160,7 +2202,7 @@ varying float vLaserFade;`)
     }
     // the modelled bodies inside the venue and from the drone; from the street, where the
     // crowd is a dark glimpse through the tunnel, the light silhouettes do
-    const bodiesOn = !!bodyMeshes && (actorsOn || drone > 0)
+    const bodiesOn = !!bodyMeshes && (actorsOn || air > 0)
     if (bodyMeshes && bodiesOn !== bodiesWereOn) {
       bodiesWereOn = bodiesOn
       for (const bm of bodyMeshes) bm.visible = bodiesOn
@@ -2274,8 +2316,9 @@ varying float vLaserFade;`)
     }
     co2Geo.attributes.position.needsUpdate = true
     co2Geo.attributes.color.needsUpdate = true
-    updateFireworks(dt, clamp01(input.drone ?? 0))
-    grounds.update(t, dt, clamp01(input.drone ?? 0), fwRecent, fwClock)
+    // after the drone shot the volley over the page's opening aerial is sparser
+    updateFireworks(dt, air, droneIn > 0 ? 1 : 2.4)
+    grounds.update(t, dt, air, fwRecent, fwClock)
     if (testFlags.extras) updateArrival(t, dt)
 
     // resize BEFORE drawing: resizing a canvas clears it, and doing that after the

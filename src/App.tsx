@@ -11,6 +11,7 @@ import SoundToggle from './components/SoundToggle'
 import Countdown from './components/Countdown'
 import BeatGlow from './components/BeatGlow'
 import Hero from './sections/Hero'
+import HomeJourney from './components/HomeJourney'
 import About from './sections/About'
 import Expertise from './sections/Expertise'
 import Manifesto from './sections/Manifesto'
@@ -32,11 +33,11 @@ function Page({ route, ready }: { route: Route; ready: boolean }) {
   switch (route) {
     case 'home':
       return (
-        <>
+        <HomeJourney ready={ready}>
           <Hero ready={ready} />
           <Manifesto ready={ready} />
           <Explore ready={ready} />
-        </>
+        </HomeJourney>
       )
     case 'about':
       return <About ready={ready} />
