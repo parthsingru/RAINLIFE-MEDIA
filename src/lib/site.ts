@@ -7,6 +7,7 @@ export const NAV_LINKS = [
   { href: '#expertise', label: 'Expertise' },
   { href: '#work', label: 'Work' },
   { href: '#ips', label: 'IPs' },
+  { href: '#events', label: 'Events' },
   { href: '#approach', label: 'Approach' },
   { href: '#contact', label: 'Contact' },
 ] as const
@@ -144,3 +145,33 @@ export const APPROACH = [
     text: 'We measure what matters and learn from it — so every idea moves people, and every project moves your brand forward.',
   },
 ] as const
+
+/**
+ * Upcoming nights. Only real, confirmed events go here: add one object per event.
+ * `start`/`end` are ISO times with the +05:30 offset; an event drops off the list
+ * automatically once `end` has passed. Leave `venue` out until it's confirmed.
+ */
+export type SiteEvent = {
+  name: string
+  start: string
+  end: string
+  city: string
+  venue?: string
+  /** poster image under public/ (portrait works best) */
+  poster?: string
+  /** where "Details" goes: an on-page anchor or an Instagram post URL */
+  link?: string
+  linkLabel?: string
+}
+
+export const EVENTS: SiteEvent[] = [
+  {
+    name: 'Winter Yard Festival',
+    start: '2026-12-26T00:00:00+05:30',
+    end: '2026-12-28T00:00:00+05:30',
+    city: 'Nagpur',
+    poster: 'img/ideas/winteryard-santa-poster.webp',
+    link: '#winteryard',
+    linkLabel: 'Watch the teaser',
+  },
+]

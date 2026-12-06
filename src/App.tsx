@@ -6,12 +6,14 @@ import Nav from './components/Nav'
 import Cursor from './components/Cursor'
 import SoundToggle from './components/SoundToggle'
 import Countdown from './components/Countdown'
+import BeatGlow from './components/BeatGlow'
 import Hero from './sections/Hero'
 import About from './sections/About'
 import Expertise from './sections/Expertise'
 import Manifesto from './sections/Manifesto'
 import Work from './sections/Work'
 import Ips from './sections/Ips'
+import Events from './sections/Events'
 import Approach from './sections/Approach'
 import Contact from './sections/Contact'
 import Footer from './sections/Footer'
@@ -37,6 +39,7 @@ export default function App() {
       <Cursor />
       <SoundToggle />
       <Countdown ready={ready} />
+      <BeatGlow ready={ready} />
       <Nav ready={ready} />
       <main id="main">
         <Hero ready={ready} />
@@ -45,6 +48,7 @@ export default function App() {
         <Manifesto ready={ready} />
         <Work ready={ready} />
         <Ips ready={ready} />
+        <Events ready={ready} />
         <Approach ready={ready} />
         <Contact ready={ready} />
       </main>

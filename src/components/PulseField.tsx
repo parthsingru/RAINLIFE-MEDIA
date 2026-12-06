@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { prefersReducedMotion } from '../lib/gsap'
+import { readBeat } from '../lib/soundtrack'
 
 /**
  * Motion graphic for the dark "Who we are" section: a field of dots that ripples like
@@ -43,6 +44,8 @@ export default function PulseField({ className = '' }: { className?: string }) {
       const sy = h * (0.5 + 0.28 * Math.sin(t * 0.00022))
       pointer.k += ((pointer.x > -999 ? 1 : 0) - pointer.k) * 0.05
       const pk = pointer.k > 0.01
+      const music = readBeat()
+      const thump = 1 + music.kick * 0.9 + music.level * 0.4
       for (let i = 0; i < LEVELS; i++) {
         lime[i] = new Path2D()
         paper[i] = new Path2D()
@@ -50,7 +53,7 @@ export default function PulseField({ className = '' }: { className?: string }) {
       for (let y = gap / 2; y < h; y += gap) {
         for (let x = gap / 2; x < w; x += gap) {
           const d = Math.hypot(x - sx, y - sy)
-          let wave = Math.sin(d * 0.032 - t * 0.0022) * Math.exp(-d * 0.0016)
+          let wave = Math.sin(d * 0.032 - t * 0.0022) * Math.exp(-d * 0.0016) * thump
           if (pk) {
             const pd = Math.hypot(x - pointer.x, y - pointer.y)
             wave += pointer.k * Math.sin(pd * 0.05 - t * 0.004) * Math.exp(-pd * 0.006)

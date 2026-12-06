@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { prefersReducedMotion } from '../lib/gsap'
+import { readBeat } from '../lib/soundtrack'
 
 /**
  * Motion graphic for the dark Work section: a bundle of lime ribbons flowing across the
@@ -46,11 +47,13 @@ export default function FlowLines({ className = '', lines = 18 }: { className?: 
       ctx.clearRect(0, 0, w, h)
       pointer.k += (pointer.tk - pointer.k) * 0.04
       const step = w < 700 ? 18 : 14
-      ctx.lineWidth = 1.2
+      const music = readBeat()
+      const boost = 1 + music.level * 0.5 + music.kick * 0.45
+      ctx.lineWidth = 1.2 + music.kick * 1.3
       for (let i = 0; i < lines; i++) {
         const f = i / (lines - 1)
         const base = h * (0.25 + 0.5 * f)
-        const amp = h * (0.08 + 0.1 * Math.sin(f * Math.PI))
+        const amp = h * (0.08 + 0.1 * Math.sin(f * Math.PI)) * boost
         const speed = 0.0004 + f * 0.0002
         ctx.strokeStyle = grads[i]
         ctx.beginPath()

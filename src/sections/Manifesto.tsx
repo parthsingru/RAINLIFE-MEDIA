@@ -80,6 +80,7 @@ export default function Manifesto({ ready }: { ready: boolean }) {
       >
         <div
           data-glow
+          data-beat
           aria-hidden="true"
           className="pointer-events-none absolute left-1/2 top-1/2 -ml-[35vmax] -mt-[35vmax] h-[70vmax] w-[70vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.13),transparent_60%)] will-change-transform"
         />

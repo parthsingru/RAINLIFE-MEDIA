@@ -70,6 +70,7 @@ export async function playSoundtrack(leadIn: number): Promise<boolean> {
   try {
     audio.volume = 0
     audio.currentTime = Math.max(0, SOUNDTRACK.dropAt - leadIn)
+    ensureGraph()
     await audio.play()
     fadeTo(SOUNDTRACK.volume, 1.2)
     return true
@@ -104,10 +105,86 @@ export function toggleSoundtrack() {
   if (!audio) return
   if (audio.paused) {
     audio.volume = 0
+    ensureGraph()
     void audio.play().then(() => fadeTo(SOUNDTRACK.volume, 0.6))
   } else {
     audio.pause()
   }
+}
+
+/* ------------------------------------------------------------ beat analysis
+ * While the soundtrack plays, the page's visuals pulse with it. The audio runs
+ * through a Web Audio analyser; each frame we read the bass band and turn it
+ * into two numbers that anything can read for free:
+ *   level — smoothed bass energy, 0..1 (the "breathing")
+ *   kick  — jumps to 1 on each kick drum, then decays (the "hit")
+ * Visuals read `readBeat()` inside their own animation loops. When the music
+ * is off (or Web Audio is unavailable) `active` is false and both stay at 0.
+ */
+export const beat = { active: false, level: 0, kick: 0, bass: 0 }
+if (import.meta.env.DEV) Object.assign(window, { __beat: beat })
+let ctx: AudioContext | null = null
+let analyser: AnalyserNode | null = null
+let bins: Uint8Array<ArrayBuffer> | null = null
+let graphFailed = false
+let lastRead = 0
+let avg = 0
+let lastKick = 0
+
+/** Builds the audio graph. Must run inside a click, before audio.play(). */
+function ensureGraph() {
+  if (!audio || graphFailed) return
+  try {
+    if (!ctx) {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      ctx = new Ctx()
+      const src = ctx.createMediaElementSource(audio)
+      analyser = ctx.createAnalyser()
+      analyser.fftSize = 1024
+      analyser.smoothingTimeConstant = 0.15
+      bins = new Uint8Array(analyser.frequencyBinCount)
+      src.connect(analyser)
+      analyser.connect(ctx.destination)
+    }
+    if (ctx.state === 'suspended') void ctx.resume()
+  } catch {
+    graphFailed = true
+  }
+}
+
+/** Cheap to call many times a frame: the analyser is sampled at most every 12 ms. */
+export function readBeat() {
+  const now = performance.now()
+  if (now - lastRead < 12) return beat
+  const dt = Math.min(0.1, (now - lastRead) / 1000)
+  lastRead = now
+  const on = !!audio && !audio.paused && !!analyser && !!bins
+  beat.active = on
+  if (!on) {
+    beat.level *= 0.9
+    beat.kick *= 0.85
+    return beat
+  }
+  analyser!.getByteFrequencyData(bins!)
+  // bins are ~21.5 Hz apart at 44.1 kHz: 2..5 ≈ 43–110 Hz, where the kick drum lives
+  let sum = 0
+  for (let i = 2; i <= 5; i++) sum += bins![i]
+  // the analyser hears the element after its volume: undo the "quiet" ducking
+  const vol = Math.max(0.15, audio!.volume)
+  const bass = Math.min(1, sum / 4 / 255 / Math.min(1, vol / SOUNDTRACK.volume))
+  beat.bass = bass
+  avg += (bass - avg) * Math.min(1, dt * 3)
+  // byte spectra sit high (they're in dB): music playing reads ~0.75..0.98
+  const lvl = Math.min(1, Math.max(0, (bass - 0.72) / 0.26))
+  beat.level += (lvl - beat.level) * Math.min(1, dt * 10)
+  // a kick: the bass jumps above its recent average
+  if (bass > 0.6 && bass - avg > 0.035 && now - lastKick > 250) {
+    lastKick = now
+    beat.kick = 1
+  } else {
+    beat.kick *= Math.exp(-dt * 6)
+  }
+  return beat
 }
 
 /** Short synthesised "access granted" beep for the wristband scan (no file needed). */

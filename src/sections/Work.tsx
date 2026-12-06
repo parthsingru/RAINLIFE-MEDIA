@@ -148,8 +148,8 @@ export default function Work({ ready }: { ready: boolean }) {
       <div className="absolute inset-x-0 top-0 h-[110vh] [mask-image:linear-gradient(to_bottom,transparent,black_15%,black_60%,transparent)]">
         <FlowLines className="h-full w-full" />
       </div>
-      <div className="pointer-events-none absolute -right-[15%] top-[5%] h-[55vmax] w-[55vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.128)_0%,rgba(185,243,106,0.040)_35%,transparent_68%)] [animation:glow-pulse_10s_ease-in-out_infinite]" />
-      <div className="pointer-events-none absolute -left-[20%] top-[55%] h-[50vmax] w-[50vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.096)_0%,rgba(185,243,106,0.030)_35%,transparent_68%)] [animation:glow-pulse_13s_ease-in-out_infinite_reverse]" />
+      <div data-beat className="pointer-events-none absolute -right-[15%] top-[5%] h-[55vmax] w-[55vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.128)_0%,rgba(185,243,106,0.040)_35%,transparent_68%)] [animation:glow-pulse_10s_ease-in-out_infinite]" />
+      <div data-beat className="pointer-events-none absolute -left-[20%] top-[55%] h-[50vmax] w-[50vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.096)_0%,rgba(185,243,106,0.030)_35%,transparent_68%)] [animation:glow-pulse_13s_ease-in-out_infinite_reverse]" />
 
       {/* giant outline ticker */}
       <div

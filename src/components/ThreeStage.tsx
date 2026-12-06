@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { isTouch, prefersReducedMotion } from "../lib/gsap";
+import { readBeat } from "../lib/soundtrack";
 import type { SceneKind, SceneOpts } from "../three/scenes";
 
 // Scenes are built one at a time, each in an idle moment, so a section with several
@@ -165,6 +166,9 @@ export default function ThreeStage({
           pointer.x += (target.x - pointer.x) * 0.06;
           pointer.y += (target.y - pointer.y) * 0.06;
           api.update(t0 + clock.elapsedTime, dt, pointer, drive?.current ?? 0);
+          // with the soundtrack on, the tile's light flares on each kick
+          const music = readBeat();
+          renderer.toneMappingExposure = 1.05 + music.kick * 0.45 + music.level * 0.15;
           renderer.render(scene, camera);
           if (isVisible() && !reduced) raf = requestAnimationFrame(frame);
           else count(false);

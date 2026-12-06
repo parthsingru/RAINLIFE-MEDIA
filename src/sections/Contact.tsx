@@ -52,6 +52,7 @@ export default function Contact({ ready }: { ready: boolean }) {
     >
       <div
         data-horizon
+        data-beat
         aria-hidden="true"
         className="pointer-events-none absolute -bottom-[45vw] left-1/2 h-[90vw] w-[140vw] -translate-x-1/2 rounded-[50%] bg-[radial-gradient(closest-side,rgba(185,243,106,0.22),rgba(185,243,106,0.04)_70%,transparent)]"
       />

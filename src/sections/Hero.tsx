@@ -168,6 +168,7 @@ export default function Hero({ ready }: { ready: boolean }) {
         <div className="container-x pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2">
           <div
             data-statement-glow
+            data-beat
             className="absolute -left-[10%] top-1/2 h-[80vmin] w-[80vmin] -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.16)_0%,rgba(185,243,106,0.05)_40%,transparent_70%)] opacity-0"
           />
           <p data-statement-kicker className="eyebrow relative mb-6 flex items-center gap-3 text-lime opacity-0">

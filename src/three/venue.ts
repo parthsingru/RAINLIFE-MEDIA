@@ -23,6 +23,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
+import { readBeat } from '../lib/soundtrack'
 
 export type VenueInput = { intro: number; scroll: number }
 export type Venue = {
@@ -916,11 +917,13 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
+  let bloom: UnrealBloomPass | null = null
   let fxaa: ShaderPass | null = null
   if (!mobile) {
     composer = new EffectComposer(renderer)
     composer.addPass(new RenderPass(scene, camera))
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.38, 0.9))
+    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.38, 0.9)
+    composer.addPass(bloom)
     composer.addPass(new OutputPass())
     fxaa = new ShaderPass(FXAAShader)
     composer.addPass(fxaa)
@@ -977,13 +980,16 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     const scroll = clamp01(input.scroll)
     const beat = (t * BPM) / 60
     const bf = beat - Math.floor(beat)
-    const pulse = Math.exp(-bf * 5)
+    // with the soundtrack on, lights hit on the music's real kicks instead of the 124 BPM clock
+    const music = readBeat()
+    const pulse = music.active ? Math.max(music.kick, Math.exp(-bf * 5) * 0.25) : Math.exp(-bf * 5)
     const section = Math.max(0, Math.floor(beat / 16))
     tmpC.copy(SECTION_COLORS[section % SECTION_COLORS.length])
     sectionColor.lerp(tmpC, Math.min(1, dt * 1.5))
     // arena energy: subdued until you step out of the tunnel
     const reveal = sstep(DROP_AT - 0.08, DROP_AT + 0.04, intro)
-    const energy = lerp(0.3, 1, reveal) * (1 + scroll * 0.25)
+    const energy = lerp(0.3, 1, reveal) * (1 + scroll * 0.25) * (1 + music.level * 0.35)
+    if (bloom) bloom.strength = 0.55 + music.kick * 0.35 + music.level * 0.15
 
     // the drop: once on the way in, again at the second hero caption, CO2 now and then
     if (lastIntro >= 0 && lastIntro < DROP_AT && intro >= DROP_AT) burst(t, true)
