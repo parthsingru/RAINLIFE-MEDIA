@@ -77,8 +77,11 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   // and an FXAA pass smooths the final image; on mobile it costs more than it gives
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
   const MAX_DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5)
-  const MIN_DPR = mobile ? 0.7 : 0.85
+  // never drop below the screen's own resolution on desktop: under 1.0 the neon signs go soft
+  const MIN_DPR = mobile ? 0.75 : Math.min(1, MAX_DPR)
   let dpr = MAX_DPR
+  let pendingDpr = dpr
+  let drops = 0
   renderer.setPixelRatio(dpr)
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -218,7 +221,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
-      color: new THREE.Color(1.05, 1.05, 1.05),
+      // just under the bloom threshold: the wordmark stays crisp instead of haloing
+      color: new THREE.Color(0.92, 0.92, 0.92),
     }),
   )
   gateLogo.position.set(0, 8.6, GATE_Z + 0.56)
@@ -226,8 +230,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
   // runway uplights
   const upGeo = new THREE.BoxGeometry(0.22, 0.12, 0.22)
-  const upMat = glow(WHITE, 2.4)
-  const haloWarm = new THREE.SpriteMaterial({ map: halo, color: new THREE.Color(1.2, 1.15, 1.05), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true })
+  const upMat = glow(WHITE, 1.35)
+  const haloWarm = new THREE.SpriteMaterial({ map: halo, color: new THREE.Color(0.45, 0.43, 0.4), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true })
   for (let z = 63; z >= 24; z -= 2.6) {
     for (const sx of [-1, 1]) {
       if (sx > 0 && Math.abs(z - BOOTH_Z) < 2.4) continue // the box office stands here
@@ -236,7 +240,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       scene.add(u)
       const s = new THREE.Sprite(haloWarm)
       s.position.set(sx * 2.45, 0.25, z)
-      s.scale.setScalar(1.1)
+      s.scale.setScalar(0.7)
       scene.add(s)
     }
   }
@@ -362,7 +366,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         g.fillText(sub, 560, 196)
       })
     const signMat = (sub: string) =>
-      new THREE.MeshBasicMaterial({ map: signTex(sub), toneMapped: false, color: new THREE.Color(0.95, 0.95, 0.95) })
+      new THREE.MeshBasicMaterial({ map: signTex(sub), toneMapped: false, color: new THREE.Color(0.9, 0.9, 0.9) })
     // big header on the booth's roof, read while walking up
     const front = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.78), signMat('TICKETS  ·  WRISTBANDS'))
     front.position.set(3.0, 3.55, BOOTH_Z + 1.97)
@@ -494,7 +498,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         float inL = step(0.0, lp.x) * step(lp.x, 1.0) * step(0.0, lp.y) * step(lp.y, 1.0);
         vec2 tuv = vec2(0.102 + lp.x * 0.804, 0.372 + lp.y * 0.27);
         float lum = dot(texture2D(uLogoTex, tuv).rgb, vec3(0.299, 0.587, 0.114)) * inL;
-        col = mix(col, col * 0.12 + vec3(lum) * 1.9, uLogo);
+        col = mix(col, col * 0.12 + vec3(lum) * 1.0, uLogo);
         col += vec3(uFlash) * 0.6;
         // LED pixel grid
         // pixel grid, faded to its average brightness where cells shrink below a screen pixel
@@ -922,7 +926,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   if (!mobile) {
     composer = new EffectComposer(renderer)
     composer.addPass(new RenderPass(scene, camera))
-    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.38, 0.9)
+    // tight, moderate glow: a wide radius / low threshold smears the signs into a white haze
+    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.22, 1.0)
     composer.addPass(bloom)
     composer.addPass(new OutputPass())
     fxaa = new ShaderPass(FXAAShader)
@@ -982,14 +987,15 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     const bf = beat - Math.floor(beat)
     // with the soundtrack on, lights hit on the music's real kicks instead of the 124 BPM clock
     const music = readBeat()
-    const pulse = music.active ? Math.max(music.kick, Math.exp(-bf * 5) * 0.25) : Math.exp(-bf * 5)
+    const pulse = music.active ? 0.35 + 0.65 * music.kick : Math.exp(-bf * 5)
     const section = Math.max(0, Math.floor(beat / 16))
     tmpC.copy(SECTION_COLORS[section % SECTION_COLORS.length])
     sectionColor.lerp(tmpC, Math.min(1, dt * 1.5))
     // arena energy: subdued until you step out of the tunnel
     const reveal = sstep(DROP_AT - 0.08, DROP_AT + 0.04, intro)
     const energy = lerp(0.3, 1, reveal) * (1 + scroll * 0.25) * (1 + music.level * 0.35)
-    if (bloom) bloom.strength = 0.55 + music.kick * 0.35 + music.level * 0.15
+    // the music only nudges the glow; big swings read as flicker
+    if (bloom) bloom.strength = 0.45 + music.kick * 0.08 + music.level * 0.05
 
     // the drop: once on the way in, again at the second hero caption, CO2 now and then
     if (lastIntro >= 0 && lastIntro < DROP_AT && intro >= DROP_AT) burst(t, true)
@@ -1312,6 +1318,12 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     co2Geo.attributes.position.needsUpdate = true
     co2Geo.attributes.color.needsUpdate = true
 
+    // resize BEFORE drawing: resizing a canvas clears it, and doing that after the
+    // render showed a black frame on screen (the flicker)
+    if (pendingDpr !== dpr) {
+      dpr = pendingDpr
+      applySize()
+    }
     if (composer) composer.render(dt)
     else renderer.render(scene, camera)
 
@@ -1323,13 +1335,14 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       fastFor += dt
       slowFor = 0
     }
-    if (slowFor > 1.2 && dpr > MIN_DPR) {
-      dpr = Math.max(MIN_DPR, +(dpr - 0.15).toFixed(2))
-      applySize()
+    // hysteresis: step down after 2 s of slow frames, back up only after 10 s of fast ones,
+    // and stop stepping up once it has had to step down twice (no resolution see-saw)
+    if (slowFor > 2 && dpr > MIN_DPR) {
+      pendingDpr = Math.max(MIN_DPR, +(dpr - 0.15).toFixed(2))
       slowFor = 0
-    } else if (fastFor > 4 && dpr < MAX_DPR) {
-      dpr = Math.min(MAX_DPR, +(dpr + 0.1).toFixed(2))
-      applySize()
+      drops++
+    } else if (fastFor > 10 && dpr < MAX_DPR && drops < 2) {
+      pendingDpr = Math.min(MAX_DPR, +(dpr + 0.1).toFixed(2))
       fastFor = 0
     }
   }

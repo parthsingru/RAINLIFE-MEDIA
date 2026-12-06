@@ -168,7 +168,7 @@ export default function ThreeStage({
           api.update(t0 + clock.elapsedTime, dt, pointer, drive?.current ?? 0);
           // with the soundtrack on, the tile's light flares on each kick
           const music = readBeat();
-          renderer.toneMappingExposure = 1.05 + music.kick * 0.45 + music.level * 0.15;
+          renderer.toneMappingExposure = 1.05 + music.kick * 0.18 + music.level * 0.07;
           renderer.render(scene, camera);
           if (isVisible() && !reduced) raf = requestAnimationFrame(frame);
           else count(false);
