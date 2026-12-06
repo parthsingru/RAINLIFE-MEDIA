@@ -671,8 +671,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
   // pixel chase along the front of each header
   const PIX = 28
-  // (the header's two rows, then a vertical strip up the inner face of each gate tower)
-  const PIX_ROWS = 4
+  // (the header's two rows; the gate towers get continuous LED tubes instead, below)
+  const PIX_ROWS = 2
   const pixels = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.09, 0.09), new THREE.MeshBasicMaterial({ toneMapped: false }), PIX * PIX_ROWS)
   {
     const m = new THREE.Matrix4()
@@ -683,14 +683,33 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         pixels.setMatrixAt(k, m)
         pixels.setColorAt(k++, LIME)
       }
-    for (const sx of [-1, 1])
-      for (let i = 0; i < PIX; i++) {
-        m.makeTranslation(sx * (ARCH_X - 0.26), lerp(0.5, ARCH_H - 0.4, i / (PIX - 1)), ARCH_Z[1])
-        pixels.setMatrixAt(k, m)
-        pixels.setColorAt(k++, LIME)
-      }
   }
   scene.add(pixels)
+
+  // the gate towers: one continuous LED tube up each inner face, with a soft swell of light
+  // rolling up it. (Rows of separate pixel dots here blurred into fuzzy specks under the
+  // glow; a solid tube with a smooth gradient glows evenly.)
+  const tubeMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uFogD: { value: FOG_D } },
+    vertexShader: /* glsl */ `varying float vY; varying float vDepth;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */ `uniform float uTime; uniform float uFogD; varying float vY; varying float vDepth;
+      void main(){
+        float w = 0.5 + 0.5 * sin(vY * 1.1 - uTime * 2.2); // a ~6 m wave, rising
+        w = w * w * (3.0 - 2.0 * w);
+        vec3 c = vec3(0.725, 0.953, 0.416) * (0.95 + 0.4 * w) + vec3(0.07) * w * w;
+        float f = exp(-uFogD * uFogD * vDepth * vDepth);
+        gl_FragColor = vec4(c * f, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const tubes: THREE.Mesh[] = []
+  for (const sx of [-1, 1]) {
+    const tube = new THREE.Mesh(new THREE.BoxGeometry(0.07, ARCH_H - 0.9, 0.07), tubeMat)
+    tube.position.set(sx * (ARCH_X - 0.26), 0.45 + (ARCH_H - 0.9) / 2, ARCH_Z[1])
+    scene.add(tube)
+    tubes.push(tube)
+  }
 
   // LED screens either side of the first arch: falling lime "rain" behind the original logo
   const screenMat = new THREE.ShaderMaterial({
@@ -770,6 +789,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const pixCol = new THREE.Color()
   const updateArrival = (t: number, dt: number) => {
     screenMat.uniforms.uTime.value = t
+    tubeMat.uniforms.uTime.value = t
     // pixel chase: a soft wave of white rolling over lime, opposite ways on the two rows
     let k = 0
     for (let r = 0; r < PIX_ROWS; r++)
@@ -2042,7 +2062,7 @@ varying float vLaserFade;`)
 
   // test switches (see lib/testflags.ts): hide a suspect entirely
   if (!testFlags.extras) {
-    for (const o of [sparks, pixels, latMesh, ...screens, ...sparkGlows]) o.visible = false
+    for (const o of [sparks, pixels, latMesh, ...screens, ...sparkGlows, ...tubes]) o.visible = false
     for (const h of heads) if (h.kind === 'arrive') h.beam.visible = h.halo.visible = false
   }
   if (!testFlags.lights) {
