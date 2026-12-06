@@ -1,27 +1,16 @@
-import type { MouseEvent } from 'react'
 import { ArrowUp, ArrowUpRight } from 'lucide-react'
 import InstagramIcon from '../components/InstagramIcon'
 import { INSTAGRAM_URL, IPS, igUrl } from '../lib/site'
 import { scrollToTarget } from '../lib/scroll'
+import { PAGES, pageHref } from '../lib/router'
 import { prefersReducedMotion, setReducedMotion } from '../lib/gsap'
 import Logo from '../components/Logo'
 import IpBadge from '../components/IpBadge'
 
 const YEAR = new Date().getFullYear()
 
-const LINKS = [
-  { href: '#about', label: 'About' },
-  { href: '#expertise', label: 'Services' },
-  { href: '#work', label: 'Portfolio' },
-  { href: '#ips', label: 'Our IPs' },
-  { href: '#approach', label: 'Approach' },
-]
 
 export default function Footer() {
-  const go = (href: string) => (e: MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault()
-    scrollToTarget(href)
-  }
   return (
     <footer data-theme="dark" className="relative border-t border-line bg-ink pt-20 text-paper md:pt-28">
       <div className="container-x">
@@ -36,10 +25,10 @@ export default function Footer() {
           <nav aria-label="Footer" className="md:col-span-3 md:col-start-7">
             <p className="eyebrow mb-6 text-mist">Explore</p>
             <ul className="space-y-3">
-              {LINKS.map((l) => (
-                <li key={l.href}>
-                  <a href={l.href} onClick={go(l.href)} className="font-display text-xl font-semibold tracking-tight transition-colors hover:text-lime">
-                    {l.label}
+              {PAGES.map((l) => (
+                <li key={l.id}>
+                  <a href={pageHref(l.id)} className="font-display text-xl font-semibold tracking-tight transition-colors hover:text-lime">
+                    {l.title}
                   </a>
                 </li>
               ))}
@@ -98,9 +87,9 @@ export default function Footer() {
           >
             {prefersReducedMotion() ? 'Turn animations on' : 'Reduce motion'}
           </button>
-          <a href="#top" onClick={go('#top')} className="eyebrow inline-flex items-center gap-2 text-paper/60 transition-colors hover:text-lime">
+          <button type="button" onClick={() => scrollToTarget(0)} className="eyebrow inline-flex items-center gap-2 text-paper/60 transition-colors hover:text-lime">
             Back to top <ArrowUp size={13} />
-          </a>
+          </button>
         </div>
       </div>
     </footer>

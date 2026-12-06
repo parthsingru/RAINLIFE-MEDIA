@@ -2,15 +2,6 @@ export const INSTAGRAM_URL = 'https://www.instagram.com/rainlifemedia/?hl=en'
 
 export const LOGO_SRC = `${import.meta.env.BASE_URL}img/rainlife-media-logo.jpg`
 
-export const NAV_LINKS = [
-  { href: '#about', label: 'About' },
-  { href: '#expertise', label: 'Expertise' },
-  { href: '#work', label: 'Work' },
-  { href: '#ips', label: 'IPs' },
-  { href: '#events', label: 'Events' },
-  { href: '#approach', label: 'Approach' },
-  { href: '#contact', label: 'Contact' },
-] as const
 
 export const SERVICES = [
   {
@@ -159,7 +150,7 @@ export type SiteEvent = {
   venue?: string
   /** poster image under public/ (portrait works best) */
   poster?: string
-  /** where "Details" goes: an on-page anchor or an Instagram post URL */
+  /** where "Details" goes: an anchor on the site (e.g. #winteryard) or an Instagram post URL */
   link?: string
   linkLabel?: string
 }

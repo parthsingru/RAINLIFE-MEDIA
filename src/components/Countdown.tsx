@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { scrollToTarget } from '../lib/scroll'
+import { centreOn } from '../lib/scroll'
+import { navigateToAnchor } from '../lib/router'
 
 /**
  * Winter Yard Festival countdown: a small floating pill, bottom-left. It counts down to
@@ -59,10 +60,7 @@ export default function Countdown({ ready }: { ready: boolean }) {
   }
   // land with the festival clip centred on screen (or just below the nav if it's taller)
   const go = () => {
-    const el = document.getElementById('winteryard')
-    if (!el) return
-    const r = el.getBoundingClientRect()
-    scrollToTarget(window.scrollY + r.top - Math.max(96, (window.innerHeight - r.height) / 2))
+    if (!navigateToAnchor('winteryard')) centreOn('winteryard')
   }
 
   return (

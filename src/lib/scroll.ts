@@ -39,3 +39,24 @@ export function startScroll() {
   lenis?.start()
   document.documentElement.style.overflow = ''
 }
+
+/** straight to the top, no animation (a new page starts at its top) */
+export function jumpToTop() {
+  lenis?.resize()
+  lenis?.scrollTo(0, { immediate: true, force: true })
+  window.scrollTo(0, 0)
+}
+
+/** re-measure the page (after a new page has rendered) */
+export function remeasure() {
+  lenis?.resize()
+}
+
+/** bring an element into the middle of the screen (or just under the nav if it's taller) */
+export function centreOn(id: string) {
+  const el = document.getElementById(id)
+  if (!el) return
+  lenis?.resize() // just after a page change it may still hold the last page's height
+  const r = el.getBoundingClientRect()
+  scrollToTarget(window.scrollY + r.top - Math.max(96, (window.innerHeight - r.height) / 2))
+}

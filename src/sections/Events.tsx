@@ -2,7 +2,8 @@ import { useMemo, useRef } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { EVENTS, INSTAGRAM_URL, type SiteEvent } from '../lib/site'
 import { useReveal } from '../lib/useReveal'
-import { scrollToTarget } from '../lib/scroll'
+import { centreOn } from '../lib/scroll'
+import { navigateToAnchor } from '../lib/router'
 
 const TZ = 'Asia/Kolkata'
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) =>
@@ -47,10 +48,8 @@ export default function Events({ ready }: { ready: boolean }) {
   const open = (e: SiteEvent) => (ev: React.MouseEvent) => {
     if (!e.link?.startsWith('#')) return
     ev.preventDefault()
-    const el = document.querySelector(e.link)
-    if (!el) return
-    const r = el.getBoundingClientRect()
-    scrollToTarget(window.scrollY + r.top - Math.max(96, (window.innerHeight - r.height) / 2))
+    const id = e.link.slice(1)
+    if (!navigateToAnchor(id)) centreOn(id)
   }
 
   return (

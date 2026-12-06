@@ -2,17 +2,25 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import InstagramIcon from './InstagramIcon'
 import { gsap, ScrollTrigger } from '../lib/gsap'
-import { INSTAGRAM_URL, NAV_LINKS } from '../lib/site'
-import { scrollToTarget, startScroll, stopScroll } from '../lib/scroll'
+import { INSTAGRAM_URL } from '../lib/site'
+import { startScroll, stopScroll } from '../lib/scroll'
+import { PAGES, pageHref, type Route } from '../lib/router'
 import Logo from './Logo'
 
 /**
- * Minimal fixed nav. Colour follows the section underneath: any section with
- * data-theme="light" flips the nav to ink-on-paper.
+ * Minimal fixed nav, one link per page; the current page is marked in lime. Colour
+ * follows the section underneath: any section with data-theme="light" flips the nav to
+ * ink-on-paper.
  */
-export default function Nav({ ready }: { ready: boolean }) {
+export default function Nav({ ready, route }: { ready: boolean; route: Route }) {
   const [light, setLight] = useState(false)
   const [hidden, setHidden] = useState(false)
+  // a new page starts with the nav showing
+  const [shownFor, setShownFor] = useState(route)
+  if (shownFor !== route) {
+    setShownFor(route)
+    setHidden(false)
+  }
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
@@ -42,7 +50,8 @@ export default function Nav({ ready }: { ready: boolean }) {
       triggers.forEach((t) => t.kill())
       dir.kill()
     }
-  }, [ready])
+  }, [ready, route])
+
 
   // mobile menu
   useEffect(() => {
@@ -73,11 +82,8 @@ export default function Nav({ ready }: { ready: boolean }) {
     })
   }, [open])
 
-  const go = (href: string) => (e: MouseEvent) => {
-    e.preventDefault()
-    setOpen(false)
-    window.setTimeout(() => scrollToTarget(href), open ? 350 : 0)
-  }
+  // the link changes the page itself; this only closes the mobile menu on the way
+  const go = (_e: MouseEvent) => setOpen(false)
 
   const fg = light && !open ? 'text-ink' : 'text-paper'
 
@@ -95,17 +101,18 @@ export default function Nav({ ready }: { ready: boolean }) {
         } ${ready ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
       >
         <div className="container-x flex items-center justify-between py-5 md:py-6">
-          <a href="#top" onClick={go('#top')} aria-label="RAINLIFE MEDIA — back to top" data-cursor="hover" className="block">
+          <a href={pageHref('home')} onClick={go} aria-label="RAINLIFE MEDIA — home" data-cursor="hover" className="block">
             <Logo plate={light && !open} className="w-[132px] md:w-[164px]" />
           </a>
 
           <nav aria-label="Primary" className="hidden items-center gap-9 md:flex">
-            {NAV_LINKS.map((l) => (
+            {PAGES.map((l) => (
               <a
-                key={l.href}
-                href={l.href}
-                onClick={go(l.href)}
-                className="group relative text-[0.82rem] font-medium tracking-wide"
+                key={l.id}
+                href={pageHref(l.id)}
+                onClick={go}
+                aria-current={route === l.id ? 'page' : undefined}
+                className={`group relative text-[0.82rem] font-medium tracking-wide ${route === l.id ? 'text-lime' : ''}`}
               >
                 <span className="relative inline-block overflow-hidden align-top">
                   <span className="block transition-transform duration-500 ease-[var(--ease-out-expo)] group-hover:-translate-y-full">
@@ -165,14 +172,15 @@ export default function Nav({ ready }: { ready: boolean }) {
         style={{ clipPath: 'inset(0 0 100% 0)' }}
       >
         <nav aria-label="Mobile" className="flex flex-col gap-1">
-          {NAV_LINKS.map((l, i) => (
-            <span key={l.href} className="line-mask">
+          {PAGES.map((l, i) => (
+            <span key={l.id} className="line-mask">
               <a
                 data-menu-item
-                href={l.href}
-                onClick={go(l.href)}
+                href={pageHref(l.id)}
+                onClick={go}
+                aria-current={route === l.id ? 'page' : undefined}
                 tabIndex={open ? 0 : -1}
-                className="display line-inner flex items-baseline gap-4 py-1 text-[13vw] text-paper"
+                className={`display line-inner flex items-baseline gap-4 py-1 text-[13vw] ${route === l.id ? 'text-lime' : 'text-paper'}`}
               >
                 <span className="font-sans text-xs font-medium tracking-[0.2em] text-mist">0{i + 1}</span>
                 {l.label}

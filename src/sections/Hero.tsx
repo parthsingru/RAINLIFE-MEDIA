@@ -140,7 +140,7 @@ export default function Hero({ ready }: { ready: boolean }) {
           <button
             data-hero-fade
             type="button"
-            onClick={() => scrollToTarget('#about')}
+            onClick={() => scrollToTarget('#manifesto')}
             className="group flex items-center gap-4 text-left"
             aria-label="Scroll to explore"
             data-cursor="hover"
