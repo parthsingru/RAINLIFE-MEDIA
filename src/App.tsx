@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ScrollTrigger } from './lib/gsap'
-import { centreOn, initSmoothScroll, jumpToTop, remeasure } from './lib/scroll'
-import { PAGES, takePending, useRoute, type Route } from './lib/router'
-import NextPage from './components/NextPage'
-import Explore from './sections/Explore'
+import { centreOn, initSmoothScroll, jumpToElement, remeasure, scrollToTarget } from './lib/scroll'
+import { PAGES, getRoute, takePending, type Route } from './lib/router'
+import StepInside from './sections/StepInside'
 import Gallery from './sections/Gallery'
 import Intro from './components/Intro'
 import Nav from './components/Nav'
@@ -13,7 +12,6 @@ import Countdown from './components/Countdown'
 import BeatGlow from './components/BeatGlow'
 import Hero from './sections/Hero'
 import HomeJourney from './components/HomeJourney'
-import PageTransition from './components/PageTransition'
 import About from './sections/About'
 import Expertise from './sections/Expertise'
 import Manifesto from './sections/Manifesto'
@@ -30,81 +28,125 @@ import { testFlags } from './lib/testflags'
 const SITE = 'RAINLIFE MEDIA'
 const HOME_TITLE = `${SITE} — We make ideas move people`
 
-/** one page per section; the home page keeps the walk-in, the hero and the manifesto */
-function Page({ route, ready }: { route: Route; ready: boolean }) {
-  switch (route) {
-    case 'home':
-      return (
-        <HomeJourney ready={ready}>
-          <Hero ready={ready} />
-          <Manifesto ready={ready} />
-          <Gallery ready={ready} />
-          <Explore ready={ready} />
-        </HomeJourney>
-      )
-    case 'about':
-      return <About ready={ready} />
-    case 'expertise':
-      return <Expertise ready={ready} />
-    case 'work':
-      return <Work ready={ready} />
-    case 'ips':
-      return <Ips ready={ready} />
-    case 'events':
-      return <Events ready={ready} />
-    case 'approach':
-      return <Approach ready={ready} />
-    case 'contact':
-      return <Contact ready={ready} />
-  }
+/**
+ * One scrolling site: the 3D journey (hero, manifesto, gallery, a "step inside" hand-off)
+ * then every section in order. The addresses #/about, #/work … scroll to their section.
+ */
+function Site({ ready }: { ready: boolean }) {
+  return (
+    <>
+      <HomeJourney ready={ready}>
+        <Hero ready={ready} />
+        <Manifesto ready={ready} />
+        <Gallery ready={ready} />
+        <StepInside ready={ready} />
+      </HomeJourney>
+      <About ready={ready} />
+      <Expertise ready={ready} />
+      <Work ready={ready} />
+      <Ips ready={ready} />
+      <Events ready={ready} />
+      <Approach ready={ready} />
+      <Contact ready={ready} />
+    </>
+  )
 }
 
+/** the section a #/… address points at (home: the top) */
+const targetOf = (hash: string): Route => {
+  const m = /^#\/([a-z-]*)/.exec(hash)
+  const id = m?.[1] ?? ''
+  return (PAGES.find((p) => p.id === id)?.id ?? 'home') as Route
+}
+const goTo = (r: Route) => (r === 'home' ? scrollToTarget(0) : scrollToTarget(`#${r}`))
+
 export default function App() {
-  const route = useRoute()
+  // the address the visitor arrived on
+  const [landed] = useState<Route>(() => getRoute())
   const [introDone, setIntroDone] = useState(false)
   const onIntroDone = useCallback(() => setIntroDone(true), [])
-  // the walk-in belongs to the home page: it plays (once per session) when home is first
-  // opened, and a visitor who lands on another page goes straight to it
-  const [homeSeen, setHomeSeen] = useState(route === 'home')
-  if (route === 'home' && !homeSeen) setHomeSeen(true)
-  const ready = route !== 'home' || introDone
+  // the walk-in plays (once per session) for a visitor arriving at the top; one who
+  // arrives on a section's address goes straight to it
+  const ready = landed !== 'home' || introDone
+  const [active, setActive] = useState<Route>(landed)
 
   useEffect(() => initSmoothScroll(), [])
 
-  // a new page: start at its top, name the tab, re-measure once it has rendered, then
-  // bring a requested element (e.g. the Winter Yard teaser) into view
+  // links to sections scroll there (and keep the address), back/forward too
   useEffect(() => {
-    jumpToTop()
-    const page = PAGES.find((p) => p.id === route)
-    document.title = page ? `${page.title} — ${SITE}` : HOME_TITLE
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const a = (e.target as Element | null)?.closest?.('a[href^="#/"]') as HTMLAnchorElement | null
+      if (!a) return
+      e.preventDefault()
+      const href = a.getAttribute('href') || '#/'
+      if (href !== window.location.hash) history.pushState(null, '', href)
+      goTo(targetOf(href))
+    }
+    const onPop = () => goTo(targetOf(window.location.hash))
+    document.addEventListener('click', onClick)
+    window.addEventListener('popstate', onPop)
+    return () => {
+      document.removeEventListener('click', onClick)
+      window.removeEventListener('popstate', onPop)
+    }
+  }, [])
+
+  // once rendered: re-measure, then bring the arrival section (or a requested element,
+  // e.g. the Winter Yard teaser) into view
+  useEffect(() => {
+    document.title = HOME_TITLE
     if (!ready) return
     const id = window.setTimeout(() => {
       ScrollTrigger.refresh()
       remeasure()
+      if (landed !== 'home') jumpToElement(landed)
       const anchor = takePending()
       if (anchor) window.setTimeout(() => centreOn(anchor), 60)
-    }, 120)
+    }, 160)
     document.fonts?.ready.then(() => {
       ScrollTrigger.refresh()
       remeasure()
     })
     return () => window.clearTimeout(id)
-  }, [route, ready])
+  }, [ready, landed])
+
+  // which section is on screen, for the nav
+  useEffect(() => {
+    if (!ready) return
+    const triggers = [
+      ScrollTrigger.create({
+        trigger: '#journey',
+        start: 'top 50%',
+        end: 'bottom 50%',
+        refreshPriority: -2,
+        onToggle: (self) => self.isActive && setActive('home'),
+      }),
+      ...PAGES.map((p) =>
+        ScrollTrigger.create({
+          trigger: `#${p.id}`,
+          start: 'top 50%',
+          end: 'bottom 50%',
+          refreshPriority: -2,
+          onToggle: (self) => self.isActive && setActive(p.id),
+        }),
+      ),
+    ]
+    return () => triggers.forEach((t) => t.kill())
+  }, [ready])
 
   return (
     <>
-      {homeSeen && <Intro onDone={onIntroDone} />}
+      {landed === 'home' && <Intro onDone={onIntroDone} />}
       {testFlags.monitor && <FrameMonitor />}
-      <PageTransition route={route} />
       <Cursor />
       <SoundToggle />
       <Countdown ready={ready} />
       <BeatGlow ready={ready} />
-      <Nav ready={ready} route={route} />
-      <main id="main" key={route}>
-        <Page route={route} ready={ready} />
+      <Nav ready={ready} route={active} />
+      <main id="main">
+        <Site ready={ready} />
       </main>
-      {route !== 'home' && <NextPage current={route} />}
       <Footer />
     </>
   )

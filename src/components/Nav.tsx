@@ -15,12 +15,6 @@ import Logo from './Logo'
 export default function Nav({ ready, route }: { ready: boolean; route: Route }) {
   const [light, setLight] = useState(false)
   const [hidden, setHidden] = useState(false)
-  // a new page starts with the nav showing
-  const [shownFor, setShownFor] = useState(route)
-  if (shownFor !== route) {
-    setShownFor(route)
-    setHidden(false)
-  }
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
@@ -50,7 +44,7 @@ export default function Nav({ ready, route }: { ready: boolean; route: Route }) 
       triggers.forEach((t) => t.kill())
       dir.kill()
     }
-  }, [ready, route])
+  }, [ready])
 
 
   // mobile menu
@@ -111,7 +105,7 @@ export default function Nav({ ready, route }: { ready: boolean; route: Route }) 
                 key={l.id}
                 href={pageHref(l.id)}
                 onClick={go}
-                aria-current={route === l.id ? 'page' : undefined}
+                aria-current={route === l.id ? 'location' : undefined}
                 className={`group relative text-[0.82rem] font-medium tracking-wide ${route === l.id ? 'text-lime' : ''}`}
               >
                 <span className="relative inline-block overflow-hidden align-top">
@@ -178,7 +172,7 @@ export default function Nav({ ready, route }: { ready: boolean; route: Route }) 
                 data-menu-item
                 href={pageHref(l.id)}
                 onClick={go}
-                aria-current={route === l.id ? 'page' : undefined}
+                aria-current={route === l.id ? 'location' : undefined}
                 tabIndex={open ? 0 : -1}
                 className={`display line-inner flex items-baseline gap-4 py-1 text-[13vw] ${route === l.id ? 'text-lime' : 'text-paper'}`}
               >

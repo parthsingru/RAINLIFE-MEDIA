@@ -3,7 +3,6 @@ import { ArrowUpRight } from 'lucide-react'
 import { EVENTS, INSTAGRAM_URL, type SiteEvent } from '../lib/site'
 import { useReveal } from '../lib/useReveal'
 import { centreOn } from '../lib/scroll'
-import { navigateToAnchor } from '../lib/router'
 
 const TZ = 'Asia/Kolkata'
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) =>
@@ -49,7 +48,7 @@ export default function Events({ ready }: { ready: boolean }) {
     if (!e.link?.startsWith('#')) return
     ev.preventDefault()
     const id = e.link.slice(1)
-    if (!navigateToAnchor(id)) centreOn(id)
+    centreOn(id)
   }
 
   return (

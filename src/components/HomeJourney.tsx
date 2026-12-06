@@ -98,7 +98,7 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
   }, [ready])
 
   return (
-    <div ref={root} className="relative bg-ink">
+    <div ref={root} id="journey" className="relative bg-ink">
       {/* the venue: sticky for the whole home page, behind every section */}
       <div className="grain pointer-events-none sticky top-0 z-0 -mb-[100svh] h-[100svh] overflow-hidden">
         <Venue intensity={intensity} />

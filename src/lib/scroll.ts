@@ -47,6 +47,16 @@ export function jumpToTop() {
   window.scrollTo(0, 0)
 }
 
+/** straight to a section by id, no animation (arriving on a section's address) */
+export function jumpToElement(id: string) {
+  const el = document.getElementById(id)
+  if (!el) return
+  lenis?.resize()
+  const y = el.getBoundingClientRect().top + window.scrollY
+  lenis?.scrollTo(y, { immediate: true, force: true })
+  window.scrollTo(0, y)
+}
+
 /** re-measure the page (after a new page has rendered) */
 export function remeasure() {
   lenis?.resize()
