@@ -207,16 +207,56 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   /* ------------------------------------------------------- entrance gate */
   const GATE_Z = 22
   const BOOTH_Z = 41.5
+  // The gate's neon strips: a crisp core kept just under the bloom threshold, plus a soft
+  // halo drawn as a smooth falloff on a panel in front of it. (Driving the thin cores into
+  // the bloom instead smeared them into grainy, uneven lime haze, worst on lower-res screens.)
+  const neonCore = glow(LIME, 1.15)
+  const neonHalo = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: LIME.clone() }, uFogD: { value: FOG_D } },
+    vertexShader: /* glsl */ `varying vec2 vUv; varying vec2 vSize; varying float vDepth;
+      attribute vec2 size;
+      void main(){ vUv = uv; vSize = size; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */ `uniform vec3 uColor; uniform float uFogD;
+      varying vec2 vUv; varying vec2 vSize; varying float vDepth;
+      void main(){
+        float d = (vUv.x - 0.5) * vSize.x; // metres across the strip
+        float a = vUv.y * vSize.y;         // metres along it
+        float ends = smoothstep(0.0, 0.4, a) * smoothstep(0.0, 0.4, vSize.y - a);
+        float g = exp(-d * d / 0.0098) * 0.34 + exp(-d * d / 0.1) * 0.15;
+        g *= smoothstep(0.02, 0.05, abs(d)); // nothing on top of the core itself
+        // fade to exactly zero before the panel's edge: on a dark background even a faint
+        // leftover glow shows up as a hard rectangle
+        g *= smoothstep(0.5 * vSize.x, 0.25 * vSize.x, abs(d));
+        float f = exp(-uFogD * uFogD * vDepth * vDepth);
+        gl_FragColor = vec4(uColor * g * ends * f, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const NEON_W = 1.0
+  const neon = (x: number, y: number, z: number, len: number, vertical: boolean) => {
+    box(vertical ? 0.07 : len, vertical ? len : 0.07, 0.07, neonCore, x, y, z)
+    const g = new THREE.PlaneGeometry(NEON_W, len + 0.8)
+    const sz = new Float32Array(8)
+    for (let i = 0; i < 4; i++) sz.set([NEON_W, len + 0.8], i * 2)
+    g.setAttribute('size', new THREE.BufferAttribute(sz, 2))
+    const h = new THREE.Mesh(g, neonHalo)
+    h.position.set(x, y, z + 0.06)
+    if (!vertical) h.rotation.z = Math.PI / 2
+    scene.add(h)
+  }
   for (const sx of [-1, 1]) {
     box(1.3, 7.4, 1.3, matte, sx * 4.4, 3.7, GATE_Z)
-    box(0.07, 6.8, 0.07, glow(LIME, 1.6), sx * 3.72, 3.6, GATE_Z + 0.66)
-    box(0.07, 6.8, 0.07, glow(LIME, 1.6), sx * 5.08, 3.6, GATE_Z + 0.66)
+    neon(sx * 3.72, 3.6, GATE_Z + 0.66, 6.8, true)
+    neon(sx * 5.08, 3.6, GATE_Z + 0.66, 6.8, true)
     // scrim wall hiding the arena from the street
     box(40, 5, 0.3, fabric, sx * (5.05 + 20), 2.5, GATE_Z)
   }
   box(10.4, 2.4, 1.1, matte, 0, 8.6, GATE_Z)
-  box(10.4, 0.06, 0.06, glow(LIME, 1.6), 0, 7.42, GATE_Z + 0.58)
-  box(10.4, 0.06, 0.06, glow(LIME, 1.6), 0, 9.78, GATE_Z + 0.58)
+  neon(0, 7.42, GATE_Z + 0.58, 10.4, false)
+  neon(0, 9.78, GATE_Z + 0.58, 10.4, false)
   const gateLogo = new THREE.Mesh(
     new THREE.PlaneGeometry(5.8, (5.8 * 135) / 402),
     new THREE.MeshBasicMaterial({
