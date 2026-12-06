@@ -1,13 +1,14 @@
 /**
  * The festival grounds around the arena, seen mostly from the closing drone shot:
- * a car park with cars still arriving, a food court under festoon lights, a bar, merch,
- * toilets, production trucks behind the stage, light towers, a Ferris wheel and a city
- * glowing on the horizon.
+ * a car park with cars still arriving, a food court under festoon lights, a bar tent,
+ * merch, toilets, production trucks behind the stage, floodlight towers, a Ferris wheel,
+ * a lake and a city glowing on the horizon.
  *
- * Built cheaply: a handful of instanced meshes (dim, unlit colours that read as silhouettes
- * at night) plus ONE points cloud for every small light, so the whole thing costs about a
- * dozen draw calls and no real lights. Only the moving parts (cars, the wheel, twinkle) are
- * updated per frame, and only while you can see them.
+ * Built cheaply: instanced meshes with their shading baked into vertex colours (moonlit
+ * tops, darker sides, near-black undersides), so every shape has form without a single
+ * real light; soft additive cones for the floodlight beams; ONE points cloud for every
+ * small bulb; and a shader that paints lit windows on the city. Only the moving parts
+ * (cars, the wheel, twinkle) are updated per frame.
  *
  * World layout (same metres as venue.ts): stage at z = -41, crowd x ±19 / z -34..-7,
  * tunnel x ±3.5 / z 2..21, gate at z = 22, street-side plaza z 22..60.
@@ -33,8 +34,36 @@ const BULB = new THREE.Color('#ffd28a')
 const LIME = new THREE.Color('#B9F36A')
 const VIOLET = new THREE.Color('#7b5cff')
 const MAGENTA = new THREE.Color('#ff3d8b')
+const CYAN = new THREE.Color('#3cc8ff')
 const WHITE = new THREE.Color('#ffffff')
+const COOL = new THREE.Color('#dfe9ff')
 const RED = new THREE.Color('#ff2a1f')
+
+/** moonlight comes from high up, a little to the side */
+const MOON = new THREE.Vector3(0.35, 0.85, 0.4).normalize()
+/**
+ * Bake simple lighting into a geometry's vertex colours: faces toward the moon are lit
+ * (a little cool), faces away fall off, undersides go almost black. `tint` can colour
+ * individual faces by their normal (glass, roofs...).
+ */
+function shadeGeo(g: THREE.BufferGeometry, tint?: (n: THREE.Vector3) => [number, number, number]) {
+  const nAttr = g.attributes.normal
+  const col = new Float32Array(nAttr.count * 3)
+  const n = new THREE.Vector3()
+  for (let i = 0; i < nAttr.count; i++) {
+    n.fromBufferAttribute(nAttr, i)
+    const d = Math.max(0, n.dot(MOON))
+    let k = 0.34 + 0.66 * d
+    if (n.y < -0.5) k = 0.16
+    const up = Math.max(0, n.y)
+    const [tr, tg, tb] = tint ? tint(n) : [1, 1, 1]
+    col[i * 3] = k * (0.94 - 0.06 * up) * tr
+    col[i * 3 + 1] = k * 0.97 * tg
+    col[i * 3 + 2] = k * (1 + 0.14 * up) * tb
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  return g
+}
 
 export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opts) {
   const root = new THREE.Group()
@@ -43,24 +72,34 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   /* ------------------------------------------------------------- helpers */
   type Inst = { x: number; y: number; z: number; w: number; h: number; d: number; ry?: number; c: THREE.Color }
   const unitBox = new THREE.BoxGeometry(1, 1, 1)
+  const shadedBox = shadeGeo(new THREE.BoxGeometry(1, 1, 1))
   const m4 = new THREE.Matrix4()
   const q = new THREE.Quaternion()
   const e = new THREE.Euler()
   const p = new THREE.Vector3()
   const s = new THREE.Vector3()
-  /** one instanced mesh for a list of coloured boxes */
-  const boxes = (list: Inst[], glowing = false) => {
-    const mesh = new THREE.InstancedMesh(unitBox, new THREE.MeshBasicMaterial({ toneMapped: !glowing }), Math.max(1, list.length))
+  const place = (mesh: THREE.InstancedMesh, list: Inst[]) => {
     list.forEach((b, i) => {
       m4.compose(p.set(b.x, b.y, b.z), q.setFromEuler(e.set(0, b.ry ?? 0, 0)), s.set(b.w, b.h, b.d))
       mesh.setMatrixAt(i, m4)
       mesh.setColorAt(i, b.c)
     })
     mesh.count = list.length
+    return mesh
+  }
+  /** one instanced mesh for a list of boxes: shaded solids, or flat self-lit panels */
+  const boxes = (list: Inst[], glowing = false, geo?: THREE.BufferGeometry, mat?: THREE.Material) => {
+    const mesh = new THREE.InstancedMesh(
+      geo ?? (glowing ? unitBox : shadedBox),
+      mat ?? new THREE.MeshBasicMaterial({ toneMapped: !glowing, vertexColors: !glowing }),
+      Math.max(1, list.length),
+    )
+    place(mesh, list)
     root.add(mesh)
     return mesh
   }
   const grey = (v: number) => new THREE.Color(v, v, v)
+  const rgb = (r: number, g: number, b: number) => new THREE.Color(r, g, b)
   const tint = (c: THREE.Color, k: number) => c.clone().multiplyScalar(k)
   /** a point on a box rotated by ry around its centre */
   const local = (cx: number, cz: number, ry: number, lx: number, lz: number) => {
@@ -69,7 +108,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     return [cx + lx * c + lz * sn, cz - lx * sn + lz * c] as const
   }
 
-  // every small light lives in one points cloud: [x, y, z, r, g, b, size-ish via brightness]
+  // every small light lives in one points cloud
   const lights: number[] = []
   const lightCol: number[] = []
   const light = (x: number, y: number, z: number, c: THREE.Color, k = 1) => {
@@ -79,6 +118,10 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   }
   // flat glowing pools on the ground under lamps (additive decals)
   const pools: { x: number; z: number; r: number; c: THREE.Color }[] = []
+  // soft light cones from floodlights and lamps
+  const beams: { from: THREE.Vector3; to: THREE.Vector3; r: number; c: THREE.Color }[] = []
+  const beam = (fx: number, fy: number, fz: number, tx: number, ty: number, tz: number, r: number, c: THREE.Color) =>
+    beams.push({ from: new THREE.Vector3(fx, fy, fz), to: new THREE.Vector3(tx, ty, tz), r, c })
 
   const label = (text: string, w: number, color: string, x: number, y: number, z: number, ry = 0) => {
     const c = document.createElement('canvas')
@@ -89,6 +132,8 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     g.font = "800 84px 'Manrope', 'Inter', Arial, sans-serif"
     g.textAlign = 'center'
     g.textBaseline = 'middle'
+    g.shadowColor = color
+    g.shadowBlur = 18
     g.fillText(text, 256, 68)
     const t = new THREE.CanvasTexture(c)
     t.colorSpace = THREE.SRGBColorSpace
@@ -96,7 +141,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     textures.push(t)
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(w, w / 4),
-      new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false, color: grey(0.95), side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false, color: grey(1.1), side: THREE.DoubleSide }),
     )
     m.position.set(x, y, z)
     m.rotation.y = ry
@@ -104,163 +149,330 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     return m
   }
 
-  const solid: Inst[] = [] // dim structures
+  const solid: Inst[] = [] // shaded structures
   const glowBits: Inst[] = [] // lit panels (hatches, strips, screens)
+  const roofs: Inst[] = [] // peaked tent roofs (square pyramids, y = eave height)
+
+  /** a person: body + head, standing or sitting */
+  const CLOTHES = [grey(0.05), rgb(0.03, 0.035, 0.07), rgb(0.08, 0.025, 0.03), rgb(0.04, 0.055, 0.035), grey(0.12), rgb(0.1, 0.08, 0.05)]
+  const person = (x: number, z: number, sit = false) => {
+    const h = rnd(1.62, 1.86)
+    const y0 = sit ? 0.45 : 0
+    const bh = sit ? 0.78 : h - 0.26
+    solid.push({ x, y: y0 + bh / 2, z, w: 0.46, h: bh, d: 0.3, ry: rnd(-0.6, 0.6), c: pick(CLOTHES) })
+    solid.push({ x, y: y0 + bh + 0.13, z, w: 0.22, h: 0.25, d: 0.22, c: rgb(0.07, 0.055, 0.045) })
+  }
 
   /* -------------------------------------------------- perimeter + towers */
-  // fence around the arena field, broken at the gate
+  // fence around the arena field (dark scrim with a lime pinstripe), broken at the gate
   const FX = 46
   const FZ0 = -66
   const FZ1 = 22
-  const fenceC = grey(0.035)
-  for (const sx of [-1, 1]) {
-    solid.push({ x: sx * FX, y: 1.1, z: (FZ0 + FZ1) / 2, w: 0.12, h: 2.2, d: FZ1 - FZ0, c: fenceC })
-    solid.push({ x: sx * (FX + 5.05) / 2, y: 1.1, z: FZ1, w: FX - 5.05, h: 2.2, d: 0.12, c: fenceC })
+  {
+    const c = document.createElement('canvas')
+    c.width = 128
+    c.height = 64
+    const g = c.getContext('2d')!
+    g.fillStyle = 'rgba(14,16,20,0.92)'
+    g.fillRect(0, 6, 128, 56)
+    g.fillStyle = 'rgba(185,243,106,0.9)'
+    g.fillRect(0, 6, 128, 3)
+    g.fillStyle = 'rgba(40,44,52,1)'
+    g.fillRect(0, 0, 3, 64)
+    g.fillRect(0, 0, 128, 2)
+    const tex = new THREE.CanvasTexture(c)
+    tex.wrapS = THREE.RepeatWrapping
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.anisotropy = 4
+    textures.push(tex)
+    const segs: THREE.BufferGeometry[] = []
+    const seg = (x0: number, z0: number, x1: number, z1: number) => {
+      const len = Math.hypot(x1 - x0, z1 - z0)
+      const g2 = new THREE.PlaneGeometry(len, 2.2)
+      const uv = g2.attributes.uv
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (len / 3.5))
+      g2.rotateY(-Math.atan2(z1 - z0, x1 - x0))
+      g2.translate((x0 + x1) / 2, 1.1, (z0 + z1) / 2)
+      segs.push(g2)
+    }
+    seg(-FX, FZ0, -FX, FZ1)
+    seg(FX, FZ0, FX, FZ1)
+    seg(-FX, FZ0, FX, FZ0)
+    seg(-FX, FZ1, -5.05, FZ1)
+    seg(5.05, FZ1, FX, FZ1)
+    const fence = new THREE.Mesh(
+      mergeGeometries(segs),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, color: grey(0.55) }),
+    )
+    root.add(fence)
   }
-  solid.push({ x: 0, y: 1.1, z: FZ0, w: FX * 2, h: 2.2, d: 0.12, c: fenceC })
-  // light towers at the corners of the crowd field: warm floods pointing in
+  // floodlight towers at the corners of the crowd field: lattice masts, a bank of lamps
+  // aimed in, and a soft cone of light down onto the grass
+  const lattice: number[] = []
+  const mast = (x: number, z: number, hgt: number, wid: number) => {
+    const hw = wid / 2
+    const cs: [number, number][] = [
+      [-hw, -hw],
+      [hw, -hw],
+      [hw, hw],
+      [-hw, hw],
+    ]
+    for (const [a, b] of cs) lattice.push(x + a, 0, z + b, x + a * 0.6, hgt, z + b * 0.6)
+    const step = 1.4
+    for (let y = 0, k = 0; y < hgt - step; y += step, k++) {
+      const t0 = 1 - (y / hgt) * 0.4
+      const t1 = 1 - ((y + step) / hgt) * 0.4
+      for (let i = 0; i < 4; i++) {
+        const [a0, b0] = cs[i]
+        const [a1, b1] = cs[(i + 1) % 4]
+        if (k % 2) lattice.push(x + a0 * t0, y, z + b0 * t0, x + a1 * t1, y + step, z + b1 * t1)
+        else lattice.push(x + a1 * t0, y, z + b1 * t0, x + a0 * t1, y + step, z + b0 * t1)
+      }
+    }
+  }
   for (const [x, z] of [
     [-42, -46],
     [42, -46],
     [-42, 18],
     [42, 18],
   ]) {
-    solid.push({ x, y: 7, z, w: 0.5, h: 14, d: 0.5, c: grey(0.05) })
-    solid.push({ x, y: 14.2, z, w: 3.2, h: 1, d: 0.6, c: grey(0.06) })
-    for (let k = -1; k <= 1; k++) light(x + k * 0.9, 14.2, z + Math.sign(-z || 1) * 0.4, WHITE, 1.4)
-    pools.push({ x: x * 0.82, z: z * 0.82, r: 13, c: tint(WARM, 0.09) })
+    const H = 16
+    mast(x, z, H, 1.4)
+    const tx = x * 0.35
+    const tz = -14 + (z + 14) * 0.25
+    const ry = Math.atan2(tx - x, tz - z)
+    solid.push({ x, y: H + 0.6, z, w: 4.4, h: 2.2, d: 0.35, ry, c: grey(0.09) })
+    for (let r = 0; r < 2; r++)
+      for (let k = 0; k < 4; k++) {
+        const [lx, lz] = local(x, z, ry, -1.5 + k, 0.2)
+        glowBits.push({ x: lx, y: H + 0.1 + r * 1.0, z: lz, w: 0.72, h: 0.72, d: 0.05, ry, c: tint(COOL, 1.6) })
+      }
+    beam(x, H + 0.6, z, tx, 0, tz, 13, tint(COOL, 0.05))
+    pools.push({ x: tx, z: tz, r: 15, c: tint(COOL, 0.06) })
   }
 
   /* --------------------------------------------------------- food court */
   // a row of food trucks along the right fence, serving hatches facing the crowd,
   // picnic tables under zig-zag festoon lights, a glowing FOOD COURT arch
   const TRUCK_X = 37
-  const truckColors = [MAGENTA, LIME, VIOLET, WARM, new THREE.Color('#3cc8ff'), RED]
+  const truckColors = [MAGENTA, LIME, VIOLET, WARM, CYAN, RED]
   const truckZ = [-26, -18.5, -11, -3.5, 4, 11.5]
   truckZ.forEach((z, i) => {
     const col = truckColors[i % truckColors.length]
-    solid.push({ x: TRUCK_X, y: 1.75, z, w: 2.6, h: 2.9, d: 6.2, c: tint(col, 0.07) })
-    solid.push({ x: TRUCK_X + 0.35, y: 3.35, z, w: 2.2, h: 0.3, d: 6.0, c: grey(0.05) })
-    // lit serving hatch + menu board + coloured roof sign
-    glowBits.push({ x: TRUCK_X - 1.32, y: 1.9, z: z + 0.4, w: 0.04, h: 1.0, d: 3.4, c: tint(WARM, 0.85) })
-    glowBits.push({ x: TRUCK_X - 1.32, y: 2.75, z: z + 0.4, w: 0.04, h: 0.38, d: 3.6, c: tint(col, 1.3) })
-    // awning over the hatch
-    solid.push({ x: TRUCK_X - 2.0, y: 2.65, z: z + 0.4, w: 1.4, h: 0.06, d: 3.8, c: tint(col, 0.12) })
-    pools.push({ x: TRUCK_X - 3.6, z: z + 0.4, r: 4.5, c: tint(WARM, 0.16) })
+    const paint = col.clone().lerp(WHITE, 0.25).multiplyScalar(0.2)
+    // box body + cab, windscreen, wheels
+    solid.push({ x: TRUCK_X, y: 1.95, z: z - 0.7, w: 2.6, h: 2.8, d: 4.6, c: paint })
+    solid.push({ x: TRUCK_X, y: 1.45, z: z + 2.4, w: 2.3, h: 1.9, d: 1.5, c: paint })
+    solid.push({ x: TRUCK_X, y: 1.95, z: z + 3.16, w: 2.0, h: 0.7, d: 0.04, c: rgb(0.02, 0.03, 0.045) })
+    for (const az of [-2.2, 2.4]) solid.push({ x: TRUCK_X, y: 0.38, z: z + az, w: 2.7, h: 0.75, d: 0.75, c: grey(0.03) })
+    // lit serving hatch, counter shelf, striped awning, glowing roof sign
+    glowBits.push({ x: TRUCK_X - 1.31, y: 2.0, z: z - 0.7, w: 0.04, h: 1.0, d: 3.0, c: tint(WARM, 0.95) })
+    solid.push({ x: TRUCK_X - 1.55, y: 1.42, z: z - 0.7, w: 0.5, h: 0.07, d: 3.1, c: grey(0.2) })
+    for (let k = 0; k < 6; k++)
+      solid.push({ x: TRUCK_X - 1.95, y: 2.72 - 0.0, z: z - 2.4 + k * 0.57 + 0.28, w: 1.3, h: 0.05, d: 0.57, ry: 0, c: k % 2 ? grey(0.2) : tint(col, 0.35) })
+    solid.push({ x: TRUCK_X, y: 3.62, z: z - 0.7, w: 0.2, h: 0.75, d: 3.4, c: grey(0.05) })
+    glowBits.push({ x: TRUCK_X - 0.12, y: 3.62, z: z - 0.7, w: 0.04, h: 0.6, d: 3.2, c: tint(col, 1.5) })
+    glowBits.push({ x: TRUCK_X + 0.12, y: 3.62, z: z - 0.7, w: 0.04, h: 0.6, d: 3.2, c: tint(col, 1.5) })
+    for (let k = 0; k < 6; k++) light(TRUCK_X - 2.6, 2.68, z - 2.3 + k * 0.6, BULB, 0.7)
+    pools.push({ x: TRUCK_X - 3.6, z: z - 0.4, r: 5, c: tint(WARM, 0.2) })
     // a few people waiting at each truck
-    for (let k = 0; k < 3; k++) solid.push({ x: TRUCK_X - 3 - k * 0.9 + rnd(-0.3, 0.3), y: 0.85, z: z + rnd(-1.2, 1.6), w: 0.45, h: 1.7, d: 0.4, c: grey(0.03) })
+    const n = 2 + Math.floor(Math.random() * 3)
+    for (let k = 0; k < n; k++) person(TRUCK_X - 3.1 - k * 0.85 + rnd(-0.2, 0.2), z - 0.7 + rnd(-1.1, 1.1))
   })
-  // picnic tables + people sitting
+  // picnic tables (wood) with people sitting
+  const WOOD = rgb(0.13, 0.085, 0.05)
   for (let r = 0; r < 4; r++)
     for (let c = 0; c < 3; c++) {
       const x = 25 + c * 3.4
       const z = -22 + r * 9 + (c % 2) * 2
-      solid.push({ x, y: 0.72, z, w: 1.8, h: 0.08, d: 0.8, c: grey(0.09) })
-      for (const sz of [-0.65, 0.65]) solid.push({ x, y: 0.42, z: z + sz, w: 1.8, h: 0.06, d: 0.28, c: grey(0.07) })
-      if (Math.random() < 0.8) solid.push({ x: x + rnd(-0.5, 0.5), y: 0.7, z: z + 0.65, w: 0.42, h: 1.0, d: 0.35, c: grey(0.03) })
-      if (Math.random() < 0.6) solid.push({ x: x + rnd(-0.5, 0.5), y: 0.7, z: z - 0.65, w: 0.42, h: 1.0, d: 0.35, c: grey(0.03) })
+      solid.push({ x, y: 0.74, z, w: 1.9, h: 0.07, d: 0.85, c: WOOD })
+      for (const sz of [-0.65, 0.65]) solid.push({ x, y: 0.43, z: z + sz, w: 1.9, h: 0.06, d: 0.3, c: WOOD })
+      for (const lx of [-0.75, 0.75]) solid.push({ x: x + lx, y: 0.36, z, w: 0.08, h: 0.72, d: 1.5, c: tint(WOOD, 0.7) })
+      for (const sz of [-0.65, 0.65]) for (const lx of [-0.45, 0.45]) if (Math.random() < 0.55) person(x + lx + rnd(-0.1, 0.1), z + sz, true)
     }
   // festoon strings: poles down both sides of the tables, bulbs sagging between them
   const poleX = [22.5, 32.5]
   const poleZ = [-26, -17, -8, 1, 10, 17]
-  for (const x of poleX) for (const z of poleZ) solid.push({ x, y: 2.4, z, w: 0.1, h: 4.8, d: 0.1, c: grey(0.06) })
+  for (const x of poleX) for (const z of poleZ) solid.push({ x, y: 2.4, z, w: 0.12, h: 4.8, d: 0.12, c: grey(0.1) })
   const festoon = (ax: number, az: number, bx: number, bz: number) => {
-    const n = mobile ? 10 : 16
+    const n = mobile ? 10 : 18
     for (let i = 1; i < n; i++) {
       const f = i / n
-      light(ax + (bx - ax) * f, 4.7 - Math.sin(f * Math.PI) * 0.9, az + (bz - az) * f, BULB, 0.75)
+      light(ax + (bx - ax) * f, 4.7 - Math.sin(f * Math.PI) * 0.9, az + (bz - az) * f, BULB, 0.8)
     }
   }
   for (let i = 0; i < poleZ.length; i++) {
     festoon(poleX[0], poleZ[i], poleX[1], poleZ[i])
     if (i < poleZ.length - 1) festoon(poleX[i % 2], poleZ[i], poleX[(i + 1) % 2], poleZ[i + 1])
   }
-  pools.push({ x: 27.5, z: -4, r: 14, c: tint(BULB, 0.08) })
+  pools.push({ x: 27.5, z: -4, r: 15, c: tint(BULB, 0.1) })
   // entrance arch to the food court
-  solid.push({ x: 21.5, y: 2.6, z: -31, w: 0.3, h: 5.2, d: 0.3, c: grey(0.06) })
-  solid.push({ x: 21.5, y: 2.6, z: -23, w: 0.3, h: 5.2, d: 0.3, c: grey(0.06) })
-  solid.push({ x: 21.5, y: 5.6, z: -27, w: 0.4, h: 1.2, d: 8.6, c: grey(0.03) })
-  label('FOOD COURT', 7.6, '#ffd28a', 21.25, 5.6, -27, -Math.PI / 2)
+  solid.push({ x: 21.5, y: 2.6, z: -31, w: 0.35, h: 5.2, d: 0.35, c: grey(0.1) })
+  solid.push({ x: 21.5, y: 2.6, z: -23, w: 0.35, h: 5.2, d: 0.35, c: grey(0.1) })
+  solid.push({ x: 21.55, y: 5.6, z: -27, w: 0.4, h: 1.3, d: 8.6, c: grey(0.04) })
+  for (let k = 0; k <= 14; k++) light(21.2, 6.3, -30.8 + k * 0.54, BULB, 0.9)
+  label('FOOD COURT', 7.6, '#ffd28a', 21.3, 5.6, -27, -Math.PI / 2)
 
   /* ----------------------------------------------------------------- bar */
+  // a three-peak stretch canopy: glowing from the light under it
   const BAR_X = -32
-  solid.push({ x: BAR_X, y: 4.4, z: -16, w: 7, h: 0.3, d: 16, c: grey(0.015) }) // canopy
-  for (const dz of [-7.6, 7.6]) for (const dx of [-3.3, 3.3]) solid.push({ x: BAR_X + dx, y: 2.2, z: -16 + dz, w: 0.14, h: 4.4, d: 0.14, c: grey(0.06) })
-  solid.push({ x: BAR_X + 2.4, y: 0.55, z: -16, w: 0.9, h: 1.1, d: 13, c: grey(0.05) }) // counter
-  glowBits.push({ x: BAR_X + 2.88, y: 0.9, z: -16, w: 0.04, h: 0.12, d: 13, c: tint(VIOLET, 1.8) })
-  glowBits.push({ x: BAR_X - 2.6, y: 2.1, z: -16, w: 0.2, h: 1.6, d: 11, c: tint(WARM, 0.45) }) // back bar
-  for (let i = 0; i < 14; i++) solid.push({ x: BAR_X + 3.4 + rnd(0, 1.6), y: 0.85, z: -22 + i * 0.9 + rnd(-0.2, 0.2), w: 0.45, h: 1.7, d: 0.4, c: grey(0.03) })
-  label('BAR', 4.2, '#b9a6ff', BAR_X + 3.52, 3.7, -16, Math.PI / 2)
-  pools.push({ x: BAR_X + 4, z: -16, r: 8, c: tint(VIOLET, 0.12) })
+  for (let k = 0; k < 3; k++) roofs.push({ x: BAR_X, y: 4.3, z: -16 - 5.33 + k * 5.33, w: 7.2, h: 2.1, d: 5.33, c: rgb(0.2, 0.17, 0.15) })
+  solid.push({ x: BAR_X, y: 4.12, z: -16, w: 7.3, h: 0.36, d: 16.1, c: grey(0.12) }) // valance
+  for (const dz of [-7.9, 0, 7.9]) for (const dx of [-3.5, 3.5]) solid.push({ x: BAR_X + dx, y: 2.0, z: -16 + dz, w: 0.14, h: 4.0, d: 0.14, c: grey(0.12) })
+  solid.push({ x: BAR_X + 2.4, y: 0.56, z: -16, w: 0.9, h: 1.12, d: 13, c: grey(0.08) }) // counter
+  solid.push({ x: BAR_X + 2.4, y: 1.15, z: -16, w: 1.1, h: 0.07, d: 13.2, c: grey(0.2) }) // counter top
+  glowBits.push({ x: BAR_X + 2.88, y: 0.9, z: -16, w: 0.04, h: 0.14, d: 13, c: tint(VIOLET, 2.0) })
+  glowBits.push({ x: BAR_X - 2.6, y: 2.0, z: -16, w: 0.2, h: 1.7, d: 11, c: tint(WARM, 0.5) }) // back bar
+  // bottles on the back bar shelves
+  for (let i = 0; i < (mobile ? 20 : 36); i++) light(BAR_X - 2.42, 1.4 + (i % 3) * 0.55, -21.2 + (i / (mobile ? 20 : 36)) * 10.4, pick([WARM, LIME, VIOLET, CYAN, WHITE]), 0.5)
+  for (let i = 0; i < 14; i++) person(BAR_X + 3.5 + rnd(0, 1.6), -22 + i * 0.9 + rnd(-0.2, 0.2))
+  label('BAR', 4.2, '#b9a6ff', BAR_X + 3.68, 4.12, -16, Math.PI / 2)
+  pools.push({ x: BAR_X + 3, z: -16, r: 9, c: tint(VIOLET, 0.14) })
+  pools.push({ x: BAR_X, z: -16, r: 7, c: tint(WARM, 0.1) })
 
   /* ------------------------------------------------- merch + toilets */
-  solid.push({ x: -26, y: 1.5, z: 4, w: 5, h: 3, d: 5, c: grey(0.07) })
-  glowBits.push({ x: -23.48, y: 1.4, z: 4, w: 0.04, h: 1.2, d: 4, c: tint(WHITE, 0.6) })
-  label('MERCH', 4, '#B9F36A', -23.45, 3.5, 4, Math.PI / 2)
-  pools.push({ x: -21, z: 4, r: 5, c: tint(WHITE, 0.07) })
+  // a white pagoda tent, lit from inside, rails of shirts glowing behind the counter
+  roofs.push({ x: -26, y: 3, z: 4, w: 5.2, h: 2.4, d: 5.2, c: rgb(0.17, 0.16, 0.15) })
+  solid.push({ x: -28.5, y: 1.5, z: 4, w: 0.08, h: 3, d: 5, c: grey(0.11) })
+  for (const dz of [-2.5, 2.5]) solid.push({ x: -26, y: 1.5, z: 4 + dz, w: 5, h: 3, d: 0.08, c: grey(0.1) })
+  glowBits.push({ x: -27.9, y: 1.6, z: 4, w: 0.04, h: 1.8, d: 4.4, c: tint(WHITE, 0.55) })
+  for (let k = 0; k < 7; k++) glowBits.push({ x: -27.7, y: 1.8, z: 2.2 + k * 0.6, w: 0.3, h: 0.7, d: 0.35, c: tint(pick([LIME, WHITE, VIOLET, MAGENTA]), 0.6) })
+  solid.push({ x: -24, y: 0.5, z: 4, w: 0.7, h: 1.0, d: 4.2, c: grey(0.14) })
+  solid.push({ x: -23.5, y: 2.85, z: 4, w: 0.06, h: 0.5, d: 5.1, c: grey(0.06) })
+  label('MERCH', 4, '#B9F36A', -23.45, 2.85, 4, Math.PI / 2)
+  pools.push({ x: -22, z: 4, r: 5.5, c: tint(WHITE, 0.09) })
+  for (let k = 0; k < 4; k++) person(-22 + rnd(-0.8, 0.8), 2 + k * 1.2)
+  // portable toilets: blue cabins, white roofs, a lit strip over the row
   for (let i = 0; i < 10; i++) {
     const z = -2 + i * 1.5
-    solid.push({ x: -40, y: 1.2, z, w: 1.3, h: 2.4, d: 1.3, c: new THREE.Color(0.02, 0.035, 0.06) })
-    if (i % 3 === 0) light(-39.2, 2.6, z, WHITE, 0.5)
+    solid.push({ x: -40, y: 1.15, z, w: 1.22, h: 2.3, d: 1.22, c: rgb(0.05, 0.11, 0.26) })
+    solid.push({ x: -40, y: 2.37, z, w: 1.3, h: 0.14, d: 1.3, c: grey(0.17) })
+    solid.push({ x: -39.38, y: 1.1, z, w: 0.04, h: 1.9, d: 0.84, c: rgb(0.06, 0.13, 0.3) })
   }
-  label('WC', 2.6, '#ffffff', -39.2, 3.5, 4.8, Math.PI / 2)
+  solid.push({ x: -38.6, y: 3.0, z: 4.75, w: 0.18, h: 0.18, d: 15.5, c: grey(0.06) })
+  glowBits.push({ x: -38.6, y: 2.88, z: 4.75, w: 0.14, h: 0.05, d: 15, c: tint(COOL, 0.9) })
+  for (const z of [-2.8, 12.3]) solid.push({ x: -38.6, y: 1.5, z, w: 0.1, h: 3, d: 0.1, c: grey(0.1) })
+  pools.push({ x: -37, z: 4.75, r: 7, c: tint(COOL, 0.06) })
+  label('WC', 2.6, '#ffffff', -38.5, 3.55, 4.8, Math.PI / 2)
 
   /* --------------------------------------------- production compound */
-  // behind the stage: artist cabins, semi trailers, generators, work lights
+  // behind the stage: semi trailers with their tractors, artist cabins with lit windows,
+  // a generator, work lights on masts
   for (let i = 0; i < 4; i++) {
     const x = -24 + i * 15
-    solid.push({ x, y: 1.9, z: -58, w: 2.6, h: 3.6, d: 13.5, ry: 0.06 * (i - 1.5), c: grey(0.06 + (i % 2) * 0.015) })
-    solid.push({ x: x + 0.2, y: 1.6, z: -50.6, w: 2.5, h: 3.0, d: 2.4, c: grey(0.045) })
-    light(x + 1.2, 3.6, -51.5, WHITE, 0.45)
+    const ry = 0.06 * (i - 1.5)
+    const at = (lz: number) => local(x, -58, ry, 0, lz)
+    const [tx, tz] = at(0)
+    solid.push({ x: tx, y: 2.25, z: tz, w: 2.6, h: 3.4, d: 13.5, ry, c: grey(0.1) })
+    for (const lz of [-5.2, -4.0]) {
+      const [ax, az] = at(lz)
+      solid.push({ x: ax, y: 0.5, z: az, w: 2.7, h: 1.0, d: 1.0, ry, c: grey(0.03) })
+    }
+    const [cx, cz] = at(7.9)
+    solid.push({ x: cx, y: 1.75, z: cz, w: 2.5, h: 2.7, d: 2.4, ry, c: pick([rgb(0.2, 0.03, 0.03), rgb(0.03, 0.05, 0.14), grey(0.18), grey(0.04)]) })
+    const [wx, wz] = at(9.12)
+    solid.push({ x: wx, y: 2.3, z: wz, w: 2.2, h: 0.9, d: 0.04, ry, c: rgb(0.02, 0.03, 0.05) })
+    const [ux, uz] = at(8.4)
+    solid.push({ x: ux, y: 0.5, z: uz, w: 2.7, h: 1.0, d: 1.0, ry, c: grey(0.03) })
+    light(x + 1.4, 3.4, -51.0, COOL, 0.5)
   }
   for (let i = 0; i < 5; i++) {
     const x = -38 + i * 3.4
-    solid.push({ x, y: 1.3, z: -48, w: 2.8, h: 2.6, d: 2.4, c: grey(0.07) })
-    glowBits.push({ x, y: 1.4, z: -46.78, w: 0.7, h: 1.0, d: 0.02, c: tint(WARM, 0.5) })
+    solid.push({ x, y: 1.35, z: -48, w: 2.8, h: 2.7, d: 2.4, c: grey(0.09) })
+    solid.push({ x, y: 2.75, z: -48, w: 2.9, h: 0.1, d: 2.5, c: grey(0.1) })
+    glowBits.push({ x: x - 0.55, y: 1.6, z: -46.78, w: 0.9, h: 0.75, d: 0.02, c: tint(WARM, 0.75) })
+    solid.push({ x: x + 0.75, y: 1.05, z: -46.78, w: 0.8, h: 2.0, d: 0.03, c: grey(0.08) })
+    solid.push({ x: x + 0.75, y: 0.15, z: -46.4, w: 1.0, h: 0.3, d: 0.6, c: grey(0.12) })
+    light(x + 0.75, 2.3, -46.6, BULB, 0.4)
+    pools.push({ x, z: -46, r: 2.6, c: tint(WARM, 0.12) })
   }
-  solid.push({ x: 30, y: 1.2, z: -50, w: 6, h: 2.4, d: 2.4, c: new THREE.Color(0.06, 0.05, 0.02) }) // generator
-  light(27.2, 2.6, -48.7, LIME, 0.6)
-  pools.push({ x: 0, z: -56, r: 18, c: tint(WHITE, 0.045) })
+  solid.push({ x: 30, y: 1.25, z: -50, w: 6, h: 2.5, d: 2.4, c: rgb(0.16, 0.14, 0.05) }) // generator
+  solid.push({ x: 32.4, y: 3.0, z: -50, w: 0.25, h: 1.2, d: 0.25, c: grey(0.06) })
+  light(27.2, 2.6, -48.7, LIME, 0.7)
+  for (const [x, z, tx, tz] of [
+    [-12, -52, -6, -60],
+    [14, -52, 8, -60],
+  ]) {
+    solid.push({ x, y: 3.5, z, w: 0.14, h: 7, d: 0.14, c: grey(0.1) })
+    glowBits.push({ x, y: 7.1, z, w: 1.6, h: 0.5, d: 0.3, ry: Math.atan2(tx - x, tz - z), c: tint(COOL, 1.4) })
+    beam(x, 7.1, z, tx, 0, tz, 7, tint(COOL, 0.045))
+    pools.push({ x: tx, z: tz, r: 9, c: tint(COOL, 0.06) })
+  }
 
   /* ------------------------------------------------------- Ferris wheel */
+  // twin steel rims, spokes and cross braces, gondolas that hang level as it turns,
+  // a colour chase around the rim and light pulses running out along the spokes
   const WHEEL = { x: -31, y: 15, z: -40, r: 12 }
   const wheelGroup = new THREE.Group()
   wheelGroup.position.set(WHEEL.x, WHEEL.y, WHEEL.z)
   wheelGroup.rotation.y = 0.55 // turned toward the audience
   root.add(wheelGroup)
+  const steel = new THREE.MeshBasicMaterial({ vertexColors: true, color: grey(0.2) })
   {
     // A-frame legs
-    const legMat = new THREE.MeshBasicMaterial({ color: grey(0.07) })
-    for (const sz of [-1.2, 1.2])
+    const legGeo = shadeGeo(new THREE.BoxGeometry(1, 1, 1))
+    for (const sz of [-1.4, 1.4])
       for (const sx of [-1, 1]) {
-        const leg = new THREE.Mesh(unitBox, legMat)
+        const leg = new THREE.Mesh(legGeo, steel)
         const len = Math.hypot(6.5, WHEEL.y)
-        leg.scale.set(0.35, len, 0.35)
+        leg.scale.set(0.4, len, 0.4)
         leg.position.set(sx * 3.25, -WHEEL.y / 2, sz)
         leg.rotation.z = sx * Math.atan2(6.5, WHEEL.y)
         wheelGroup.add(leg)
       }
+    // boarding platform and ticket booth
+    const plat = new THREE.Mesh(legGeo, steel)
+    plat.scale.set(9, 0.8, 5)
+    plat.position.set(0, -WHEEL.y + 0.4, 0)
+    wheelGroup.add(plat)
   }
+  glowBits.push({ ...(() => { const [x, z] = local(WHEEL.x, WHEEL.z, 0.55, 0, 2.52); return { x, z } })(), y: 0.78, w: 9, h: 0.08, d: 0.04, ry: 0.55, c: tint(LIME, 1.4) })
   const spokes = new THREE.Group()
   wheelGroup.add(spokes)
   const SP = 16
   {
+    const rims = mergeGeometries([
+      shadeGeo(new THREE.TorusGeometry(WHEEL.r, 0.14, 5, 96).translate(0, 0, -0.9)),
+      shadeGeo(new THREE.TorusGeometry(WHEEL.r, 0.14, 5, 96).translate(0, 0, 0.9)),
+      shadeGeo(new THREE.TorusGeometry(WHEEL.r * 0.35, 0.1, 5, 40).translate(0, 0, -0.9)),
+      shadeGeo(new THREE.TorusGeometry(WHEEL.r * 0.35, 0.1, 5, 40).translate(0, 0, 0.9)),
+      shadeGeo(new THREE.CylinderGeometry(0.7, 0.7, 2.6, 16).rotateX(Math.PI / 2)),
+    ])
+    spokes.add(new THREE.Mesh(rims, steel))
     const pts: number[] = []
     for (let i = 0; i < SP; i++) {
       const a = (i / SP) * Math.PI * 2
-      for (const z of [-0.9, 0.9]) pts.push(0, 0, z, Math.cos(a) * WHEEL.r, Math.sin(a) * WHEEL.r, z)
+      const ca = Math.cos(a)
+      const sa = Math.sin(a)
+      for (const z of [-0.9, 0.9]) pts.push(0, 0, z, ca * WHEEL.r, sa * WHEEL.r, z)
+      // cross brace between the rims, and a diagonal truss
+      pts.push(ca * WHEEL.r, sa * WHEEL.r, -0.9, ca * WHEEL.r, sa * WHEEL.r, 0.9)
+      const b = ((i + 0.5) / SP) * Math.PI * 2
+      pts.push(ca * WHEEL.r, sa * WHEEL.r, -0.9, Math.cos(b) * WHEEL.r * 0.35, Math.sin(b) * WHEEL.r * 0.35, -0.9)
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
-    spokes.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: grey(0.16) })))
+    spokes.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: grey(0.26) })))
   }
-  // rim bulbs + gondolas are lights that turn with the wheel
-  const RIM = mobile ? 48 : 72
+  // gondolas: shaded cabins with a warm-lit window band
+  const gondGeo = mergeGeometries([
+    shadeGeo(new THREE.BoxGeometry(1.5, 1.4, 1.5).translate(0, -0.7, 0), (n) => (Math.abs(n.y) < 0.5 ? [0.55, 0.45, 0.3] : [1, 1, 1])),
+    shadeGeo(new THREE.BoxGeometry(1.7, 0.16, 1.7).translate(0, 0.05, 0)),
+  ])
+  const gondolas = new THREE.InstancedMesh(gondGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), SP)
+  const gondCols = [MAGENTA, LIME, VIOLET, CYAN, WARM, WHITE]
+  for (let i = 0; i < SP; i++) gondolas.setColorAt(i, gondCols[i % gondCols.length].clone().lerp(WHITE, 0.4).multiplyScalar(0.45))
+  wheelGroup.add(gondolas)
+  // rim bulbs, gondola lamps and spoke lights are points that turn with the wheel
+  const RIM = mobile ? 48 : 80
   const rimStart = lights.length / 3
   for (let i = 0; i < RIM; i++) light(0, 0, 0, LIME, 1)
   const gondStart = lights.length / 3
-  for (let i = 0; i < SP; i++) light(0, 0, 0, WARM, 1)
-  light(WHEEL.x, WHEEL.y, WHEEL.z, WHITE, 1.2) // hub
+  for (let i = 0; i < SP; i++) light(0, 0, 0, WARM, 0.9)
+  const SPL = mobile ? 3 : 5
+  const spokeStart = lights.length / 3
+  for (let i = 0; i < SP * SPL; i++) light(0, 0, 0, WHITE, 1)
+  light(WHEEL.x, WHEEL.y, WHEEL.z, WHITE, 1.6) // hub
   const wheelMat = new THREE.Matrix4()
 
   /* ------------------------------------------------------------ car park */
@@ -269,14 +481,14 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   const LOT = { x0: -88, x1: -52, z0: -60, z1: 16 }
   const asphalt = new THREE.Mesh(
     new THREE.PlaneGeometry(LOT.x1 - LOT.x0, LOT.z1 - LOT.z0),
-    new THREE.MeshBasicMaterial({ color: grey(0.016) }),
+    new THREE.MeshBasicMaterial({ color: grey(0.022) }),
   )
   asphalt.rotation.x = -Math.PI / 2
   asphalt.position.set((LOT.x0 + LOT.x1) / 2, 0.012, (LOT.z0 + LOT.z1) / 2)
   root.add(asphalt)
   // roads: the access road runs past the car park from the front street, then turns west
-  // well clear of the lake (it used to run straight through it)
-  const roadMat = new THREE.MeshBasicMaterial({ color: grey(0.02) })
+  // well clear of the lake
+  const roadMat = new THREE.MeshBasicMaterial({ color: grey(0.026) })
   const roadPlane = (w: number, d: number, x: number, z: number) => {
     const r = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roadMat)
     r.rotation.x = -Math.PI / 2
@@ -287,18 +499,43 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   roadPlane(240, 9, -210.5, -70) // west road, x -330 → -91.5
   roadPlane(280, 9, 0, 74) // the street in front of the plaza
   const lineBits: Inst[] = []
-  for (let z = -64; z < 70; z += 6) lineBits.push({ x: -96, y: 0.03, z, w: 0.15, h: 0.02, d: 3, c: grey(0.35) })
-  for (let x = -325; x < -102; x += 6) lineBits.push({ x, y: 0.03, z: -70, w: 3, h: 0.02, d: 0.15, c: grey(0.35) })
-  for (let x = -90; x < 136; x += 6) lineBits.push({ x, y: 0.03, z: 74, w: 3, h: 0.02, d: 0.15, c: grey(0.35) })
+  for (let z = -64; z < 70; z += 6) lineBits.push({ x: -96, y: 0.03, z, w: 0.15, h: 0.02, d: 3, c: grey(0.4) })
+  for (let x = -325; x < -102; x += 6) lineBits.push({ x, y: 0.03, z: -70, w: 3, h: 0.02, d: 0.15, c: grey(0.4) })
+  for (let x = -90; x < 136; x += 6) lineBits.push({ x, y: 0.03, z: 74, w: 3, h: 0.02, d: 0.15, c: grey(0.4) })
+  // kerbs along both roads
+  lineBits.push({ x: -100.6, y: 0.06, z: 2, w: 0.2, h: 0.12, d: 152, c: grey(0.22) })
+  lineBits.push({ x: -91.4, y: 0.06, z: 2, w: 0.2, h: 0.12, d: 152, c: grey(0.22) })
 
+  // a real car shape: lower body in the paint colour, a tapered glass cabin with a painted
+  // roof, dark tyres
   const carBody = (() => {
-    const body = new THREE.BoxGeometry(1.85, 0.72, 4.3)
-    body.translate(0, 0.56, 0)
-    const cabin = new THREE.BoxGeometry(1.62, 0.56, 2.3)
-    cabin.translate(0, 1.2, -0.2)
-    return mergeGeometries([body, cabin])
+    const body = shadeGeo(new THREE.BoxGeometry(1.84, 0.62, 4.4).translate(0, 0.56, 0))
+    const cabin = new THREE.BoxGeometry(1.64, 0.56, 2.3, 1, 1, 1)
+    const pos = cabin.attributes.position
+    for (let i = 0; i < pos.count; i++)
+      if (pos.getY(i) > 0) {
+        pos.setX(i, pos.getX(i) * 0.86)
+        pos.setZ(i, pos.getZ(i) * 0.74)
+      }
+    cabin.computeVertexNormals()
+    cabin.translate(0, 1.15, -0.25)
+    shadeGeo(cabin, (n) => (n.y > 0.6 ? [1.1, 1.1, 1.1] : [0.32, 0.38, 0.52]))
+    const tyres = shadeGeo(new THREE.BoxGeometry(1.92, 0.6, 0.62), () => [0.25, 0.25, 0.25])
+    const t1 = tyres.clone().translate(0, 0.3, 1.35)
+    const t2 = tyres.clone().translate(0, 0.3, -1.35)
+    return mergeGeometries([body, cabin, t1, t2])
   })()
-  const paints = [grey(0.02), grey(0.03), grey(0.13), grey(0.2), new THREE.Color(0.14, 0.02, 0.02), new THREE.Color(0.02, 0.04, 0.1), grey(0.08)]
+  const paints = [
+    grey(0.05),
+    grey(0.08),
+    grey(0.13),
+    grey(0.2),
+    grey(0.24),
+    rgb(0.22, 0.03, 0.03),
+    rgb(0.04, 0.08, 0.22),
+    rgb(0.06, 0.1, 0.07),
+    rgb(0.24, 0.2, 0.14),
+  ]
   type Car = { x: number; z: number; ry: number; c: THREE.Color }
   const parked: Car[] = []
   const rows = mobile ? 5 : 7
@@ -307,26 +544,32 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     const x = LOT.x0 + 4 + r * 5.6
     const face = r % 2 ? 1 : -1
     for (let z = LOT.z0 + 3; z < LOT.z1 - 2; z += bay) {
-      // bay lines
-      lineBits.push({ x: x, y: 0.025, z: z - bay / 2, w: 4.6, h: 0.02, d: 0.1, c: grey(0.22) })
-      if (Math.random() < 0.82) parked.push({ x: x + rnd(-0.15, 0.15), z: z + rnd(-0.12, 0.12), ry: Math.PI / 2 * face + rnd(-0.05, 0.05), c: pick(paints) })
+      lineBits.push({ x: x, y: 0.025, z: z - bay / 2, w: 4.6, h: 0.02, d: 0.1, c: grey(0.3) })
+      if (Math.random() < 0.82) parked.push({ x: x + rnd(-0.15, 0.15), z: z + rnd(-0.12, 0.12), ry: (Math.PI / 2) * face + rnd(-0.05, 0.05), c: pick(paints) })
     }
   }
-  // sodium lamps down the aisles
+  // sodium lamps down the aisles: pole, arm, head, and a cone of orange light
   for (let r = 0; r < rows; r += 2)
     for (let z = LOT.z0 + 6; z < LOT.z1; z += 18) {
       const x = LOT.x0 + 6.8 + r * 5.6
-      solid.push({ x, y: 4, z, w: 0.16, h: 8, d: 0.16, c: grey(0.06) })
-      light(x, 8.1, z, SODIUM, 1.3)
-      pools.push({ x, z, r: 9, c: tint(SODIUM, 0.14) })
+      solid.push({ x, y: 4, z, w: 0.16, h: 8, d: 0.16, c: grey(0.1) })
+      solid.push({ x, y: 8, z, w: 2.6, h: 0.12, d: 0.12, c: grey(0.1) })
+      for (const sx of [-1.2, 1.2]) {
+        glowBits.push({ x: x + sx, y: 7.92, z, w: 0.6, h: 0.06, d: 0.3, c: tint(SODIUM, 1.6) })
+        light(x + sx, 7.85, z, SODIUM, 0.9)
+        beam(x + sx, 7.9, z, x + sx * 2.2, 0, z, 4.2, tint(SODIUM, 0.06))
+      }
+      pools.push({ x, z, r: 9, c: tint(SODIUM, 0.16) })
     }
   // a lit P sign at the lot entrance
-  solid.push({ x: -91, y: 2.5, z: 12, w: 0.2, h: 5, d: 0.2, c: grey(0.06) })
-  label('P', 3.6, '#5ab0ff', -90.85, 5.2, 12, Math.PI / 2)
+  solid.push({ x: -91, y: 2.5, z: 12, w: 0.2, h: 5, d: 0.2, c: grey(0.1) })
+  solid.push({ x: -90.95, y: 5.2, z: 12, w: 0.25, h: 1.6, d: 1.6, c: grey(0.05) })
+  glowBits.push({ x: -90.8, y: 5.2, z: 12, w: 0.03, h: 1.4, d: 1.4, c: rgb(0.08, 0.3, 0.8) })
+  label('P', 3.6, '#ffffff', -90.75, 5.2, 12, Math.PI / 2)
+  pools.push({ x: -89, z: 12, r: 4, c: rgb(0.02, 0.06, 0.16) })
 
-  // moving traffic: a queue arriving along the access road and the street
-  // two lanes, each a polyline (x, z): in from the west, up past the car park and along
-  // the front street; and the same route back out. Cars face the way they drive.
+  // moving traffic: two lanes, each a polyline (x, z): in from the west, up past the car
+  // park and along the front street; and the same route back out. Cars face the way they drive.
   const LANES: [number, number][][] = [
     [
       [-330, -71.8],
@@ -368,7 +611,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     }
     return out
   }
-  const carMesh = new THREE.InstancedMesh(carBody, new THREE.MeshBasicMaterial(), parked.length + MOV)
+  const carMesh = new THREE.InstancedMesh(carBody, new THREE.MeshBasicMaterial({ vertexColors: true }), parked.length + MOV)
   parked.forEach((c, i) => {
     m4.compose(p.set(c.x, 0, c.z), q.setFromEuler(e.set(0, c.ry, 0)), s.set(1, 1, 1))
     carMesh.setMatrixAt(i, m4)
@@ -380,47 +623,113 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   parked.forEach((c) => {
     if (Math.random() > 0.05) return
     for (const sx of [-0.6, 0.6]) {
-      const [x, z] = local(c.x, c.z, c.ry, sx, 2.17)
+      const [x, z] = local(c.x, c.z, c.ry, sx, 2.2)
       light(x, 0.7, z, WHITE, 0.9)
     }
   })
+  // people walking between the cars toward the gate
+  for (let i = 0; i < (mobile ? 6 : 14); i++) person(LOT.x0 + 6.8 + Math.floor(rnd(0, rows / 2)) * 11.2 + rnd(-0.6, 0.6), rnd(LOT.z0 + 4, LOT.z1 - 4))
   const moverLights = lights.length / 3
   for (let i = 0; i < MOV * 4; i++) light(0, -50, 0, WHITE, 0)
+  // headlight throw on the road ahead of each moving car
+  const headGlow = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: halo, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, color: tint(BULB, 0.22) }),
+    MOV,
+  )
+  headGlow.frustumCulled = false
+  root.add(headGlow)
 
   /* ---------------------------------------------------- city on the horizon */
-  // low blocks far away with lit windows; only shown from the air
+  // a skyline on a wide arc behind the stage: a taller downtown in the middle, stepped
+  // towers with antennas, every facade covered in lit windows (painted by a shader, so
+  // thousands of windows cost nothing), and the warm glow of the city in the haze above.
   const cityLights: number[] = []
   const cityCol: number[] = []
   const city: Inst[] = []
   const CITY = mobile ? 70 : 140
+  const body = () => rgb(rnd(0.03, 0.05), rnd(0.035, 0.055), rnd(0.05, 0.075))
   for (let i = 0; i < CITY; i++) {
-    const a = rnd(-1.25, 1.25) // a wide arc behind the stage
-    const d = rnd(230, 330)
+    const a = rnd(-1.25, 1.25)
+    const downtown = Math.exp(-(a * a) / 0.12)
+    const d = rnd(270, 360) - downtown * 15
     const x = Math.sin(a) * d
     const z = -40 - Math.cos(a) * d
-    const w = rnd(8, 22)
-    const h = rnd(6, i % 9 === 0 ? 70 : 32)
-    city.push({ x, y: h / 2, z, w, h, d: rnd(8, 20), ry: -a, c: grey(0.012) })
-    const n = Math.floor(h / 4)
-    for (let k = 0; k < n; k++) {
-      if (Math.random() < 0.55) continue
-      const c = Math.random() < 0.8 ? WARM : WHITE
-      const k2 = rnd(0.5, 1.1)
-      cityLights.push(x + rnd(-w / 2, w / 2) * Math.cos(a), rnd(2, h), z + rnd(-w / 2, w / 2) * Math.sin(a))
-      cityCol.push(c.r * k2, c.g * k2, c.b * k2)
-    }
-    if (h > 50) {
-      cityLights.push(x, h + 1, z)
-      cityCol.push(RED.r, RED.g * 0.4, RED.b * 0.4) // aircraft warning light
+    const w = rnd(9, 22)
+    const dd = rnd(9, 20)
+    const h = rnd(7, 22) + downtown * rnd(6, 38) + (i % 13 === 0 ? 18 : 0)
+    city.push({ x, y: h / 2, z, w, h, d: dd, ry: -a, c: body() })
+    if (h > 34) {
+      // setback crown and an antenna mast with a red warning light
+      const h2 = rnd(5, 12)
+      city.push({ x, y: h + h2 / 2, z, w: w * 0.62, h: h2, d: dd * 0.62, ry: -a, c: body() })
+      city.push({ x, y: h + h2 + 4, z, w: 0.6, h: 8, d: 0.6, ry: -a, c: grey(0.05) })
+      cityLights.push(x, h + h2 + 8.4, z)
+      cityCol.push(RED.r * 1.2, RED.g * 0.5, RED.b * 0.5)
+      if (Math.random() < 0.5) {
+        // a lit crown band
+        const c = pick([WHITE, VIOLET, CYAN, WARM])
+        for (let k = 0; k < 6; k++) {
+          const f = (k / 5 - 0.5) * w * 0.6
+          cityLights.push(x + f * Math.cos(a), h + h2 - 0.6, z + f * Math.sin(a))
+          cityCol.push(c.r * 0.9, c.g * 0.9, c.b * 0.9)
+        }
+      }
     }
   }
-  const cityMesh = boxes(city)
-  ;(cityMesh.material as THREE.MeshBasicMaterial).fog = false
+  const cityAerial = { value: 0 }
+  const cityMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })
+  cityMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uAerial = cityAerial
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLoc; varying vec3 vScl; varying vec3 vNrm; varying vec2 vSeed;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vLoc = position; vNrm = normal;
+        vScl = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vSeed = instanceMatrix[3].xz;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uAerial;
+        varying vec3 vLoc; varying vec3 vScl; varying vec3 vNrm; varying vec2 vSeed;
+        float h21(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          float side = step(abs(vNrm.y), 0.5);
+          float u = abs(vNrm.x) > 0.5 ? (vLoc.z + 0.5) * vScl.z : (vLoc.x + 0.5) * vScl.x;
+          float v = (vLoc.y + 0.5) * vScl.y;
+          vec2 g = vec2(u / 2.6, v / 3.3);
+          vec2 id = floor(g);
+          vec2 f = fract(g);
+          vec2 sd = floor(vSeed) + vNrm.xz * 17.0;
+          float ratio = 0.14 + 0.3 * h21(sd);
+          float lit = step(h21(id + sd * 0.13), ratio);
+          // whole floors switched off now and then
+          lit *= step(0.15, h21(vec2(id.y, sd.x)));
+          float win = step(0.2, f.x) * step(f.x, 0.8) * step(0.22, f.y) * step(f.y, 0.78);
+          // far away, windows blend to their average so they never shimmer
+          float px = max(fwidth(g.x), fwidth(g.y));
+          float detail = 1.0 - smoothstep(0.3, 0.8, px);
+          float m = mix(ratio * 0.33, win * lit, detail) * side * step(1.0, v) * step(v, vScl.y - 0.8);
+          vec3 wc = mix(vec3(1.0, 0.7, 0.38), vec3(0.72, 0.84, 1.0), step(0.72, h21(id.yx + sd)));
+          wc *= 0.45 + 0.55 * h21(id * 1.7 + sd);
+          outgoingLight += wc * m * 0.5 * uAerial;
+        }
+        #include <opaque_fragment>`,
+      )
+  }
+  const cityMesh = boxes(city, false, shadedBox, cityMat)
   cityMesh.layers.enable(REFLECT_LAYER)
   const cityGeo = new THREE.BufferGeometry()
   cityGeo.setAttribute('position', new THREE.Float32BufferAttribute(cityLights, 3))
   cityGeo.setAttribute('color', new THREE.Float32BufferAttribute(cityCol, 3))
-  const cityMat = new THREE.PointsMaterial({
+  const cityPtsMat = new THREE.PointsMaterial({
     size: 3.4,
     map: halo,
     vertexColors: true,
@@ -430,9 +739,32 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     toneMapped: false,
     fog: false,
   })
-  const cityPts = new THREE.Points(cityGeo, cityMat)
+  const cityPts = new THREE.Points(cityGeo, cityPtsMat)
   cityPts.layers.enable(REFLECT_LAYER)
   root.add(cityPts)
+  // the city's warm glow in the haze above the skyline
+  const glowTex = (() => {
+    const c = document.createElement('canvas')
+    c.width = 4
+    c.height = 128
+    const g = c.getContext('2d')!
+    const gr = g.createLinearGradient(0, 128, 0, 0)
+    gr.addColorStop(0, 'rgba(255,150,80,0.55)')
+    gr.addColorStop(0.35, 'rgba(200,110,120,0.22)')
+    gr.addColorStop(1, 'rgba(80,60,140,0)')
+    g.fillStyle = gr
+    g.fillRect(0, 0, 4, 128)
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    textures.push(t)
+    return t
+  })()
+  const cityGlowMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, opacity: 0 })
+  const cityGlow = new THREE.Mesh(new THREE.CylinderGeometry(375, 375, 110, 48, 1, true, Math.PI - 1.35, 2.7), cityGlowMat)
+  cityGlow.position.set(0, 50, -40)
+  cityGlow.material.side = THREE.BackSide
+  cityGlow.layers.enable(REFLECT_LAYER)
+  root.add(cityGlow)
 
   /* ---------------------------------------------------------------- lake */
   // behind the venue: a real mirror (low-res reflection render, only while the drone is
@@ -520,7 +852,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     lake.getReflectionCamera(cam).layers.set(REFLECT_LAYER)
     lakeBefore.call(this, renderer, sc, cam, ...rest)
   }
-  // lamps around the shore: their light streaks across the water
+  // a promenade of lamps around the shore: their light streaks across the water
   {
     const n = mobile ? 30 : 52
     for (let i = 0; i < n; i++) {
@@ -529,8 +861,9 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       const x = LAKE.x + Math.cos(a) * LAKE.rx * r
       const z = LAKE.z + Math.sin(a) * LAKE.rz * r
       if (z > -70) continue // the near shore sits behind the fence
-      solid.push({ x, y: 2, z, w: 0.14, h: 4, d: 0.14, c: grey(0.05) })
+      solid.push({ x, y: 2, z, w: 0.14, h: 4, d: 0.14, c: grey(0.08) })
       light(x, 4.1, z, i % 7 === 0 ? WHITE : WARM, 1.6)
+      pools.push({ x, z, r: 4, c: tint(WARM, 0.1) })
     }
   }
 
@@ -538,6 +871,55 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   boxes(solid)
   boxes(glowBits, true)
   boxes(lineBits)
+  {
+    // square pyramid tent roofs, flat-shaded
+    const g = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4).translate(0, 0.5, 0).toNonIndexed()
+    g.computeVertexNormals()
+    boxes(roofs, false, shadeGeo(g), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+  }
+  // floodlight cones: soft at the edges (facing-ratio fade), bright at the lamp
+  {
+    const g = new THREE.ConeGeometry(1, 1, 24, 1, true).translate(0, -0.5, 0)
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `varying float vFade; varying vec3 vN; varying vec3 vV; varying vec3 vC;
+        void main(){
+          vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          vFade = 1.0 + position.y;
+          vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+          vV = normalize(cameraPosition - w.xyz);
+          vC = instanceColor;
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
+      fragmentShader: /* glsl */ `varying float vFade; varying vec3 vN; varying vec3 vV; varying vec3 vC;
+        void main(){
+          float f = abs(dot(normalize(vN), normalize(vV)));
+          gl_FragColor = vec4(vC * pow(vFade, 1.5) * f * f, 1.0);
+        }`,
+    })
+    const mesh = new THREE.InstancedMesh(g, mat, Math.max(1, beams.length))
+    const dir = new THREE.Vector3()
+    const DOWN = new THREE.Vector3(0, -1, 0)
+    beams.forEach((b, i) => {
+      dir.subVectors(b.to, b.from)
+      const len = dir.length()
+      q.setFromUnitVectors(DOWN, dir.normalize())
+      m4.compose(b.from, q, s.set(b.r, len, b.r))
+      mesh.setMatrixAt(i, m4)
+      mesh.setColorAt(i, b.c)
+    })
+    mesh.count = beams.length
+    root.add(mesh)
+  }
+  // the floodlight masts' lattice work
+  {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(lattice, 3))
+    root.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: grey(0.2) })))
+  }
 
   // ground pools: additive flat decals
   {
@@ -583,14 +965,18 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   const tmp = new THREE.Vector3()
   const lane = { x: 0, z: 0, ry: 0 }
   const RIM_COLS = [LIME, VIOLET, WHITE, MAGENTA]
+  const SPOKE_COLS = [LIME, VIOLET]
   let wheelA = 0
   /**
-   * @param aerial 0 on the ground → 1 high in the drone: drives the horizon city and
-   *               (it's hidden from the ground, where the stage would cut it off)
+   * @param aerial 0 on the ground → 1 high in the drone: drives the horizon city and the
+   *               lake (both hidden from the ground, where the stage would cut them off)
    */
   const update = (t: number, dt: number, aerial: number, bursts: FireworkLight[] = [], clock = 0) => {
-    cityPts.visible = cityMesh.visible = aerial > 0.01
-    cityMat.color.setScalar(Math.min(1, aerial * 1.6))
+    cityPts.visible = cityMesh.visible = cityGlow.visible = aerial > 0.01
+    const ak = Math.min(1, aerial * 1.6)
+    cityPtsMat.color.setScalar(ak)
+    cityAerial.value = ak
+    cityGlowMat.opacity = ak * 0.6
     // the mirror costs a second render: only while you can see it
     lake.visible = aerial > 0.02
     if (lake.visible) {
@@ -610,7 +996,8 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       }
     }
 
-    // Ferris wheel: turns slowly, a colour chase runs around the rim
+    // Ferris wheel: turns slowly, a colour chase runs around the rim, pulses run out
+    // along the spokes, gondolas hang level
     wheelA += dt * 0.09
     wheelMat.makeRotationY(wheelGroup.rotation.y)
     spokes.rotation.z = wheelA
@@ -627,15 +1014,33 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       lightC[o + 1] = c.g * 1.1
       lightC[o + 2] = c.b * 1.1
     }
+    const spokeCol = SPOKE_COLS[Math.floor(t / 4) % 2]
     for (let i = 0; i < SP; i++) {
       const a = wheelA + (i / SP) * Math.PI * 2
+      const ca = Math.cos(a)
+      const sa = Math.sin(a)
       // gondolas hang below the rim
-      tmp.set(Math.cos(a) * WHEEL.r, Math.sin(a) * WHEEL.r - 0.9, 0).applyMatrix4(wheelMat)
+      m4.makeTranslation(ca * WHEEL.r, sa * WHEEL.r - 0.15, 0)
+      gondolas.setMatrixAt(i, m4)
+      tmp.set(ca * WHEEL.r, sa * WHEEL.r - 0.8, 0).applyMatrix4(wheelMat)
       const o = (gondStart + i) * 3
       lightPos[o] = WHEEL.x + tmp.x
       lightPos[o + 1] = WHEEL.y + tmp.y
       lightPos[o + 2] = WHEEL.z + tmp.z
+      for (let j = 0; j < SPL; j++) {
+        const rr = WHEEL.r * (0.38 + (0.55 * (j + 0.5)) / SPL)
+        tmp.set(ca * rr, sa * rr, 0.95).applyMatrix4(wheelMat)
+        const o2 = (spokeStart + i * SPL + j) * 3
+        lightPos[o2] = WHEEL.x + tmp.x
+        lightPos[o2 + 1] = WHEEL.y + tmp.y
+        lightPos[o2 + 2] = WHEEL.z + tmp.z
+        const k = Math.pow(0.5 + 0.5 * Math.sin(t * 3.2 - j * 1.1 + (i % 2) * Math.PI), 3) * 0.9
+        lightC[o2] = spokeCol.r * k
+        lightC[o2 + 1] = spokeCol.g * k
+        lightC[o2 + 2] = spokeCol.b * k
+      }
     }
+    gondolas.instanceMatrix.needsUpdate = true
 
     // traffic
     movers.forEach((m, i) => {
@@ -644,12 +1049,15 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       laneAt(m, lane)
       m4.compose(p.set(lane.x, 0, lane.z), q.setFromEuler(e.set(0, lane.ry, 0)), s.set(1, 1, 1))
       carMesh.setMatrixAt(parked.length + i, m4)
+      const [gx, gz] = local(lane.x, lane.z, lane.ry, 0, 6.5)
+      m4.compose(p.set(gx, 0.05, gz), q.setFromEuler(e.set(0, lane.ry, 0)), s.set(4.5, 1, 10))
+      headGlow.setMatrixAt(i, m4)
       // headlights at the front (+z local is the car's nose), tail lights behind
       ;[
-        [-0.6, 2.18, WHITE, 1.3],
-        [0.6, 2.18, WHITE, 1.3],
-        [-0.65, -2.18, RED, 0.9],
-        [0.65, -2.18, RED, 0.9],
+        [-0.62, 2.22, WHITE, 1.3],
+        [0.62, 2.22, WHITE, 1.3],
+        [-0.66, -2.22, RED, 0.9],
+        [0.66, -2.22, RED, 0.9],
       ].forEach(([lx, lz, c, k], j) => {
         const [x, z] = local(lane.x, lane.z, lane.ry, lx as number, lz as number)
         const o = (moverLights + i * 4 + j) * 3
@@ -662,6 +1070,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       })
     })
     carMesh.instanceMatrix.needsUpdate = true
+    headGlow.instanceMatrix.needsUpdate = true
 
     // festoon + lamps: a gentle shimmer so the grounds feel alive
     for (let i = 0; i < rimStart; i++) {
