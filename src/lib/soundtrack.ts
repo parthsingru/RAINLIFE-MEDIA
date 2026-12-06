@@ -121,7 +121,7 @@ export function toggleSoundtrack() {
  * Visuals read `readBeat()` inside their own animation loops. When the music
  * is off (or Web Audio is unavailable) `active` is false and both stay at 0.
  */
-export const beat = { active: false, level: 0, kick: 0, bass: 0 }
+export const beat = { active: false, level: 0, kick: 0, bass: 0, kicks: 0, time: 0 }
 if (import.meta.env.DEV) Object.assign(window, { __beat: beat })
 let ctx: AudioContext | null = null
 let analyser: AnalyserNode | null = null
@@ -165,6 +165,7 @@ export function readBeat() {
     beat.kick *= 0.85
     return beat
   }
+  beat.time = audio!.currentTime
   analyser!.getByteFrequencyData(bins!)
   // bins are ~21.5 Hz apart at 44.1 kHz: 2..5 ≈ 43–110 Hz, where the kick drum lives
   let sum = 0
@@ -181,6 +182,7 @@ export function readBeat() {
   if (bass > 0.6 && bass - avg > 0.035 && now - lastKick > 250) {
     lastKick = now
     beat.kick = 1
+    beat.kicks++
   } else {
     beat.kick *= Math.exp(-dt * 6)
   }

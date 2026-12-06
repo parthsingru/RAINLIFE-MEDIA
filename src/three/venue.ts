@@ -23,7 +23,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
-import { readBeat } from '../lib/soundtrack'
+import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 
 export type VenueInput = { intro: number; scroll: number }
 export type Venue = {
@@ -413,6 +413,22 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const STAGE_Z = -41
   box(30, 1.8, 10, matte, 0, 0.9, STAGE_Z)
   box(30, 0.05, 0.05, glow(LIME, 2.5), 0, 1.82, STAGE_Z + 5)
+  // white blinders along the stage lip, facing the crowd: dark until the drop, then they
+  // flood the haze white and hit on the beat (two groups so they can alternate)
+  const blinderMats = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0x333333, toneMapped: false }))
+  const blinderHalos = [0, 1].map(
+    () => new THREE.SpriteMaterial({ map: halo, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }),
+  )
+  const blinderSprites: THREE.Sprite[][] = [[], []]
+  for (let i = 0; i < 12; i++) {
+    const x = -13.2 + i * 2.4
+    const g = i % 2
+    box(0.95, 0.42, 0.2, blinderMats[g], x, 2.15, STAGE_Z + 5.15)
+    const s = new THREE.Sprite(blinderHalos[g])
+    s.position.set(x, 2.15, STAGE_Z + 5.4)
+    scene.add(s)
+    blinderSprites[g].push(s)
+  }
 
   // truss: one instanced mesh of thin bars
   const bars: [THREE.Vector3, THREE.Vector3][] = []
@@ -945,6 +961,15 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   let lastScroll = 0
   let flash = 0
   let laserAmt = 0
+  // drop show state
+  const hazeCol = FOG.clone()
+  groundMat.uniforms.uFogCol.value = hazeCol // the floor fades into the same lit haze
+  let flood = 0
+  let introDropT: number | null = null
+  let lastDropT = -999
+  let lastHits = -1
+  let chaseP = 0
+  let strobeP = 0
   let lastBurst = -100
   const sectionColor = LIME.clone()
   const tunnelCol = new THREE.Color()
@@ -989,22 +1014,79 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     const music = readBeat()
     const pulse = music.active ? 0.35 + 0.65 * music.kick : Math.exp(-bf * 5)
     const section = Math.max(0, Math.floor(beat / 16))
-    tmpC.copy(SECTION_COLORS[section % SECTION_COLORS.length])
-    sectionColor.lerp(tmpC, Math.min(1, dt * 1.5))
-    // arena energy: subdued until you step out of the tunnel
+
+    /* ---- the drop show ----
+     * With the soundtrack on it follows the track itself: a violet build for the last
+     * ~12 s before 5:46 (beams pull together, everything dims, the blinders strobe faster
+     * and faster), then at the drop the blinders flood the haze white and keep hitting on
+     * the real kicks, every fourth one harder. Without music the same show runs off the
+     * walk-in: the build plays in the tunnel and the drop lands as you step out. */
+    let dropT = 999
+    if (music.active && music.time > 0) dropT = music.time - SOUNDTRACK.dropAt
+    else if (introDropT !== null) dropT = t - introDropT
+    const build = music.active
+      ? dropT < 0 && dropT > -12 ? sstep(-12, -0.15, dropT) : 0
+      : intro < DROP_AT ? sstep(DROP_AT - 0.1, DROP_AT, intro) : 0
+    const showOn = dropT >= 0 && dropT < 45
+    // a breath of near-darkness right before the drop, so the white-out lands harder
+    const blackout = music.active
+      ? dropT < 0 ? sstep(-1.4, -0.35, dropT) : 0
+      : intro < DROP_AT ? sstep(DROP_AT - 0.02, DROP_AT - 0.004, intro) : 0
+    if (music.active && lastDropT < 0 && dropT >= 0 && dropT < 1) {
+      burst(t, true)
+      flood = 1
+    }
+    lastDropT = dropT
+    // hits: the music's real kicks, or the 124 BPM clock without music
+    const hits = music.active ? music.kicks : Math.floor(beat)
+    if (hits !== lastHits) {
+      if (showOn && dropT > 1.2) flood = Math.max(flood, hits % 4 === 0 ? 0.7 : 0.3)
+      lastHits = hits
+    }
+    // the first second and a half after the drop is one long white-out
+    if (showOn && dropT < 1.6) flood = Math.max(flood, 1 - dropT / 1.6)
+    flood = Math.max(0, flood - dt * 2.6)
+    // riser: in the last part of the build the blinders strobe, speeding up into the drop
+    const riseK = sstep(0.55, 1, build)
+    strobeP += dt * lerp(3, 14, riseK)
+    const riser = riseK > 0 ? (strobeP % 1 < 0.3 ? riseK * 0.55 : 0) : 0
+
+    tmpC.copy(build > 0 || showOn ? VIOLET : SECTION_COLORS[section % SECTION_COLORS.length])
+    sectionColor.lerp(tmpC, Math.min(1, dt * (build > 0 ? 3 : 1.5)))
+    // arena energy: subdued until you step out of the tunnel, held down through the build
     const reveal = sstep(DROP_AT - 0.08, DROP_AT + 0.04, intro)
-    const energy = lerp(0.3, 1, reveal) * (1 + scroll * 0.25) * (1 + music.level * 0.35)
+    const energy =
+      lerp(0.3, 1, reveal) * (1 + scroll * 0.25) * (1 + music.level * 0.35) * (1 - 0.55 * build) * (1 - 0.8 * blackout) * (1 + flood * 0.35)
+
+    // blinders and lit haze
+    const bl = Math.max(flood, riser)
+    blinderMats.forEach((m, g) => {
+      // after the white-out the two groups alternate hit to hit
+      const k = showOn && dropT > 1.6 && (hits + g) % 2 ? bl * 0.35 : bl
+      m.color.setScalar(0.12 + k * 3.2)
+      blinderHalos[g].color.setScalar(k * 1.1)
+      for (const s of blinderSprites[g]) s.scale.setScalar(1.6 + k * 6)
+    })
+    hazeCol.copy(FOG).lerp(tmpC.copy(VIOLET).multiplyScalar(0.11), Math.max(build, showOn ? 0.6 : 0))
+    hazeCol.lerp(tmpC.copy(WHITE).multiplyScalar(0.5), flood * 0.9)
+    ;(scene.fog as THREE.FogExp2).color.copy(hazeCol)
+    ;(scene.background as THREE.Color).copy(hazeCol)
     // the music only nudges the glow; big swings read as flicker
     if (bloom) bloom.strength = 0.45 + music.kick * 0.08 + music.level * 0.05
 
     // the drop: once on the way in, again at the second hero caption, CO2 now and then
-    if (lastIntro >= 0 && lastIntro < DROP_AT && intro >= DROP_AT) burst(t, true)
+    if (lastIntro >= 0 && lastIntro < DROP_AT && intro >= DROP_AT) {
+      if (!music.active) {
+        burst(t, true)
+        introDropT = t
+      }
+    }
     if (lastScroll < 0.66 && scroll >= 0.66) burst(t, true)
     if (intro >= 1 && t - lastBurst > 24) burst(t, false)
     lastIntro = intro
     lastScroll = scroll
     flash = Math.max(0, flash - dt * 1.6)
-    renderer.toneMappingExposure = 1 + flash * 0.25
+    renderer.toneMappingExposure = 1 + flash * 0.25 + flood * 0.12
 
     /* camera */
     const walked = placeCamera(intro, camPos)
@@ -1113,11 +1195,13 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
     /* tunnel chase */
     tunnelCol.setRGB(0, 0, 0)
+    // the chase runs every two beats, and races faster and faster through the build
+    chaseP += dt * (BPM / 120) * (1 + 3 * build)
     for (let i = 0; i < ARCHES; i++) {
       // a pulse of light runs from the entrance toward the stage every two beats
-      const ph = (((beat / 2 - i / ARCHES) % 1) + 1) % 1
+      const ph = (((chaseP - i / ARCHES) % 1) + 1) % 1
       const k = 0.12 + Math.exp(-ph * 5) * 1.1
-      tmpC.copy(i > ARCHES - 3 ? WHITE : LIME).multiplyScalar(k * 1.5)
+      tmpC.copy(i > ARCHES - 3 ? WHITE : LIME).lerp(WHITE, build * 0.6).multiplyScalar(k * 1.5)
       for (let j = 0; j < 3; j++) archMesh.setColorAt(i * 3 + j, tmpC)
       tunnelCol.r += tmpC.r / ARCHES
       tunnelCol.g += tmpC.g / ARCHES
@@ -1132,7 +1216,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       const u = mat.uniforms
       u.uTime.value = t
       u.uBeat.value = beat
-      u.uFlash.value = flash
+      u.uFlash.value = Math.max(flash, flood * 0.5)
       u.uE.value = wallE
       u.uA.value.copy(sectionColor)
     }
@@ -1141,10 +1225,11 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     skyMat.uniforms.uGlow.value.copy(sectionColor).multiplyScalar(0.12 * energy)
     washA.color.copy(sectionColor)
     washA.intensity = 60 * energy * (0.7 + 0.3 * pulse)
-    washB.intensity = 50 * energy
+    washB.color.copy(VIOLET).lerp(WHITE, flood)
+    washB.intensity = 50 * energy + 260 * flood
 
     /* moving heads */
-    const pattern = section % 3
+    const pattern = showOn ? hits % 3 : section % 3
     let pool = 0
     for (const h of heads) {
       const n = h.i
@@ -1169,7 +1254,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       } else {
         h.aim.set(Math.sin(t * 0.17 + n * 1.7) * 0.45, 1, -0.15 + Math.cos(t * 0.13 + n) * 0.25).normalize()
       }
-      h.dir.lerp(h.aim, Math.min(1, dt * 5)).normalize()
+      // build: every beam pulls in to one point over the stage
+      if (build > 0 && h.kind !== 'sky') h.aim.lerp(vv.set(-h.pos.x * 0.04, h.kind === 'floor' ? 1 : -1, 0.2).normalize(), build).normalize()
+      h.dir.lerp(h.aim, Math.min(1, dt * (showOn ? 9 : 5))).normalize()
       h.beam.quaternion.setFromUnitVectors(DOWN, h.dir)
       let len = h.kind === 'sky' ? 220 : 46
       if (h.dir.y < -0.05) len = Math.min(len, h.pos.y / -h.dir.y)
@@ -1197,7 +1284,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     for (; pool < POOLS; pool++) groundMat.uniforms.uPools.value[pool].w = 0
 
     /* lasers: on after the drop, then alternating sections */
-    const laserTarget = reveal * (Math.floor(beat / 32) % 2 === 0 || t - lastBurst < 8 ? 1 : 0)
+    const laserTarget = reveal * (1 - build) * (showOn || Math.floor(beat / 32) % 2 === 0 || t - lastBurst < 8 ? 1 : 0)
     laserAmt = lerp(laserAmt, laserTarget, Math.min(1, dt * 3))
     const spread = 0.9 + 0.5 * Math.sin((beat * Math.PI) / 16)
     LASER_SRC.forEach((src, s) => {
