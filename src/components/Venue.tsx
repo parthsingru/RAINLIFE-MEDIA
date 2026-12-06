@@ -39,7 +39,14 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
         canvas.setAttribute('aria-hidden', 'true')
         canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block'
         el.appendChild(canvas)
-        const resize = () => venue.resize(el.clientWidth || 1, el.clientHeight || 1)
+        let sized = false
+        const resize = () => {
+          venue.resize(el.clientWidth || 1, el.clientHeight || 1)
+          // the new size is applied on the next drawn frame; a reduced-motion still has no
+          // loop, so redraw it here
+          if (reduced && sized) venue.frame(11, 0, { intro: 1, scroll: 0 }, pointer)
+          sized = true
+        }
         resize()
         const ro = new ResizeObserver(resize)
         ro.observe(el)

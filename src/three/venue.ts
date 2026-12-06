@@ -1609,8 +1609,9 @@ varying float vLaserFade;`)
 
     // resize BEFORE drawing: resizing a canvas clears it, and doing that after the
     // render showed a black frame on screen (the flicker)
-    if (pendingDpr !== dpr) {
+    if (pendingDpr !== dpr || sizeDirty) {
       dpr = pendingDpr
+      sizeDirty = false
       applySize()
     }
     // world size of one screen pixel at 1 m away (for the lasers' minimum width)
@@ -1648,10 +1649,13 @@ varying float vLaserFade;`)
     if (fxaa) fxaa.material.uniforms['resolution'].value.set(1 / (lastW * dpr), 1 / (lastH * dpr))
   }
 
+  // only record the new size: it is applied inside frame(), right before drawing, so a
+  // resize between two frames never leaves a cleared (black) canvas on screen
+  let sizeDirty = false
   const resize = (w: number, h: number) => {
     lastW = w
     lastH = h
-    applySize()
+    sizeDirty = true
     camera.aspect = w / h
     camera.fov = camera.aspect < 0.8 ? 68 : camera.aspect < 1.2 ? 60 : 52
     camera.updateProjectionMatrix()

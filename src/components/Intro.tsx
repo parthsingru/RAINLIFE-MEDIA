@@ -133,10 +133,10 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         const outAt = i === CAPTIONS.length - 1 ? end + DRONE - 1.4 : at(b)
         t.fromTo(
           cap,
-          { autoAlpha: 0, y: 28, filter: 'blur(10px)' },
-          { autoAlpha: 1, y: 0, filter: 'blur(0px)', duration: 0.8, ease: 'expo.out' },
+          { autoAlpha: 0, y: 28 },
+          { autoAlpha: 1, y: 0, duration: 0.8, ease: 'expo.out' },
           at(a),
-        ).to(cap, { autoAlpha: 0, y: -18, filter: 'blur(8px)', duration: 0.5, ease: 'power2.in' }, outAt)
+        ).to(cap, { autoAlpha: 0, y: -18, duration: 0.5, ease: 'power2.in' }, outAt)
       })
       // ticket + wristband collected at the box office
       const passAt = at(m.boxAt + (m.boxEnd - m.boxAt) * 0.8)
@@ -327,7 +327,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         aria-hidden="true"
         className="pointer-events-none invisible absolute left-1/2 top-[11vh] -translate-x-1/2 md:top-[13vh]"
       >
-        <div className="flex items-center gap-3 rounded-full border border-lime/50 bg-ink/60 px-5 py-2.5 backdrop-blur-md">
+        <div className="flex items-center gap-3 rounded-full border border-lime/50 bg-ink/85 px-5 py-2.5">
           <span className="grid h-5 w-5 place-items-center rounded-full bg-lime text-[11px] font-bold text-ink">✓</span>
           <span className="eyebrow text-paper">Ticket + wristband collected</span>
         </div>
@@ -339,7 +339,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         aria-hidden="true"
         className="pointer-events-none invisible absolute left-1/2 top-[11vh] -translate-x-1/2 md:top-[13vh]"
       >
-        <div className="flex items-center gap-3 rounded-full border border-lime/50 bg-ink/60 px-5 py-2.5 backdrop-blur-md">
+        <div className="flex items-center gap-3 rounded-full border border-lime/50 bg-ink/85 px-5 py-2.5">
           <span className="grid h-5 w-5 place-items-center rounded-full bg-lime text-[11px] font-bold text-ink">✓</span>
           <span className="eyebrow text-paper">Wristband scanned — All access</span>
         </div>
@@ -353,7 +353,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
           className="container-x pointer-events-none invisible absolute inset-x-0 bottom-[12vh] md:bottom-[13vh] md:flex md:flex-col md:items-end md:text-right"
         >
           <p className="eyebrow mb-3 text-lime">{c.kicker}</p>
-          <p className="display max-w-[22ch] text-[7vw] text-paper drop-shadow-[0_4px_30px_rgba(0,0,0,0.6)] md:text-[2.6vw]">{c.text}</p>
+          <p className="display max-w-[22ch] text-[7vw] text-paper [text-shadow:0_4px_30px_rgba(0,0,0,0.6)] md:text-[2.6vw]">{c.text}</p>
         </div>
       ))}
 
