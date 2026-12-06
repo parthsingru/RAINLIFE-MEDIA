@@ -584,19 +584,57 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   ;[-34, -12, 12, 34].forEach((x, i) => addHead('sky', v3(x, 0, -70), i, 0.06, 0.12))
 
   /* --------------------------------------------------------------- lasers */
+  // a soft core across the beam's width: hard-edged hairlines shimmer and blink between
+  // pixels as they sweep (worse under bloom); a wider soft beam stays steady
+  const laserTex = (() => {
+    const c = document.createElement('canvas')
+    c.width = 64
+    c.height = 1
+    const g = c.getContext('2d')!
+    const gr = g.createLinearGradient(0, 0, 64, 0)
+    gr.addColorStop(0, 'rgba(0,0,0,1)')
+    gr.addColorStop(0.3, 'rgba(70,70,70,1)')
+    gr.addColorStop(0.5, 'rgba(255,255,255,1)')
+    gr.addColorStop(0.7, 'rgba(70,70,70,1)')
+    gr.addColorStop(1, 'rgba(0,0,0,1)')
+    g.fillStyle = gr
+    g.fillRect(0, 0, 64, 1)
+    const t = new THREE.CanvasTexture(c)
+    textures.push(t)
+    return t
+  })()
   const laserGeo = (() => {
-    const a = new THREE.PlaneGeometry(0.045, 1)
+    const a = new THREE.PlaneGeometry(0.11, 1)
     a.translate(0, 0.5, 0)
     const b = a.clone().rotateY(Math.PI / 2)
     return mergeGeometries([a, b])
   })()
   const LASER_SRC = [v3(-7, 2.5, -36.2), v3(7, 2.5, -36.2), v3(0, 12.0, -36)]
   const PER_SRC = 9
-  const lasers = new THREE.InstancedMesh(
-    laserGeo,
-    new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
-    LASER_SRC.length * PER_SRC,
-  )
+  // far away a beam is thinner than a pixel and breaks into crawling dots; so each beam is
+  // widened to at least ~1.6 px on screen and dimmed by the same factor (same total light)
+  const laserPx = { value: 0.001 }
+  const laserMat = new THREE.MeshBasicMaterial({ map: laserTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+  laserMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uPx = laserPx
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform float uPx; varying float vLaserFade;`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec4 lc = modelViewMatrix * instanceMatrix * vec4(0.0, position.y, 0.0, 1.0);
+        float lw = max(1.0, -lc.z * uPx * 1.6 / 0.11);
+        transformed.xz *= lw;
+        vLaserFade = 1.0 / lw;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying float vLaserFade;`)
+      .replace('#include <opaque_fragment>', `outgoingLight *= vLaserFade;
+#include <opaque_fragment>`)
+  }
+  const lasers = new THREE.InstancedMesh(laserGeo, laserMat, LASER_SRC.length * PER_SRC)
   lasers.frustumCulled = false
   for (let i = 0; i < lasers.count; i++) lasers.setColorAt(i, LIME)
   scene.add(lasers)
@@ -1098,6 +1136,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   let lastHits = -1
   let chaseP = 0
   let strobeP = 0
+  let hazeFlood = 0
   let lastBurst = -100
   const sectionColor = LIME.clone()
   const tunnelCol = new THREE.Color()
@@ -1174,10 +1213,12 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     // the first second and a half after the drop is one long white-out
     if (showOn && dropT < 1.6) flood = Math.max(flood, 1 - dropT / 1.6)
     flood = Math.max(0, flood - dt * 2.6)
-    // riser: in the last part of the build the blinders strobe, speeding up into the drop
+    // riser: in the last part of the build the blinders swell and pulse faster into the
+    // drop. A soft wave, never a hard on/off strobe, and never more than ~2.5 pulses a
+    // second (fast hard flashing reads as flicker and is unsafe for photosensitive viewers)
     const riseK = sstep(0.55, 1, build)
-    strobeP += dt * lerp(3, 14, riseK)
-    const riser = riseK > 0 ? (strobeP % 1 < 0.3 ? riseK * 0.55 : 0) : 0
+    strobeP += dt * lerp(1, 2.5, riseK)
+    const riser = riseK > 0 ? riseK * 0.55 * (0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(strobeP * Math.PI * 2), 2)) : 0
 
     tmpC.copy(build > 0 || showOn ? VIOLET : SECTION_COLORS[section % SECTION_COLORS.length])
     sectionColor.lerp(tmpC, Math.min(1, dt * (build > 0 ? 3 : 1.5)))
@@ -1196,7 +1237,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       for (const s of blinderSprites[g]) s.scale.setScalar(1.6 + k * 6)
     })
     hazeCol.copy(FOG).lerp(tmpC.copy(VIOLET).multiplyScalar(0.11), Math.max(build, showOn ? 0.6 : 0))
-    hazeCol.lerp(tmpC.copy(WHITE).multiplyScalar(0.5), flood * 0.9)
+    // only the drop's white-out floods the whole haze; the kick hits after it stay on the
+    // blinders, so the full screen doesn't flash white on every beat
+    hazeFlood = Math.max(showOn && dropT < 1.6 ? flood : 0, hazeFlood - dt * 1.2)
+    hazeCol.lerp(tmpC.copy(WHITE).multiplyScalar(0.5), hazeFlood * 0.9 + flood * 0.08)
     // up in the drone the sky goes back to night so the fireworks read
     // (fully: the far ground fades into this colour and must meet the sky without a seam)
     hazeCol.lerp(FOG, sstep(0, 0.3, clamp01(input.drone ?? 0)))
@@ -1217,7 +1261,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     lastIntro = intro
     lastScroll = scroll
     flash = Math.max(0, flash - dt * 1.6)
-    renderer.toneMappingExposure = 1 + flash * 0.25 + flood * 0.12
+    renderer.toneMappingExposure = 1 + flash * 0.25 + hazeFlood * 0.12
 
     /* camera */
     const walked = placeCamera(intro, camPos)
@@ -1407,9 +1451,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       const rad = h.radius * len
       h.beam.scale.set(rad, len, rad)
 
-      // pattern 2 is a chase: alternate fixtures blink on the beat
+      // pattern 2 is a chase: alternate fixtures swell up and down with the beat (a smooth
+      // wave rather than a hard blink, which read as flicker)
       const chasing = pattern === 2 && h.kind === 'truss'
-      const chaseOn = chasing && (Math.floor(beat) + n) % 2 !== 0 ? 0.25 : 1
+      const chaseOn = chasing ? 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.cos((beat + n) * Math.PI), 2) : 1
       const intensity =
         h.kind === 'sky' ? lerp(1.3, 0.55, reveal) : energy * (0.55 + 0.45 * pulse) * chaseOn + flash * 0.3
       const color = h.kind === 'sky' || n % 2 ? WHITE : sectionColor
@@ -1436,7 +1481,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       for (let j = 0; j < PER_SRC; j++) {
         const idx = s * PER_SRC + j
         const yaw = (j / (PER_SRC - 1) - 0.5) * spread + Math.sin((beat * Math.PI) / 8 + s) * 0.35
-        const pitch = s === 2 ? -0.1 - 0.08 * Math.sin((beat * Math.PI) / 4) : 0.05 + 0.12 * Math.sin((beat * Math.PI) / 4 + s * 1.3)
+        // the low lasers always aim up and over the crowd: aimed into it, heads chopped each
+        // beam into dashes that blinked as everyone bounced
+        const pitch = s === 2 ? -0.1 - 0.06 * Math.sin((beat * Math.PI) / 4) : 0.17 + 0.1 * Math.sin((beat * Math.PI) / 4 + s * 1.3)
         vv.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
         q4.setFromUnitVectors(UP, vv)
         const on = laserAmt > 0.02 ? 1 : 0
@@ -1566,6 +1613,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       dpr = pendingDpr
       applySize()
     }
+    // world size of one screen pixel at 1 m away (for the lasers' minimum width)
+    laserPx.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, lastH * dpr)
     if (composer) composer.render(dt)
     else renderer.render(scene, camera)
 
