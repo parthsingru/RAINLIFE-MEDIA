@@ -455,26 +455,18 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     spokes.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: grey(0.26) })))
   }
-  // LED dress, all in brand lime and kept mild: smooth tubes round both rims and the hub,
-  // soft LED strips down every spoke and a gentle halo ring. The lime shades softly towards
-  // a paler lime and back as a slow sweep runs round; everything changes smoothly, never in
-  // steps, and the tube cores stay well under the bloom threshold so nothing shimmers
-  const LED_GLSL = /* glsl */ `
-    uniform vec3 uC0; uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3; uniform float uTime;
-    vec3 ledPal(float u) {
-      float x = fract(u) * 4.0;
-      float f = smoothstep(0.0, 1.0, fract(x));
-      if (x < 1.0) return mix(uC0, uC1, f);
-      if (x < 2.0) return mix(uC1, uC2, f);
-      if (x < 3.0) return mix(uC2, uC3, f);
-      return mix(uC3, uC0, f);
-    }
-    // turns around the wheel (0..1) → colour and brightness
-    vec3 ledAt(float turn) {
-      float sweep = fract(turn - uTime * 0.06) - 0.5;
-      float k = 0.52 + 0.12 * exp(-sweep * sweep * 30.0);
-      return ledPal(turn * 2.0 - uTime * 0.04) * k;
-    }
+  // LED dress, after a classic fairground wheel at night: a warm amber neon rim, red-pink
+  // spokes out to the rim, two interlocking zigzag stars (green and magenta), a violet inner
+  // ring and a golden sunburst round the hub. Colours stay put; each layer only breathes
+  // slowly and soft pulses run out along the spokes, so nothing strobes. Cores stay under
+  // the bloom threshold and every strip is soft-edged, so thin lines don't shimmer.
+  const LED_AMBER = new THREE.Color('#ffa938')
+  const LED_GOLD = new THREE.Color('#ffd36a')
+  const LED_RED = new THREE.Color('#ff3358')
+  const LED_GREEN = new THREE.Color('#2bff7e')
+  const LED_MAGENTA = new THREE.Color('#ff38c8')
+  const LED_VIOLET = new THREE.Color('#9a4dff')
+  const fogDepth = /* glsl */ `
     float ledFog(float depth) {
       #ifdef USE_FOG
         return exp(-fogDensity * fogDensity * depth * depth);
@@ -482,56 +474,51 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
         return 1.0;
       #endif
     }`
-  // one hue only: brand lime, shading gently towards a paler lime and back
-  const LED_PALE = LIME.clone().lerp(WHITE, 0.18).multiplyScalar(0.9)
-  const LED_COLS = [LIME, LED_PALE, LIME, LED_PALE]
-  const ledUniforms = () => ({
-    ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-    uC0: { value: LED_COLS[0] },
-    uC1: { value: LED_COLS[1] },
-    uC2: { value: LED_COLS[2] },
-    uC3: { value: LED_COLS[3] },
-    uTime: wheelTime,
-  })
-  // tubes: colour by the angle round the hub
-  const tubeMat = new THREE.ShaderMaterial({
-    fog: true,
-    toneMapped: false,
-    uniforms: ledUniforms(),
-    vertexShader: /* glsl */ `varying vec2 vXY; varying float vDepth;
-      void main() {
-        vXY = position.xy;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vDepth = -mv.z;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */ `#include <fog_pars_fragment>
-      ${LED_GLSL}
-      varying vec2 vXY; varying float vDepth;
-      void main() {
-        // the turn is worked out per pixel: interpolating it would smear across the wrap
-        float vTurn = atan(vXY.y, vXY.x) / 6.2831853 + 0.5;
-        vec3 c = ledAt(vTurn) * 0.85;
-        #ifdef USE_FOG
-          c = mix(fogColor, c, ledFog(vDepth));
-        #endif
-        gl_FragColor = vec4(c, 1.0);
-        #include <colorspace_fragment>
-      }`,
-  })
+  // neon tubes: the rims (amber) and the hub ring (gold)
+  const tubeMat = (c: THREE.Color, phase: number) =>
+    new THREE.ShaderMaterial({
+      fog: true,
+      toneMapped: false,
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uColor: { value: c }, uTime: wheelTime, uPhase: { value: phase } },
+      vertexShader: /* glsl */ `varying float vDepth;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vDepth = -mv.z;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `#include <fog_pars_fragment>
+        ${fogDepth}
+        uniform vec3 uColor; uniform float uTime; uniform float uPhase; varying float vDepth;
+        void main() {
+          vec3 c = uColor * (0.86 + 0.08 * sin(uTime * 0.7 + uPhase));
+          #ifdef USE_FOG
+            c = mix(fogColor, c, ledFog(vDepth));
+          #endif
+          gl_FragColor = vec4(c, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    })
+  const HUB_R = WHEEL.r * 0.27
   spokes.add(
     new THREE.Mesh(
       mergeGeometries([
         new THREE.TorusGeometry(WHEEL.r, 0.17, 8, 240).translate(0, 0, -0.9),
         new THREE.TorusGeometry(WHEEL.r, 0.17, 8, 240).translate(0, 0, 0.9),
-        new THREE.TorusGeometry(WHEEL.r * 0.35, 0.13, 8, 96).translate(0, 0, -0.9),
-        new THREE.TorusGeometry(WHEEL.r * 0.35, 0.13, 8, 96).translate(0, 0, 0.9),
       ]),
-      tubeMat,
+      tubeMat(LED_AMBER, 0),
+    ),
+    new THREE.Mesh(
+      mergeGeometries([
+        new THREE.TorusGeometry(HUB_R, 0.12, 8, 96).translate(0, 0, -0.95),
+        new THREE.TorusGeometry(HUB_R, 0.12, 8, 96).translate(0, 0, 0.95),
+      ]),
+      tubeMat(LED_GOLD, 2),
     ),
   )
-  // soft additive glows: spoke strips and the halo ring. `aAcross` is the distance from the
-  // strip's centre line in metres, `aAlong` 0 at the hub → 1 at the rim
+  // LED strips, all one soft additive mesh. Per vertex: `aCol` its colour, `aU` the distance
+  // from the strip's centre line as a fraction of its half-width, `aAlong` 0 → 1 from its
+  // inner end to its outer end, `aLayer` which pattern it belongs to (each breathes on its
+  // own beat), `aKind` 0 strip, 1 spoke (with pulses running out), 2 halo
   const glowMat = new THREE.ShaderMaterial({
     fog: true,
     toneMapped: false,
@@ -539,107 +526,115 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
-    uniforms: ledUniforms(),
-    vertexShader: /* glsl */ `attribute float aAcross; attribute float aAlong; attribute float aKind; attribute float aPhase;
-      varying float vAcross; varying float vAlong; varying float vKind; varying float vPhase; varying vec2 vXY; varying float vDepth;
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: wheelTime },
+    vertexShader: /* glsl */ `attribute vec3 aCol; attribute float aU; attribute float aAlong; attribute float aLayer; attribute float aKind;
+      varying vec3 vCol; varying float vU; varying float vAlong; varying float vLayer; varying float vKind; varying float vDepth;
       void main() {
-        vAcross = aAcross; vAlong = aAlong; vKind = aKind; vPhase = aPhase;
-        vXY = position.xy;
+        vCol = aCol; vU = aU; vAlong = aAlong; vLayer = aLayer; vKind = aKind;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vDepth = -mv.z;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `#include <fog_pars_fragment>
-      ${LED_GLSL}
-      varying float vAcross; varying float vAlong; varying float vKind; varying float vPhase; varying vec2 vXY; varying float vDepth;
+      ${fogDepth}
+      uniform float uTime;
+      varying vec3 vCol; varying float vU; varying float vAlong; varying float vLayer; varying float vKind; varying float vDepth;
       void main() {
-        float vTurn = atan(vXY.y, vXY.x) / 6.2831853 + 0.5;
-        float d = vAcross;
-        vec3 c;
-        if (vKind < 0.5) {
-          // spoke strip: a soft line, pulses running out from the hub to the rim
-          float g = exp(-d * d / 0.0028) * 0.5 + exp(-d * d / 0.04) * 0.2;
-          float p = fract(vAlong * 1.2 - uTime * 0.45 + vPhase) - 0.5;
-          float k = 0.55 + 0.45 * exp(-p * p * 24.0);
-          float ends = smoothstep(0.0, 0.06, vAlong) * smoothstep(1.0, 0.94, vAlong);
-          c = ledAt(vTurn) * g * k * ends;
+        float u = vU;
+        float breathe = 0.8 + 0.2 * sin(uTime * 0.9 + vLayer * 2.1);
+        float g;
+        if (vKind > 1.5) {
+          g = exp(-u * u * 3.0) * 0.16;
         } else {
-          // halo ring round the rim
-          float g = exp(-d * d / 0.6) * 0.2;
-          c = ledAt(vTurn) * g;
+          g = exp(-u * u * 10.0) * 0.72 + exp(-u * u * 2.2) * 0.2;
+          if (vKind > 0.5) {
+            float p = fract(vAlong * 1.1 - uTime * 0.35) - 0.5;
+            g *= 0.65 + 0.35 * exp(-p * p * 26.0);
+          }
         }
-        gl_FragColor = vec4(c * ledFog(vDepth), 1.0);
+        gl_FragColor = vec4(vCol * g * breathe * ledFog(vDepth), 1.0);
         #include <colorspace_fragment>
       }`,
   })
   {
     const pos: number[] = []
-    const across: number[] = []
+    const col: number[] = []
+    const uu: number[] = []
     const along: number[] = []
+    const layer: number[] = []
     const kind: number[] = []
-    const phase: number[] = []
     const idx: number[] = []
-    const quad = (a: number[], b: number[], c: number[], d: number[], ac: number[], al: number[], k: number, ph: number) => {
-      const base = pos.length / 3
-      for (const [v, x, y] of [[a, ac[0], al[0]], [b, ac[1], al[1]], [c, ac[2], al[2]], [d, ac[3], al[3]]] as [number[], number, number][]) {
-        pos.push(v[0], v[1], v[2])
-        across.push(x)
-        along.push(y)
-        kind.push(k)
-        phase.push(ph)
+    /** a soft strip from (x0,y0) to (x1,y1), `w` wide, on the wheel's front face (on both
+     *  faces the patterns doubled up whenever the wheel is seen at an angle) */
+    const strip = (x0: number, y0: number, x1: number, y1: number, w: number, c: THREE.Color, ly: number, k = 0) => {
+      const len = Math.hypot(x1 - x0, y1 - y0)
+      const nx = (-(y1 - y0) / len) * (w / 2)
+      const ny = ((x1 - x0) / len) * (w / 2)
+      for (const z of [0.98]) {
+        const base = pos.length / 3
+        const vs: [number, number, number, number][] = [
+          [x0 - nx, y0 - ny, -1, 0],
+          [x1 - nx, y1 - ny, -1, 1],
+          [x1 + nx, y1 + ny, 1, 1],
+          [x0 + nx, y0 + ny, 1, 0],
+        ]
+        for (const [x, y, u, a] of vs) {
+          pos.push(x, y, z)
+          col.push(c.r, c.g, c.b)
+          uu.push(u)
+          along.push(a)
+          layer.push(ly)
+          kind.push(k)
+        }
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
       }
-      idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
     }
-    const W = 0.34 // strip width
-    const r0 = WHEEL.r * 0.35 + 0.15
-    const r1 = WHEEL.r - 0.15
+    const R = WHEEL.r
+    const at = (a: number, r: number) => [Math.cos(a) * r, Math.sin(a) * r] as const
+    const step = (Math.PI * 2) / SP
     for (let i = 0; i < SP; i++) {
-      const a = (i / SP) * Math.PI * 2
-      const ca = Math.cos(a)
-      const sa = Math.sin(a)
-      const px = -sa * (W / 2)
-      const py = ca * (W / 2)
-      for (const z of [-0.98, 0.98])
-        quad(
-          [ca * r0 - px, sa * r0 - py, z],
-          [ca * r1 - px, sa * r1 - py, z],
-          [ca * r1 + px, sa * r1 + py, z],
-          [ca * r0 + px, sa * r0 + py, z],
-          [-W / 2, -W / 2, W / 2, W / 2],
-          [0, 1, 1, 0],
-          0,
-          (i % 2) * 0.5,
-        )
+      const a = i * step
+      const h = a + step / 2
+      // red-pink spokes from the stars out to the rim
+      strip(...at(a, R * 0.5), ...at(a, R - 0.2), 0.3, LED_RED, 0, 1)
+      // green star: points out at 0.82 R, in at 0.52 R
+      strip(...at(a, R * 0.82), ...at(h, R * 0.52), 0.3, LED_GREEN, 1)
+      strip(...at(h, R * 0.52), ...at(a + step, R * 0.82), 0.3, LED_GREEN, 1)
+      // magenta star, half a step round: out at 0.7 R, in at 0.4 R
+      strip(...at(h, R * 0.7), ...at(a + step, R * 0.4), 0.3, LED_MAGENTA, 2)
+      strip(...at(a + step, R * 0.4), ...at(h + step, R * 0.7), 0.3, LED_MAGENTA, 2)
+      // violet ring between the stars and the hub
+      strip(...at(a, R * 0.34), ...at(a + step, R * 0.34), 0.26, LED_VIOLET, 3)
     }
-    // halo ring: segments of a flat band either side of the rim
+    // golden sunburst inside the hub ring
+    const RAYS = 24
+    for (let i = 0; i < RAYS; i++) {
+      const a = (i / RAYS) * Math.PI * 2
+      strip(...at(a, 0.75), ...at(a, HUB_R - 0.2), 0.22, LED_GOLD, 4, 1)
+    }
+    // warm halo round the rim
     const HS = 128
-    const HW = 1.6
     for (let i = 0; i < HS; i++) {
       const a0 = (i / HS) * Math.PI * 2
       const a1 = ((i + 1) / HS) * Math.PI * 2
-      const p = (a: number, r: number) => [Math.cos(a) * r, Math.sin(a) * r, 0]
-      quad(p(a0, WHEEL.r - HW), p(a1, WHEEL.r - HW), p(a1, WHEEL.r + HW), p(a0, WHEEL.r + HW), [-HW, -HW, HW, HW], [0, 0, 0, 0], 1, 0)
+      strip(...at(a0, R), ...at(a1, R), 3.2, LED_AMBER, 5, 2)
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-    g.setAttribute('aAcross', new THREE.Float32BufferAttribute(across, 1))
+    g.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3))
+    g.setAttribute('aU', new THREE.Float32BufferAttribute(uu, 1))
     g.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 1))
+    g.setAttribute('aLayer', new THREE.Float32BufferAttribute(layer, 1))
     g.setAttribute('aKind', new THREE.Float32BufferAttribute(kind, 1))
-    g.setAttribute('aPhase', new THREE.Float32BufferAttribute(phase, 1))
     g.setIndex(idx)
     const glow = new THREE.Mesh(g, glowMat)
     glow.renderOrder = 2
     spokes.add(glow)
   }
-  /** the same colour as the shader at `turn` (0..1 round the wheel), for the rim bulbs */
+  /** rim bulb colour: the amber neon, with a slow shimmer running round */
   const ledAt = (turn: number, t: number, out: THREE.Color) => {
-    const x = (((turn * 2 - t * 0.04) % 1) + 1) % 1 * 4
-    const i = Math.floor(x)
-    const f0 = x - i
-    const f = f0 * f0 * (3 - 2 * f0)
-    out.copy(LED_COLS[i % 4]).lerp(LED_COLS[(i + 1) % 4], f)
     const sw = ((((turn - t * 0.06) % 1) + 1) % 1) - 0.5
-    return out.multiplyScalar(0.52 + 0.12 * Math.exp(-sw * sw * 30))
+    return out.copy(LED_AMBER).multiplyScalar(0.6 + 0.15 * Math.exp(-sw * sw * 30))
   }
   // gondolas: shaded cabins with a warm-lit window band
   const gondGeo = mergeGeometries([
@@ -647,16 +642,16 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     shadeGeo(new THREE.BoxGeometry(1.7, 0.16, 1.7).translate(0, 0.05, 0)),
   ])
   const gondolas = new THREE.InstancedMesh(gondGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), SP)
-  // one colour for every cabin: soft white with a hint of the lime
-  const gondCol = WHITE.clone().lerp(LIME, 0.12).multiplyScalar(0.5)
-  for (let i = 0; i < SP; i++) gondolas.setColorAt(i, gondCol)
+  // painted fairground cabins in bright colours, lit from inside
+  const gondCols = [MAGENTA, CYAN, LIME, WARM, VIOLET, LED_RED]
+  for (let i = 0; i < SP; i++) gondolas.setColorAt(i, gondCols[i % gondCols.length].clone().lerp(WHITE, 0.35).multiplyScalar(0.62))
   wheelGroup.add(gondolas)
   // rim bulbs, gondola lamps and spoke lights are points that turn with the wheel
   const RIM = mobile ? 48 : 80
   const rimStart = lights.length / 3
   for (let i = 0; i < RIM; i++) light(0, 0, 0, LIME, 1)
   const gondStart = lights.length / 3
-  for (let i = 0; i < SP; i++) light(0, 0, 0, LED_PALE, 0.6)
+  for (let i = 0; i < SP; i++) light(0, 0, 0, WARM, 0.7)
   const SPL = mobile ? 3 : 5
   const spokeStart = lights.length / 3
   for (let i = 0; i < SP * SPL; i++) light(0, 0, 0, WHITE, 1)
@@ -1204,7 +1199,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       lightC[o + 1] = rimC.g
       lightC[o + 2] = rimC.b
     }
-    const spokeCol = LIME
+    const spokeCol = LED_RED
     for (let i = 0; i < SP; i++) {
       const a = wheelA + (i / SP) * Math.PI * 2
       const ca = Math.cos(a)
