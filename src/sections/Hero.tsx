@@ -89,7 +89,7 @@ export default function Hero({ ready }: { ready: boolean }) {
   }, [seq.available, seq])
 
   return (
-    <section ref={root} id="top" data-theme="dark" className="relative h-[200vh]" aria-label="Introduction">
+    <section ref={root} id="top" data-theme="dark" className="relative h-[170vh]" aria-label="Introduction">
       <div ref={stage} className="sticky top-0 h-[100svh] overflow-hidden">
         <div data-hero-bg className="absolute inset-0">
           {seq.available && <canvas ref={film} aria-hidden="true" className="h-full w-full bg-ink" />}

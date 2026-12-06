@@ -33,7 +33,7 @@ export default function Manifesto({ ready }: { ready: boolean }) {
           id: 'manifesto-pin',
           trigger: '[data-manifesto-pin]',
           start: 'top top',
-          end: `+=${PAIRS.length * 110}%`,
+          end: `+=${PAIRS.length * 55}%`,
           scrub: 0.7,
           pin: true,
           anticipatePin: 1,
@@ -49,7 +49,12 @@ export default function Manifesto({ ready }: { ready: boolean }) {
         const strike = p.querySelector('[data-strike]')
         const at = i * 1.2
         tl.set(p, { autoAlpha: 1 }, at)
-          .fromTo(lines[0], { yPercent: 110 }, { yPercent: 0, duration: 0.3 }, at)
+          .fromTo(
+            lines[0],
+            { yPercent: 110, skewY: 6, filter: 'blur(8px)' },
+            { yPercent: 0, skewY: 0, filter: 'blur(0px)', duration: 0.3 },
+            at,
+          )
           .fromTo(
             strike,
             { backgroundSize: '0% 0.07em' },
@@ -57,11 +62,16 @@ export default function Manifesto({ ready }: { ready: boolean }) {
             at + 0.3,
           )
           .to(lines[0], { opacity: 0.38, duration: 0.2 }, at + 0.3)
-          .fromTo(lines[1], { yPercent: 110 }, { yPercent: 0, duration: 0.3 }, at + 0.4)
+          .fromTo(
+            lines[1],
+            { yPercent: 110, skewY: 6, filter: 'blur(8px)' },
+            { yPercent: 0, skewY: 0, filter: 'blur(0px)', duration: 0.3 },
+            at + 0.4,
+          )
           .to(q('[data-glow]'), { ...glowPos[i], duration: 0.6, ease: 'sine.inOut' }, at)
           .to(q('[data-progress]'), { scaleX: (i + 1) / PAIRS.length, duration: 0.6 }, at)
         if (i < PAIRS.length - 1)
-          tl.to(p, { yPercent: -18, autoAlpha: 0, duration: 0.3, ease: 'power2.in' }, at + 0.95)
+          tl.to(p, { yPercent: -18, scale: 0.94, filter: 'blur(10px)', autoAlpha: 0, duration: 0.3, ease: 'power2.in' }, at + 0.95)
       })
       tl.to({}, { duration: 0.3 })
       // scrolling back up past a statement restores its number
@@ -107,7 +117,7 @@ export default function Manifesto({ ready }: { ready: boolean }) {
                 data-pair
                 className={staticMode ? '' : 'absolute inset-x-0 top-1/2 -translate-y-1/2'}
               >
-                <p className="display text-[9.4vw] text-paper md:text-[6.6vw]">
+                <p className="display text-[7.6vw] text-paper md:text-[4.6vw]">
                   <span className="line-mask">
                     <span className="line-inner will-change-transform">
                       {/* strike drawn as a background so it crosses every wrapped line */}
