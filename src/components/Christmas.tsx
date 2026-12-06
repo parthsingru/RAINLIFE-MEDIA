@@ -1,16 +1,18 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { prefersReducedMotion } from '../lib/gsap'
 
 /**
  * Christmas dressing.
- *  - LogoChristmas wraps the entry-screen wordmark: a Santa cap swaying on the R, a string
- *    of fairy lights hanging under the logo, a small snowman waving beside it and a flurry
- *    of snow falling just around the text. Everything is drawn on top; the logo file
- *    itself is untouched.
- *  - SiteSnow lets snowflake crystals drift down over every page.
- * Motion is slow and soft (lights fade, never blink) and holds still for reduced motion.
+ *  - LogoChristmas wraps the entry-screen wordmark: a Santa cap swaying on the R, a snowman
+ *    waving beside it, fairy lights with swinging baubles underneath, stars twinkling
+ *    around the letters and Santa's sleigh gliding past above. Everything is drawn on top;
+ *    the logo file itself is untouched.
+ *  - EntrySnow lets snowflakes drift down over the entry screen (and nowhere else).
+ * Motion is slow and soft (lights fade, never blink) and holds still in the site's calm mode.
  */
 
-const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+// follows the site's own calm mode (chosen with "Reduce motion"), like everything else
+const reduced = () => prefersReducedMotion()
 
 const KEYFRAMES = `
 @keyframes xm-glow{0%,100%{opacity:1}50%{opacity:.45}}
@@ -18,12 +20,20 @@ const KEYFRAMES = `
 @keyframes xm-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 @keyframes xm-wave{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-22deg)}}
 @keyframes xm-hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-4%)}}
+@keyframes xm-swing{0%,100%{transform:rotate(9deg)}50%{transform:rotate(-9deg)}}
+@keyframes xm-twinkle{0%,100%{transform:scale(0) rotate(0deg);opacity:0}45%,55%{transform:scale(1) rotate(45deg);opacity:1}}
+@keyframes xm-fly{0%{transform:translate(-130%,30%) rotate(-6deg);opacity:0}6%{opacity:1}44%{opacity:1}50%{transform:translate(300%,-40%) rotate(-10deg);opacity:0}100%{transform:translate(300%,-40%);opacity:0}}
+@keyframes xm-trail{0%,100%{opacity:.15}50%{opacity:1}}
+.xm-bauble{transform-box:view-box;animation:xm-swing 3s ease-in-out infinite}
+.xm-star{transform-box:fill-box;transform-origin:center;animation:xm-twinkle 3.2s ease-in-out infinite}
+.xm-sleigh{animation:xm-fly 16s ease-in-out infinite;animation-delay:1.5s;opacity:0}
+.xm-trail{animation:xm-trail 1.2s ease-in-out infinite}
 .xm-bulb{animation:xm-glow 3.6s ease-in-out infinite}
 .xm-cap{transform-origin:20% 85%;animation:xm-sway 4.8s ease-in-out infinite}
 .xm-bobble{transform-box:fill-box;transform-origin:center;animation:xm-bob 2.4s ease-in-out infinite}
 .xm-arm{transform-box:fill-box;transform-origin:0% 100%;animation:xm-wave 1.8s ease-in-out infinite}
 .xm-hop{animation:xm-hop 3.2s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.xm-bulb,.xm-cap,.xm-bobble,.xm-arm,.xm-hop{animation:none}}
+html:not(.force-motion) :is(.xm-bulb,.xm-cap,.xm-bobble,.xm-arm,.xm-hop,.xm-bauble,.xm-star,.xm-trail){animation:none}html:not(.force-motion) .xm-sleigh{display:none}
 `
 
 /** a snowflake crystal drawn once to a small canvas, then stamped many times */
@@ -155,9 +165,9 @@ function SnowCanvas({ density, kind, maxSize, className = '', style }: { density
   return <canvas ref={ref} aria-hidden="true" className={`pointer-events-none ${className}`} style={style} />
 }
 
-/** snowflake crystals drifting down over every page, beneath the menu */
-export function SiteSnow() {
-  return <SnowCanvas density={26000} kind="mix" maxSize={22} className="fixed inset-0 z-[85] h-full w-full" />
+/** snowflake crystals and soft flakes over the whole entry screen */
+export function EntrySnow() {
+  return <SnowCanvas density={11000} kind="mix" maxSize={22} className="absolute inset-0 h-full w-full" />
 }
 
 /** a Santa cap, drawn to sit tilted on the top of the R */
@@ -227,6 +237,22 @@ function FairyLights({ count = 16, sag = 26 }: { count?: number; sag?: number })
   return (
     <svg viewBox={`0 0 1000 ${sag + 40}`} aria-hidden="true" className="block h-auto w-full overflow-visible">
       <path d={`M0 10 Q 500 ${10 + sag * 2} 1000 10`} stroke="#3a4a2e" strokeWidth="3" fill="none" />
+      {/* baubles hanging between the bulbs, swinging */}
+      {pts
+        .filter((_, i) => i % 3 === 1)
+        .map((p, i) => {
+          const x = p.x + 31
+          const y = 10 + Math.sin((x / 1000) * Math.PI) * sag
+          const c = ['#d9283a', '#e7b23a', '#3d8bff', '#c6f432', '#d9283a', '#e7b23a'][i % 6]
+          return (
+            <g key={`b${i}`} className="xm-bauble" style={{ transformOrigin: `${x}px ${y}px`, animationDelay: `${-i * 0.7}s` }}>
+              <line x1={x} y1={y} x2={x} y2={y + 34} stroke="#9aa3ae" strokeWidth="2" />
+              <rect x={x - 5} y={y + 32} width="10" height="7" rx="1.5" fill="#c9b27a" />
+              <circle cx={x} cy={y + 54} r="17" fill={c} />
+              <ellipse cx={x - 6} cy={y + 47} rx="5" ry="3.5" fill="#fff" opacity="0.55" />
+            </g>
+          )
+        })}
       {pts.map((p, i) => (
         <g key={i} className="xm-bulb" style={{ animationDelay: `${-((i * 0.45) % 3.6)}s` }}>
           <ellipse cx={p.x} cy={p.y + 14} rx="22" ry="22" fill={p.c} opacity="0.25" />
@@ -238,20 +264,86 @@ function FairyLights({ count = 16, sag = 26 }: { count?: number; sag?: number })
   )
 }
 
+/** little four-point stars that twinkle softly around and over the letters */
+const STARS: [number, number, number, number][] = [
+  // x %, y %, size px, delay s
+  [6, 4, 16, 0],
+  [33, -14, 12, 1.1],
+  [52, 30, 14, 2.3],
+  [74, -10, 18, 0.6],
+  [97, 22, 13, 1.7],
+  [41, 70, 11, 2.8],
+  [66, 58, 15, 0.3],
+  [20, 66, 12, 1.4],
+  [88, 70, 14, 2.0],
+  [112, -6, 12, 2.6],
+  [-10, 40, 12, 0.9],
+]
+function Stars() {
+  return (
+    <>
+      {STARS.map(([x, y, s, d], i) => (
+        <svg
+          key={i}
+          viewBox="-10 -10 20 20"
+          aria-hidden="true"
+          className="pointer-events-none absolute overflow-visible"
+          style={{ left: `${x}%`, top: `${y}%`, width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2 }}
+        >
+          <g className="xm-star" style={{ animationDelay: `${d}s` }}>
+            <circle r="6" fill="#fff4c9" opacity="0.25" />
+            <path d="M0 -10 Q 1.3 -1.3 10 0 Q 1.3 1.3 0 10 Q -1.3 1.3 -10 0 Q -1.3 -1.3 0 -10 Z" fill="#fff8de" />
+          </g>
+        </svg>
+      ))}
+    </>
+  )
+}
+
+/** Santa in his sleigh behind two reindeer, a warm silhouette with a glittering trail */
+function Sleigh() {
+  const deer = (x: number) => (
+    <g fill="#f3e6c4">
+      <ellipse cx={x + 16} cy="30" rx="13" ry="5.5" />
+      <path d={`M${x + 26} 28 L ${x + 33} 18 L ${x + 36} 20 L ${x + 30} 30 Z`} />
+      <circle cx={x + 36} cy="17" r="4" />
+      <path d={`M${x + 35} 13 l -2 -7 m 1 3 l -4 -2 M${x + 38} 13 l 1 -7 m -0.5 3 l 4 -2`} stroke="#f3e6c4" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      <path d={`M${x + 6} 33 l -6 7 M${x + 10} 34 l -2 9 M${x + 22} 34 l 4 8 M${x + 26} 32 l 8 5`} stroke="#f3e6c4" strokeWidth="2.2" strokeLinecap="round" />
+    </g>
+  )
+  return (
+    <svg viewBox="-60 0 300 60" aria-hidden="true" className="block h-auto w-full overflow-visible">
+      {/* glitter trail */}
+      {[-50, -38, -27, -17, -8].map((x, i) => (
+        <circle key={x} className="xm-trail" style={{ animationDelay: `${-i * 0.25}s` }} cx={x + 150} cy={36 + i * 0.8 - 4} r={1.2 + i * 0.35} fill="#ffe08a" />
+      ))}
+      {deer(20)}
+      {deer(64)}
+      {/* reins */}
+      <path d="M58 20 Q 90 30 104 18 M148 26 Q 120 30 104 18" stroke="#f3e6c4" strokeWidth="1" fill="none" opacity="0.8" />
+      {/* sleigh and Santa */}
+      <circle cx="172" cy="15" r="5.5" fill="#f3e6c4" />
+      <path d="M166 13 L 172 4 L 178 12 Z" fill="#e8333a" />
+      <path d="M150 22 H 194 Q 204 22 206 12 L 210 12 Q 208 36 188 38 H 156 Q 148 38 150 22 Z" fill="#e8333a" />
+      <path d="M146 44 H 198 Q 208 44 210 36" stroke="#f3e6c4" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+      <path d="M160 38 v 6 M188 38 v 6" stroke="#f3e6c4" strokeWidth="2" />
+    </svg>
+  )
+}
+
 /** the wordmark dressed for Christmas; pass the logo as the child */
 export function LogoChristmas({ children }: { children: ReactNode }) {
   return (
     <div className="relative">
       <style>{KEYFRAMES}</style>
-      {/* a flurry just around the text, fading out at its edges */}
-      <SnowCanvas
-        density={2600}
-        kind="mix"
-        maxSize={14}
-        className="absolute -left-[18%] -top-[45%] h-[190%] w-[136%]"
-        style={{ maskImage: 'radial-gradient(closest-side, #000 55%, transparent)', WebkitMaskImage: 'radial-gradient(closest-side, #000 55%, transparent)' }}
-      />
+      {/* Santa's sleigh gliding past above the logo now and then */}
+      <span className="pointer-events-none absolute -top-[110%] left-0 w-[42%]">
+        <span className="xm-sleigh block">
+          <Sleigh />
+        </span>
+      </span>
       {children}
+      <Stars />
       <span className="xm-cap pointer-events-none absolute" style={{ width: '26%', aspectRatio: '120 / 100', left: '-3.5%', top: '-44%' }}>
         <SantaCap />
       </span>

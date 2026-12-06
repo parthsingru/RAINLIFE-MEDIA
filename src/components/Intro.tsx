@@ -3,7 +3,7 @@ import { gsap, osPrefersReducedMotion, prefersReducedMotion, setReducedMotion } 
 import { startScroll, stopScroll } from '../lib/scroll'
 import { venueInput, venueMeta, venueRun, whenVenue } from '../lib/venue'
 import { playSoundtrack, probeSoundtrack, scanBeep } from '../lib/soundtrack'
-import { LogoChristmas } from './Christmas'
+import { EntrySnow, LogoChristmas } from './Christmas'
 import Logo from './Logo'
 import { testFlags } from '../lib/testflags'
 
@@ -315,6 +315,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
             )}
           </div>
         </div>
+        {/* snow only on this entry screen */}
+        <EntrySnow />
       </div>
 
       {/* letterbox + viewfinder HUD */}
