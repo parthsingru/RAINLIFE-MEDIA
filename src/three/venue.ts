@@ -711,7 +711,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         float rain = smoothstep(0.35, 0.03, d) * smoothstep(1.0, 0.97, d) * step(0.35, h1(cell.x + 3.0));
         rain *= smoothstep(0.5, 0.12, abs(fract(vUv.x * grid.x) - 0.5)); // soft-edged streaks
         // a slow sweep of light down the panel
-        float sweep = exp(-pow((fract(vUv.y + uTime * 0.12) - 0.5) * 6.0, 2.0)) * 0.35;
+        // squared by hand: pow() of a negative base is NaN (a whole black frame under bloom)
+        float sw = (fract(vUv.y + uTime * 0.12) - 0.5) * 6.0;
+        float sweep = exp(-sw * sw) * 0.35;
         vec3 c = vec3(0.725, 0.953, 0.416) * (rain * 0.9 + sweep) + vec3(0.012, 0.014, 0.012);
         // (no LED pixel-pitch grid: walking toward it, a fine grid turns into a crawling
         // moire, which read as flicker)
