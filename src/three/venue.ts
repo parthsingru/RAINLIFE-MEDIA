@@ -605,10 +605,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       uniform float uTime, uBeat, uLogo, uFlash, uE, uAspect; uniform vec3 uA, uB; uniform sampler2D uLogoTex;
       uniform sampler2D uVideo; uniform float uVideoOn, uVideoAspect;
       varying vec2 vUv;
-      // psychedelic loops for the LED walls, made here rather than played from files: a
-      // kaleidoscope, a tunnel, liquid colour and a spiral. Each runs for 16 beats and
-      // crossfades into the next over two. Everything is smooth and slow enough that the
-      // pixel grid never strobes; colour comes from one rainbow palette
+      // the LED show, made here rather than played from files: six original concert loops
+      // (neon tunnel, synthwave horizon, liquid chrome, aurora, spectrum, warp) with the
+      // abyss between them. Each runs 24 beats and crossfades into the next over three.
+      // Lines are anti-aliased against the pixel grid and nothing strobes
       vec3 pal(float t) { return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
       float hash(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 q) {
@@ -617,37 +617,160 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
       }
       float fbm(vec2 q) { float v = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { v += a * noise(q); q = q * 2.02 + 3.1; a *= 0.5; } return v; }
-      vec3 psy(int i, vec2 p, float t) {
-        float r = length(p);
-        float a = atan(p.y, p.x);
-        if (i == 0) {
-          // kaleidoscope: eight mirrored slices of drifting, warped colour
-          float seg = 6.2831853 / 8.0;
-          float fa = abs(mod(a + t * 0.12, seg) - seg * 0.5);
-          vec2 k = vec2(cos(fa), sin(fa)) * r;
-          float n = fbm(k * 2.2 + vec2(t * 0.25, -t * 0.18));
-          float rings = 0.5 + 0.5 * sin(r * 7.0 - t * 1.6 + n * 5.0);
-          return pal(n * 1.4 + r * 0.35 - t * 0.06) * (0.35 + 0.65 * rings);
+      float fbm3(vec2 q) { float v = 0.0, a = 0.5; for (int k = 0; k < 3; k++) { v += a * noise(q); q = q * 2.03 + 1.7; a *= 0.5; } return v; }
+      const vec3 C_LIME = vec3(0.62, 1.0, 0.25);
+      const vec3 C_VIO = vec3(0.45, 0.28, 1.0);
+      const vec3 C_MAG = vec3(1.0, 0.18, 0.55);
+      /** a soft line where v crosses a whole number, as wide as w plus a screen pixel */
+      float gridLine(float v, float w) {
+        float d = abs(fract(v + 0.5) - 0.5);
+        return 1.0 - smoothstep(w, w + fwidth(v) * 1.5, d);
+      }
+
+      // neon tunnel: lime and violet frames rushing toward you, rails in the corners
+      vec3 neonTunnel(vec2 p, float t) {
+        vec2 c = p - vec2(0.0, -0.05);
+        float d = max(abs(c.x) * 0.6, abs(c.y));
+        float z = 0.14 / max(d, 0.003);
+        float zz = z * 0.5 + t * 0.22;
+        float fade = exp(-z * 0.16) * smoothstep(0.01, 0.05, d);
+        // near frames would be fat bands across the screen: keep them thin, fading out as
+        // they reach the edge
+        float ring = gridLine(zz, 0.012 + 0.05 * smoothstep(0.6, 3.5, z)) * fade * smoothstep(0.3, 0.9, z);
+        // panels along the walls, lit by the frames passing
+        float along = abs(c.x) * 0.6 > abs(c.y) ? c.y / max(abs(c.x) * 0.6, 0.001) : c.x * 0.6 / max(abs(c.y), 0.001);
+        float stripe = gridLine(along * 3.0, 0.03) * fade * 0.12;
+        float id = floor(zz + 0.5);
+        vec3 fc = mod(id, 3.0) < 1.0 ? C_LIME : (mod(id, 3.0) < 2.0 ? C_VIO : C_MAG);
+        float diag = abs(abs(c.x) * 0.6 - abs(c.y));
+        float rail = exp(-diag * 70.0) * fade;
+        vec3 col = vec3(0.004, 0.002, 0.014) + fc * 0.02 * fade;
+        col += fc * ring * 1.3 + C_VIO * rail * 0.35 + mix(C_VIO, fc, 0.5) * stripe;
+        col += vec3(0.8, 0.9, 1.0) * exp(-d * 28.0) * 0.35;
+        return col;
+      }
+
+      // synthwave horizon: a sliced sunset sun over mountains and a scrolling grid floor
+      vec3 synth(vec2 p, float t) {
+        float hz = -0.1;
+        // everything that needs screen derivatives is worked out before branching
+        vec2 sc = p - vec2(0.0, hz + 0.24);
+        float sr = length(sc);
+        float sunAA = fwidth(sr) * 1.5;
+        float d = hz - p.y;
+        float z = 0.22 / max(d, 0.002);
+        float lx = gridLine(p.x * z * 0.9, 0.03);
+        float lz = gridLine(z * 0.5 + t * 0.35, 0.035);
+        if (p.y > hz) {
+          float h = p.y - hz;
+          vec3 col = mix(vec3(0.42, 0.05, 0.35), vec3(0.02, 0.008, 0.08), smoothstep(0.0, 0.65, h));
+          float sun = 1.0 - smoothstep(0.27, 0.27 + sunAA, sr);
+          // slices drifting down through the lower half of the sun
+          float band = fract(sc.y * 14.0 + t * 0.12);
+          float gap = clamp((0.04 - sc.y) * 3.2, 0.0, 0.75);
+          sun *= smoothstep(gap - 0.06, gap, band) + step(gap, 0.001);
+          vec3 sunC = mix(vec3(1.0, 0.82, 0.22), vec3(1.0, 0.16, 0.55), smoothstep(0.24, -0.24, sc.y));
+          col += vec3(0.9, 0.15, 0.5) * exp(-sr * 4.0) * 0.35;
+          col = mix(col, sunC * 1.3, sun);
+          // mountains with a lime rim
+          float m = hz + 0.035 + 0.1 * fbm3(vec2(p.x * 2.6 + 4.0, 1.7)) * smoothstep(0.0, 0.7, abs(p.x));
+          float inM = 1.0 - smoothstep(m - 0.003, m + 0.003, p.y);
+          float rim = exp(-abs(p.y - m) * 160.0);
+          col = mix(col, vec3(0.03, 0.01, 0.07), inM);
+          col += C_LIME * rim * 0.6;
+          return col;
         }
-        if (i == 1) {
-          // tunnel: rings rushing toward you, twisting as they come
-          float z = 0.35 / max(r, 0.05) + t * 0.9;
-          float tw = a / 6.2831853 * 6.0 + z * 0.35 + t * 0.1;
-          float bands = 0.5 + 0.5 * sin(z * 3.2) * sin(tw * 6.2831853);
-          vec3 c = pal(z * 0.12 + a * 0.159 - t * 0.05) * (0.3 + 0.7 * smoothstep(0.1, 0.9, bands));
-          return c * smoothstep(0.0, 0.25, r) + pal(t * 0.1) * 0.6 * exp(-r * 9.0);
+        float fade = exp(-z * 0.16) * smoothstep(0.0, 0.02, d);
+        vec3 col = vec3(0.025, 0.0, 0.05) + vec3(0.6, 0.06, 0.5) * exp(-d * 9.0) * 0.6;
+        col += mix(C_MAG, C_VIO, smoothstep(0.0, 0.5, d)) * max(lx, lz) * fade * 1.3;
+        return col;
+      }
+
+      // liquid chrome: a slowly flowing mirror surface with iridescent edges
+      vec3 chrome(vec2 p, float t) {
+        vec2 q = p * 1.5;
+        vec2 w = vec2(fbm3(q + vec2(t * 0.07, 0.0)), fbm3(q + vec2(3.7, -t * 0.06)));
+        vec2 r = q + w * 1.6;
+        float e = 0.02;
+        float h = fbm3(r);
+        float hx = fbm3(r + vec2(e, 0.0));
+        float hy = fbm3(r + vec2(0.0, e));
+        vec3 n = normalize(vec3((h - hx) * 9.0, (h - hy) * 9.0, 1.0));
+        vec3 rf = reflect(vec3(0.0, 0.0, -1.0), n);
+        // a studio environment: dark floor, bright soft-box sky, a hard horizon line
+        float env = smoothstep(-0.1, 0.7, rf.y);
+        vec3 sky = mix(C_VIO * 0.55, vec3(0.95, 0.96, 1.0), smoothstep(0.35, 0.9, rf.y));
+        vec3 col = mix(vec3(0.008, 0.006, 0.018), sky, env);
+        col += C_LIME * exp(-abs(rf.y - 0.02) * 12.0) * 0.7;
+        col += C_MAG * exp(-abs(rf.x + 0.45) * 12.0) * smoothstep(0.0, 0.4, rf.y) * 0.5;
+        // thin-film colour at the steep edges
+        float edge = 1.0 - n.z;
+        col = mix(col, pal(edge * 2.5 + h + t * 0.03) * 1.1, smoothstep(0.02, 0.2, edge) * 0.65);
+        col += pow(max(dot(n, normalize(vec3(0.4, 0.6, 1.0))), 0.0), 20.0) * 0.6;
+        return col;
+      }
+
+      // aurora: lime, teal and violet curtains drifting over a starfield
+      vec3 aurora(vec2 p, float t) {
+        vec3 col = mix(vec3(0.0, 0.012, 0.03), vec3(0.01, 0.0, 0.03), smoothstep(-0.5, 0.6, p.y));
+        vec2 sg = floor(p * 70.0);
+        float st = hash(sg);
+        col += vec3(0.8, 0.85, 1.0) * step(0.985, st) * (0.5 + 0.5 * sin(t * (0.5 + st) + st * 30.0)) * 0.5;
+        for (int k = 0; k < 3; k++) {
+          float fk = float(k);
+          float y0 = 0.12 - fk * 0.13 + 0.1 * sin(p.x * 1.2 + t * 0.22 + fk * 2.1) + 0.07 * fbm3(vec2(p.x * 1.8 + t * 0.08, fk * 3.0));
+          float d = p.y - y0;
+          float curtain = exp(-max(d, 0.0) * 6.0) * smoothstep(-0.012, 0.03, d);
+          float rays = 0.55 + 0.45 * noise(vec2(p.x * 14.0 + fk * 9.0, t * 0.25));
+          vec3 base = k == 0 ? C_LIME : (k == 1 ? vec3(0.2, 0.95, 0.85) : C_VIO);
+          vec3 c = mix(base, C_VIO * 0.9, smoothstep(0.02, 0.35, d));
+          col += c * curtain * rays * 0.7;
         }
-        if (i == 2) {
-          // liquid: domain-warped noise, like oil colours on water
-          vec2 q = p * 1.3;
-          vec2 w = vec2(fbm(q + t * 0.1), fbm(q + vec2(5.2, 1.3) - t * 0.08));
-          float n = fbm(q + w * 2.2 + t * 0.05);
-          return pal(n * 1.8 + w.x * 0.6 + t * 0.04) * (0.35 + 0.75 * n);
-        }
-        // spiral: a slow hypnotic swirl
-        float sp = sin(a * 3.0 + log(r + 0.02) * 4.0 - t * 1.4);
-        float glowc = 0.5 + 0.5 * sp;
-        return pal(r * 0.5 - t * 0.07 + a * 0.159) * (0.25 + 0.75 * smoothstep(0.15, 0.95, glowc)) * smoothstep(0.0, 0.12, r);
+        return col;
+      }
+
+      // spectrum: a mirrored equaliser that moves with the music
+      vec3 spectrum(vec2 p, float t, float pulse) {
+        float x = clamp(p.x / (0.5 * uAspect) * 0.5 + 0.5, 0.0, 1.0);
+        float B = 40.0;
+        float idx = floor(x * B);
+        float fx = fract(x * B);
+        float centre = 1.0 - abs(idx / B - 0.5) * 2.0;
+        // one smooth wave per bar (noise octaves made the tops jitter)
+        float sd = hash(vec2(idx, 7.3));
+        float wave = 0.5 + 0.5 * sin(t * (0.5 + 0.6 * sd) + sd * 40.0) * (0.6 + 0.4 * sin(t * 0.21 + idx * 0.4));
+        float lvl = 0.12 + 0.6 * wave * (0.55 + 0.45 * centre) + pulse * 0.04 * centre;
+        float dy = abs(p.y + 0.05);
+        float top = lvl * 0.46;
+        float bar = (1.0 - smoothstep(top - 0.025, top + 0.02, dy)) * smoothstep(0.1, 0.2, fx) * smoothstep(0.9, 0.8, fx);
+        float seg = 0.7 + 0.3 * smoothstep(0.12, 0.3, fract(dy * 34.0));
+        vec3 c = mix(C_LIME, C_MAG, smoothstep(0.02, 0.4, dy));
+        vec3 col = vec3(0.01, 0.006, 0.02) + C_VIO * exp(-dy * 6.0) * 0.08;
+        col += c * bar * seg * 1.3;
+        // peak caps floating just above each bar
+        float cap = exp(-abs(dy - top - 0.03) * 90.0) * smoothstep(0.1, 0.2, fx) * smoothstep(0.9, 0.8, fx);
+        col += vec3(1.0) * cap * 0.8;
+        return col;
+      }
+
+      // warp: streaks of light racing out of the centre
+      vec3 warp(vec2 p, float t) {
+        vec2 c = p - vec2(0.0, -0.05);
+        float r = length(c);
+        float a = atan(c.y, c.x) / 6.2831853 + 0.5;
+        float lanes = 110.0;
+        float ai = floor(a * lanes);
+        float af = fract(a * lanes);
+        float sd = hash(vec2(ai, 3.1));
+        float z = fract(sd * 7.0 + t * (0.08 + 0.1 * sd));
+        float head = z * z * 1.5;
+        float len = 0.04 + 0.3 * z;
+        float on = smoothstep(head - len, head, r) * (1.0 - smoothstep(head, head + 0.012, r));
+        float thin = 1.0 - smoothstep(0.12, 0.45, abs(af - 0.5));
+        vec3 sc = sd > 0.75 ? C_LIME : (sd > 0.55 ? C_VIO : vec3(0.75, 0.85, 1.0));
+        vec3 col = vec3(0.005, 0.004, 0.02) + sc * on * thin * z * 1.8;
+        col += vec3(0.6, 0.7, 1.0) * exp(-r * 10.0) * 0.4 + C_VIO * exp(-r * 3.0) * 0.08;
+        return col;
       }
       // abyss: an original cold, cinematic look for the big drops: a dark indigo void,
       // slow light rays from a breathing core and glowing blue-white tendrils drifting
@@ -674,34 +797,45 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         col += vec3(0.7, 0.82, 1.0) * exp(-r * r * 55.0) * 0.9 * br + vec3(0.2, 0.3, 0.9) * exp(-r * 5.0) * 0.25;
         return col;
       }
-      // the colourful loops get squared and pushed to full saturation (pastel otherwise
-      // once the bloom spreads them); the abyss is already graded
-      vec3 clip(int i, vec2 p, float t) {
-        if (i == 4) return abyss(p, t);
-        vec3 c = psy(i, p, t);
-        c = c * c;
-        return max(c - 0.6 * min(c.r, min(c.g, c.b)), 0.0) * 1.1;
+      vec3 clip(int i, vec2 p, float t, float pulse) {
+        if (i == 0) return neonTunnel(p, t);
+        if (i == 1) return synth(p, t);
+        if (i == 2) return chrome(p, t);
+        if (i == 3) return aurora(p, t);
+        if (i == 5) return spectrum(p, t, pulse);
+        if (i == 6) return warp(p, t);
+        return abyss(p, t);
       }
-      // the running order: the abyss between every colourful loop
+      // the running order: the abyss after every second loop
       int pick(float s) {
-        float k = mod(s, 8.0);
-        if (mod(k, 2.0) < 0.5) return 4;
-        return int(floor(k / 2.0));
+        float k = mod(s, 9.0);
+        if (k < 0.5) return 0;
+        if (k < 1.5) return 2;
+        if (k < 2.5) return 4;
+        if (k < 3.5) return 1;
+        if (k < 4.5) return 5;
+        if (k < 5.5) return 4;
+        if (k < 6.5) return 3;
+        if (k < 7.5) return 6;
+        return 4;
       }
       void main(){
         vec2 uv = vUv;
         vec2 p = (uv - 0.5) * vec2(uAspect, 1.0);
         float bf = fract(uBeat);
-        float pulse = exp(-bf * 5.0);
+        // the beat as a smooth breath (a sharp kick-shaped pulse stepped the whole bright
+        // wall up every beat, which reads as flicker)
+        float pulse = 0.5 + 0.5 * cos(bf * 6.2831853);
         float t = uTime;
-        // which loop: 16 beats each, crossfading over the last two
-        float slot = uBeat / 16.0;
+        // which loop: 24 beats each, crossfading over the last three (the next loop is
+        // only drawn while it fades in)
+        float slot = uBeat / 24.0;
         int cur = pick(floor(slot));
-        int nxt = pick(floor(slot) + 1.0);
-        float x = smoothstep(14.0 / 16.0, 1.0, fract(slot));
-        vec3 col = mix(clip(cur, p, t), clip(nxt, p, t), x);
+        float x = smoothstep(21.0 / 24.0, 1.0, fract(slot));
+        vec3 col = clip(cur, p, t, pulse);
+        if (x > 0.0) col = mix(col, clip(pick(floor(slot) + 1.0), p, t, pulse), x);
         // a gentle swell on the beat (never a flash)
-        col *= 0.8 + 0.2 * pulse;
+        col *= 0.9 + 0.1 * pulse;
         // the supplied video, cover-fitted to this screen (or to the whole rig), when loaded
         if (uVideoOn > 0.0) {
           vec2 vuv = uv - 0.5;
@@ -2112,7 +2246,8 @@ varying float vLaserFade;`)
     groundMat.uniforms.uTunnel.value.copy(tunnelCol)
 
     /* LED wall */
-    const wallE = energy * (0.85 + 0.15 * pulse)
+    // the screens breathe with the beat; a kick-shaped jump read as flicker on the bright loops
+    const wallE = energy * (0.9 + 0.1 * (0.5 + 0.5 * Math.cos(bf * Math.PI * 2)))
     for (const mat of [wallMat, sideMat]) {
       const u = mat.uniforms
       u.uTime.value = t
