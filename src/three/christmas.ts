@@ -8,7 +8,7 @@ import { disposeOrnamentTextures, makeOrnament, type OrnamentSpec } from './orna
  * over it. Pieces that dress the wordmark (a Santa hat on the R, a snowman beside it,
  * fairy lights with glass baubles underneath) live in "logo space" and follow the logo's
  * on-screen box every frame, so they stay put through resizes and the intro's own
- * animation. Around them: premium glass ornaments swinging from above on satin ribbons, tumbling ice-crystal
+ * animation. Moving-head spotlights sweep the wordmark and gather on it. Around them: premium glass ornaments swinging from above on satin ribbons, tumbling ice-crystal
  * snowflakes at many depths, warm bokeh far behind and twinkling sparkles.
  *
  * The logo file itself is never touched; everything here is drawn on top. Motion is slow
@@ -380,6 +380,167 @@ export function startChristmas3D(canvas: HTMLCanvasElement, getLogo: () => HTMLE
     bokeh.push({ s, base: b, ph: Math.random() * 6 })
   }
 
+  /* ---------- spotlights: moving heads sweeping the logo */
+  // Two fixtures stand in the lower corners and two hang out of sight above. Their soft
+  // volumetric beams sweep slow figures around the wordmark, then all four glide onto it
+  // together and hold, lighting it like a stage, before fanning out again. Real spot
+  // lights ride along with the lower pair, so the hat, snowman and ornaments catch them.
+  const beamGeo = new THREE.ConeGeometry(1, 1, 64, 1, true)
+  beamGeo.translate(0, -0.5, 0) // apex at the origin, opening toward -y
+  const beamMat = (color: number) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uColor: { value: new THREE.Color(color) }, uI: { value: 0.6 }, uTime: { value: 0 } },
+      vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vW;
+        void main(){
+          vUv = uv;
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vW = w.xyz;
+          // view-space normal through the proper normal matrix: the cone is scaled very
+          // unevenly (long and thin), which would bend a plainly transformed normal
+          vec4 mv = viewMatrix * w;
+          vN = normalize(normalMatrix * normal);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `uniform vec3 uColor; uniform float uI; uniform float uTime;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vW;
+        void main(){
+          float core = pow(abs(dot(normalize(vN), normalize(vV))), 2.2);
+          // brightest at the lens, fading along the throw (vUv.y is 1 at the apex)
+          float along = pow(clamp(vUv.y, 0.0, 1.0), 1.4);
+          // slow, broad haze drifting through the beam
+          float haze = 0.78 + 0.22 * sin(vW.y * 0.9 + vW.x * 0.5 + uTime * 0.5);
+          gl_FragColor = vec4(uColor, core * along * haze * uI * 0.55);
+        }`,
+    })
+  type Spot = {
+    from: THREE.Vector3
+    beam: THREE.Mesh<THREE.ConeGeometry, THREE.ShaderMaterial>
+    pool: THREE.Sprite
+    head: THREE.Group | null
+    lamp: THREE.SpotLight | null
+    ph: number
+    aim: THREE.Vector3
+  }
+  const spots: Spot[] = []
+  const blackMetal = new THREE.MeshStandardMaterial({ color: 0x17181c, metalness: 0.7, roughness: 0.35 })
+  const lensMat = (c: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.4), toneMapped: false })
+  /** a small moving-head fixture: base, yoke and a head that tilts toward its aim */
+  const fixture = (c: number) => {
+    const root = new THREE.Group()
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.6), blackMetal)
+    base.position.y = -0.62
+    const yoke = new THREE.Group()
+    for (const sx of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.62, 0.22), blackMetal)
+      arm.position.set(sx * 0.36, -0.24, 0)
+      yoke.add(arm)
+    }
+    const yokeBar = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.22), blackMetal)
+    yokeBar.position.y = -0.52
+    yoke.add(yokeBar)
+    const head = new THREE.Group()
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.62, 40), blackMetal)
+    can.rotation.x = Math.PI / 2
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.22, 40), lensMat(c))
+    lens.position.z = 0.315
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.025, 10, 40), new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 1, roughness: 0.25 }))
+    ring.position.z = 0.315
+    const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }))
+    flare.scale.setScalar(1.3)
+    flare.position.z = 0.36
+    head.add(can, lens, ring, flare)
+    root.add(base, yoke, head)
+    return { root, yoke, head }
+  }
+  const SPOTS: { at: [number, number, number]; color: number; visible: boolean }[] = [
+    { at: [-0.78, -0.56, 1.5], color: 0xfff0d2, visible: true },
+    { at: [0.78, -0.56, 1.5], color: 0xbfe0ff, visible: true },
+    { at: [-0.36, 1.18, -2], color: 0xffd27a, visible: false },
+    { at: [0.36, 1.18, -2], color: 0xd9f58a, visible: false },
+  ]
+  const fixtures: { root: THREE.Group; yoke: THREE.Group; head: THREE.Group; spot: Spot }[] = []
+  SPOTS.forEach((d, i) => {
+    const beam = new THREE.Mesh(beamGeo, beamMat(d.color))
+    beam.frustumCulled = false
+    beam.renderOrder = 2
+    const pool = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: d.color, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }))
+    pool.renderOrder = 3
+    scene.add(beam, pool)
+    let lamp: THREE.SpotLight | null = null
+    let head: THREE.Group | null = null
+    if (d.visible) {
+      lamp = new THREE.SpotLight(d.color, 3.2, 0, 0.22, 0.65, 0)
+      scene.add(lamp, lamp.target)
+      const f = fixture(d.color)
+      scene.add(f.root)
+      head = f.head
+      const spot: Spot = { from: v3(0, 0, 0), beam, pool, head, lamp, ph: i * 1.9, aim: v3(0, 0, 0) }
+      fixtures.push({ ...f, spot })
+      spots.push(spot)
+    } else {
+      spots.push({ from: v3(0, 0, 0), beam, pool, head, lamp, ph: i * 1.9, aim: v3(0, 0, 0) })
+    }
+  })
+  const placeSpots = () => {
+    SPOTS.forEach((d, i) => {
+      const k = (camera.position.z - d.at[2]) / camera.position.z
+      spots[i].from.set(d.at[0] * halfW * k, d.at[1] * halfH * k, d.at[2])
+    })
+    for (const f of fixtures) f.root.position.copy(f.spot.from)
+  }
+  const up = v3(0, -1, 0)
+  const dir = v3(0, 0, 0)
+  const logoC = v3(0, 0, 0)
+  const ctr = v3(0, 0, 0)
+  const updateSpots = (t: number) => {
+    // centre and width of the logo in world units
+    logoC.set(0.5, -0.17, 0)
+    logoSpace.localToWorld(logoC)
+    const lw = logoSpace.scale.x
+    // a slow cycle: sweep, then glide onto the logo together and hold
+    const c = THREE.MathUtils.smoothstep(0.5 + 0.5 * Math.sin(t * 0.42 - 1.2), 0.55, 0.85)
+    spots.forEach((s, i) => {
+      const sweep = ctr.set(
+        logoC.x + Math.sin(t * 0.33 + s.ph) * lw * 0.95,
+        logoC.y + Math.cos(t * 0.27 + s.ph * 1.3) * lw * 0.42,
+        0,
+      )
+      // when converged each beam lands on its own part of the wordmark
+      const home = v3(logoC.x + (i - 1.5) * lw * 0.22, logoC.y + (i % 2 ? 0.04 : -0.04) * lw, 0)
+      s.aim.copy(sweep).lerp(home, c)
+      dir.subVectors(s.aim, s.from)
+      const dist = dir.length()
+      dir.normalize()
+      const len = dist * 1.18
+      const rad = Math.tan(0.075) * len
+      s.beam.position.copy(s.from)
+      s.beam.quaternion.setFromUnitVectors(up, dir)
+      s.beam.scale.set(rad, len, rad)
+      s.beam.material.uniforms.uI.value = 0.55 + 0.35 * c
+      s.beam.material.uniforms.uTime.value = t
+      s.pool.position.copy(s.aim)
+      s.pool.position.z = 0.2
+      s.pool.scale.setScalar(Math.tan(0.075) * dist * 2.6)
+      s.pool.material.opacity = 0.12 + 0.16 * c
+      if (s.lamp) {
+        s.lamp.position.copy(s.from)
+        s.lamp.target.position.copy(s.aim)
+        s.lamp.intensity = 2.4 + 1.6 * c
+      }
+      if (s.head) s.head.lookAt(s.aim)
+    })
+    // yokes pan toward their beams
+    for (const f of fixtures) {
+      const a = Math.atan2(f.spot.aim.x - f.spot.from.x, f.spot.aim.z - f.spot.from.z)
+      f.yoke.rotation.y = a
+    }
+  }
+
   /* ---------- layout */
   let W = 1
   let H = 1
@@ -410,6 +571,7 @@ export function startChristmas3D(canvas: HTMLCanvasElement, getLogo: () => HTMLE
     return out
   }
   for (let i = 0; i < FLAKES; i++) flakes.push(seedFlake(null, false))
+  placeSpots()
   const hang = (o: (typeof ornaments)[number]) => {
     const k = (camera.position.z - o.z) / camera.position.z
     o.g.position.set(o.x * halfW * k, halfH * k + 0.3, o.z)
@@ -495,6 +657,7 @@ export function startChristmas3D(canvas: HTMLCanvasElement, getLogo: () => HTMLE
     })
     flakeMesh.instanceMatrix.needsUpdate = true
     for (const b of bokeh) b.s.position.set(b.base.x + Math.sin(t * 0.12 + b.ph) * 0.8, b.base.y + Math.cos(t * 0.1 + b.ph) * 0.5, b.base.z)
+    updateSpots(t)
   }
 
   let raf = 0
@@ -513,6 +676,7 @@ export function startChristmas3D(canvas: HTMLCanvasElement, getLogo: () => HTMLE
   const onResize = () => {
     fit()
     ornaments.forEach(hang)
+    placeSpots()
   }
   window.addEventListener('resize', onResize)
 
