@@ -7,10 +7,12 @@ const PAIRS = [
   { not: "We don't just build brands.", but: 'We build', word: 'impact.' },
 ] as const
 
+const TAB = ['Connections', 'Experiences', 'Impact'] as const
+
 /**
- * Pinned manifesto. Each statement rises in, its "we don't just…" line is
- * struck through, the answer lands, then it lifts away for the next one.
- * A soft lime light drifts to a new position for each statement.
+ * Pinned manifesto over the 3D show. Each statement is a small "we don't just…" line
+ * that steps aside, then the answer: one giant lime word whose letters flip up into
+ * place in 3D. Three chapter tabs along the bottom fill as you scroll.
  */
 export default function Manifesto({ ready }: { ready: boolean }) {
   const root = useRef<HTMLElement>(null)
@@ -21,11 +23,6 @@ export default function Manifesto({ ready }: { ready: boolean }) {
     const ctx = gsap.context(() => {
       const q = gsap.utils.selector(root)
       const pairs = q('[data-pair]')
-      // counter: a plain textContent write, only when the number actually changes
-      const counter = q('[data-counter]')[0] as HTMLElement | undefined
-      const setCount = (n: number) => {
-        if (counter && counter.textContent !== String(n)) counter.textContent = String(n)
-      }
       gsap.set(pairs, { autoAlpha: 0 })
       const tl = gsap.timeline({
         defaults: { ease: 'power3.out' },
@@ -39,43 +36,32 @@ export default function Manifesto({ ready }: { ready: boolean }) {
           anticipatePin: 1,
         },
       })
-      const glowPos = [
-        { xPercent: -30, yPercent: -20, scale: 1 },
-        { xPercent: 35, yPercent: 10, scale: 1.3 },
-        { xPercent: 0, yPercent: 30, scale: 1.6 },
-      ]
       pairs.forEach((p: Element, i: number) => {
-        const lines = p.querySelectorAll('.line-inner')
-        const strike = p.querySelector('[data-strike]')
         const at = i * 1.2
+        const not = p.querySelector('[data-not]')
+        const but = p.querySelector('[data-but]')
+        const chars = p.querySelectorAll('[data-char]')
         tl.set(p, { autoAlpha: 1 }, at)
+          .fromTo(not, { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.22 }, at)
+          // the "we don't just" line steps back as the answer arrives
+          .to(not, { autoAlpha: 0.4, x: -12, duration: 0.2 }, at + 0.3)
+          .fromTo(but, { autoAlpha: 0, y: 30, filter: 'blur(6px)' }, { autoAlpha: 1, y: 0, filter: 'blur(0px)', duration: 0.22 }, at + 0.22)
           .fromTo(
-            lines[0],
-            { yPercent: 110, skewY: 6, filter: 'blur(8px)' },
-            { yPercent: 0, skewY: 0, filter: 'blur(0px)', duration: 0.3 },
-            at,
-          )
-          .fromTo(
-            strike,
-            { backgroundSize: '0% 0.07em' },
-            { backgroundSize: '100% 0.07em', duration: 0.25, ease: 'power2.inOut' },
+            chars,
+            { rotateX: -100, yPercent: 55, autoAlpha: 0, transformOrigin: '50% 100%' },
+            { rotateX: 0, yPercent: 0, autoAlpha: 1, duration: 0.3, stagger: 0.022, ease: 'back.out(1.6)' },
             at + 0.3,
           )
-          .to(lines[0], { opacity: 0.38, duration: 0.2 }, at + 0.3)
-          .fromTo(
-            lines[1],
-            { yPercent: 110, skewY: 6, filter: 'blur(8px)' },
-            { yPercent: 0, skewY: 0, filter: 'blur(0px)', duration: 0.3 },
-            at + 0.4,
-          )
-          .to(q('[data-glow]'), { ...glowPos[i], duration: 0.6, ease: 'sine.inOut' }, at)
-          .to(q('[data-progress]'), { scaleX: (i + 1) / PAIRS.length, duration: 0.6 }, at)
-        if (i < PAIRS.length - 1)
-          tl.to(p, { yPercent: -18, scale: 0.94, filter: 'blur(10px)', autoAlpha: 0, duration: 0.3, ease: 'power2.in' }, at + 0.95)
+          .to(q(`[data-tab-fill="${i}"]`), { scaleX: 1, duration: 1.0, ease: 'none' }, at)
+          .to(q(`[data-tab="${i}"]`), { color: '#B9F36A', duration: 0.1 }, at)
+        if (i < PAIRS.length - 1) {
+          tl.to(chars, { rotateX: 90, yPercent: -50, autoAlpha: 0, duration: 0.2, stagger: 0.012, ease: 'power2.in' }, at + 0.95)
+            .to([not, but], { autoAlpha: 0, y: -26, filter: 'blur(6px)', duration: 0.2, ease: 'power2.in' }, at + 0.95)
+            .set(p, { autoAlpha: 0 }, at + 1.2)
+            .to(q(`[data-tab="${i}"]`), { color: 'rgba(242,241,236,0.45)', duration: 0.1 }, at + 1.15)
+        }
       })
       tl.to({}, { duration: 0.3 })
-      // scrolling back up past a statement restores its number
-      tl.eventCallback('onUpdate', () => setCount(Math.min(PAIRS.length, Math.floor(tl.time() / 1.2) + 1)))
     }, root)
     return () => ctx.revert()
   }, [ready, staticMode])
@@ -85,69 +71,57 @@ export default function Manifesto({ ready }: { ready: boolean }) {
       <h2 id="manifesto-title" className="sr-only">
         Our creative manifesto
       </h2>
-      <div
-        data-manifesto-pin
-        className={`relative overflow-hidden ${staticMode ? 'py-28' : 'h-[100svh]'}`}
-      >
+      <div data-manifesto-pin className={`relative overflow-hidden ${staticMode ? 'py-28' : 'h-[100svh]'}`}>
         <div
-          data-glow
           data-beat
           aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 -ml-[35vmax] -mt-[35vmax] h-[70vmax] w-[70vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.13),transparent_60%)] will-change-transform"
+          className="pointer-events-none absolute left-1/2 top-1/2 -ml-[30vmax] -mt-[30vmax] h-[60vmax] w-[60vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.1),transparent_60%)]"
         />
-        <div className="container-x relative flex h-full flex-col justify-between py-24 md:py-28">
-          <div className="flex items-center justify-between text-mist">
-            <p className="eyebrow">
-              <span className="text-paper">(03)</span>&nbsp;&nbsp;Manifesto
-            </p>
-            {!staticMode && (
-              <p className="eyebrow tabular-nums">
-                <span data-counter className="text-paper">
-                  1
-                </span>{' '}
-                / {String(PAIRS.length)}
-              </p>
-            )}
-          </div>
+        <div className="container-x relative flex h-full flex-col justify-between pb-36 pt-24 md:py-28">
+          <p className="eyebrow flex items-center gap-3 text-mist">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-lime" /> Manifesto
+          </p>
 
-          <div className={staticMode ? 'mt-16 space-y-20' : 'relative flex-1'}>
+          <div className={staticMode ? 'mt-12 space-y-16' : 'relative flex-1'}>
             {PAIRS.map((p, i) => (
               <div
                 key={i}
                 data-pair
                 className={staticMode ? '' : 'absolute inset-x-0 top-1/2 -translate-y-1/2'}
               >
-                <p className="display text-[7.6vw] text-paper md:text-[4.6vw]">
-                  <span className="line-mask">
-                    <span className="line-inner will-change-transform">
-                      {/* strike drawn as a background so it crosses every wrapped line */}
-                      <span
-                        data-strike
-                        className="bg-no-repeat [box-decoration-break:clone] [-webkit-box-decoration-break:clone]"
-                        style={{
-                          backgroundImage: 'linear-gradient(#B9F36A, #B9F36A)',
-                          backgroundPosition: '0 52%',
-                          backgroundSize: staticMode ? '100% 0.07em' : '0% 0.07em',
-                          color: staticMode ? '#5a5a57' : undefined,
-                        }}
-                      >
-                        {p.not}
-                      </span>
+                <p data-not className="mb-3 text-lg text-paper/80 md:mb-5 md:text-2xl">
+                  {p.not}
+                </p>
+                <p data-but className="display text-[7vw] text-paper md:text-[3.2vw]">
+                  {p.but}
+                </p>
+                <p
+                  className="display -mt-1 text-[13vw] leading-[0.95] text-lime [perspective:900px] md:text-[7.2vw]"
+                  aria-label={p.word}
+                >
+                  {p.word.split('').map((ch, k) => (
+                    <span key={k} data-char aria-hidden="true" className="inline-block will-change-transform">
+                      {ch}
                     </span>
-                  </span>{' '}
-                  <span className="line-mask">
-                    <span className="line-inner">
-                      {p.but} <span className="text-lime">{p.word}</span>
-                    </span>
-                  </span>
+                  ))}
                 </p>
               </div>
             ))}
           </div>
 
           {!staticMode && (
-            <div className="h-px w-full bg-line" aria-hidden="true">
-              <div data-progress className="h-px w-full origin-left scale-x-0 bg-lime" />
+            <div className="grid grid-cols-3 gap-3 md:gap-6" aria-hidden="true">
+              {TAB.map((t, i) => (
+                <div key={t}>
+                  <div className="h-px w-full bg-line">
+                    <div data-tab-fill={i} className="h-px w-full origin-left scale-x-0 bg-lime" />
+                  </div>
+                  <p data-tab={i} className="eyebrow mt-3 text-paper/45">
+                    <span className="mr-2 tabular-nums">0{i + 1}</span>
+                    {t}
+                  </p>
+                </div>
+              ))}
             </div>
           )}
         </div>
