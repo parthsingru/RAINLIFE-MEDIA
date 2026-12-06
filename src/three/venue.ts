@@ -549,9 +549,18 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     uB: { value: VIOLET.clone() },
     uAspect: { value: 22 / 9.5 },
     uLogoTex: { value: logoTex },
+    uWorld: { value: 0 },
   })
   const wallShader = {
-    vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    // uWorld: pixel-mapped across the whole stage, as a real LED rig is. Every panel and
+    // pillar reads its piece of one big picture from its position (framed so the old 22 m
+    // wall area still spans 0..1); the side screens keep their own picture
+    vertexShader: /* glsl */ `uniform float uWorld; varying vec2 vUv;
+      void main(){
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vUv = mix(uv, (w.xy - vec2(-11.0, 2.25)) / vec2(22.0, 9.5), uWorld);
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
     fragmentShader: /* glsl */ `
       uniform float uTime, uBeat, uLogo, uFlash, uE, uAspect; uniform vec3 uA, uB; uniform sampler2D uLogoTex;
       varying vec2 vUv;
@@ -671,11 +680,35 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         #include <colorspace_fragment>
       }`,
   }
-  const wallMat = new THREE.ShaderMaterial({ uniforms: wallUniforms(), ...wallShader })
+  const wallMat = new THREE.ShaderMaterial({ uniforms: { ...wallUniforms(), uWorld: { value: 1 } }, ...wallShader })
   const sideMat = new THREE.ShaderMaterial({ uniforms: { ...wallUniforms(), uAspect: { value: 5.5 / 8 } }, ...wallShader })
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(22, 9.5), wallMat)
-  wall.position.set(0, 7.0, -42.4)
-  scene.add(wall)
+  // the LED production: a wide centre screen behind the DJ, a crown of short pillars above
+  // it and tall pillars of stepped heights either side, each a dark cabinet with its LED
+  // face on the front and a pair of lamps on top; the centre screen has a lime frame
+  {
+    const LED_Z = -42.4
+    const lampMat = glow(new THREE.Color(0xdfe8ff), 0.9)
+    const panel = (x: number, y0: number, y1: number, w: number, z: number, lamps = true) => {
+      const h = y1 - y0
+      box(w + 0.12, h + 0.12, 0.35, matte, x, y0 + h / 2, z - 0.2)
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat)
+      face.position.set(x, y0 + h / 2, z)
+      scene.add(face)
+      if (lamps) for (const k of [-1, 1]) box(0.2, 0.16, 0.2, lampMat, x + k * w * 0.28, y1 + 0.14, z - 0.1)
+    }
+    panel(0, 3.2, 9.6, 13, LED_Z, false)
+    const frame = glow(LIME, 1.3)
+    box(13.3, 0.14, 0.12, frame, 0, 9.67, LED_Z + 0.05)
+    box(13.3, 0.14, 0.12, frame, 0, 3.13, LED_Z + 0.05)
+    for (const sx of [-1, 1]) box(0.14, 6.68, 0.12, frame, sx * 6.58, 6.4, LED_Z + 0.05)
+    // crown above the centre screen
+    const crown = [12.4, 13.9, 12.9, 14.8, 12.9, 13.9, 12.4]
+    crown.forEach((top, i) => panel((i - 3) * 1.6, 10.0, top, 0.9, LED_Z - 0.3))
+    // stepped pillars either side, alternating forward and back
+    const sides: [number, number][] = [[7.6, 11.6], [8.9, 14.2], [10.2, 10.6], [11.5, 13.2], [12.9, 9.8], [14.2, 12.2]]
+    for (const sx of [-1, 1])
+      sides.forEach(([x, top], i) => panel(sx * x, 1.8, top, 1.0, LED_Z + (i % 2 ? -0.5 : 0.35)))
+  }
   for (const sx of [-1, 1]) {
     const s = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 8), sideMat)
     s.position.set(sx * 18.4, 7.2, -39.5)
