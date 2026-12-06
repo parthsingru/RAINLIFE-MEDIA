@@ -2,65 +2,64 @@ import { useEffect, useRef, useState } from 'react'
 import { isTouch } from '../lib/gsap'
 
 /**
- * Desktop-only custom cursor: a sharp lime arrow. It is placed directly on every pointer
- * event (no easing, no animation loop), so it never lags the hand. Over links and buttons
- * it tilts and grows a little; elements with data-cursor="label" show that label beside it.
+ * Desktop-only custom cursor: a sharp lime arrow.
+ *
+ * The arrow is a real system cursor (CSS `cursor: url(...)`), drawn by the operating
+ * system rather than by the page, so it moves exactly with the hand at the screen's full
+ * refresh rate, even while the 3D show or a scroll animation keeps the page busy. Over
+ * links and buttons it switches to a tilted, slightly larger arrow. Elements with
+ * data-cursor="label" still show that label in a small pill beside it.
  */
+const arrowSvg = (hover: boolean) => {
+  const t = hover ? 'rotate(-12 4 4) scale(1.12) translate(-0.5 -0.5)' : ''
+  return `<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><g transform='translate(2 2) ${t}'><path d='M2 2 L20 13 L12 14.5 L8.5 23 Z' fill='none' stroke='#b9f36a' stroke-opacity='0.28' stroke-width='5' stroke-linejoin='round'/><path d='M2 2 L20 13 L12 14.5 L8.5 23 Z' fill='#b9f36a' stroke='#080808' stroke-width='1.5' stroke-linejoin='round'/></g></svg>`
+}
+const cursorUrl = (hover: boolean, fallback: string) =>
+  `url("data:image/svg+xml,${encodeURIComponent(arrowSvg(hover))}") 4 4, ${fallback}`
+
+const CSS = `
+.has-cursor, .has-cursor * { cursor: ${cursorUrl(false, 'default')} !important; }
+.has-cursor a, .has-cursor a *, .has-cursor button, .has-cursor button *, .has-cursor [data-cursor], .has-cursor [data-cursor] * {
+  cursor: ${cursorUrl(true, 'pointer')} !important;
+}
+`
+
 export default function Cursor() {
   const [enabled] = useState(() => !isTouch())
   const [label, setLabel] = useState('')
-  const arrow = useRef<HTMLDivElement>(null)
+  const pill = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!enabled) return
     const root = document.documentElement
     root.classList.add('has-cursor')
-    let shown = false
 
+    // only the label pill follows in JS, and only while a label is showing
     const move = (e: PointerEvent) => {
-      const el = arrow.current
-      if (!el) return
-      el.style.transform = `translate3d(${e.clientX}px,${e.clientY}px,0)`
-      if (!shown) {
-        shown = true
-        el.style.opacity = '1'
-      }
+      const el = pill.current
+      if (el) el.style.transform = `translate3d(${e.clientX}px,${e.clientY}px,0)`
     }
     const over = (e: PointerEvent) => {
-      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-cursor], a, button')
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-cursor]')
       const v = t?.dataset.cursor
       setLabel(v && v !== 'hover' ? v : '')
-      arrow.current?.classList.toggle('is-hover', !!t)
-    }
-    const leave = () => {
-      shown = false
-      if (arrow.current) arrow.current.style.opacity = '0'
+      move(e)
     }
 
     window.addEventListener('pointermove', move, { passive: true })
     window.addEventListener('pointerover', over, { passive: true })
-    document.addEventListener('pointerleave', leave)
     return () => {
       root.classList.remove('has-cursor')
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerover', over)
-      document.removeEventListener('pointerleave', leave)
     }
   }, [enabled])
 
   if (!enabled) return null
   return (
     <>
-      <style>{`.has-cursor, .has-cursor * { cursor: none !important; }`}</style>
-      <div ref={arrow} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[201] opacity-0 will-change-transform">
-        <svg
-          width="22"
-          height="26"
-          viewBox="0 0 22 26"
-          className="-translate-x-[2px] -translate-y-[2px] drop-shadow-[0_0_8px_rgba(185,243,106,0.6)] transition-transform duration-200 [.is-hover_&]:-rotate-12 [.is-hover_&]:scale-110"
-        >
-          <path d="M2 2 L20 13 L12 14.5 L8.5 23 Z" fill="#b9f36a" stroke="#080808" strokeWidth="1.5" strokeLinejoin="round" />
-        </svg>
+      <style>{CSS}</style>
+      <div ref={pill} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[201] will-change-transform">
         {label && (
           <span className="eyebrow absolute left-6 top-6 whitespace-nowrap rounded-full bg-lime px-2 py-0.5 text-[0.55rem] text-ink">{label}</span>
         )}
