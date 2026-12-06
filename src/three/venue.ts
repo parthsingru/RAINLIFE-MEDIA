@@ -1377,6 +1377,10 @@ varying float vLaserFade;`)
   fireLight.position.set(0, 4.5, FLAME_Z + 2)
   scene.add(fireLight)
   let lastFlames = -100
+  // between shows the cannons still go off on their own every 9-12 s: a full volley,
+  // then the outer, middle and inner pairs in turn
+  let nextIdleFlames = -1
+  let idleFlameN = 0
   /** how much fire is burning (0..1), for the orange haze */
   let fireK = 0
   /** fire the cannons: 'all', or the outer / middle / inner pair */
@@ -1809,6 +1813,15 @@ varying float vLaserFade;`)
       // flames every eighth hit: outer, middle, inner pair in turn; a volley every 32
       if (showOn && dropT > 2 && hits % 8 === 0) fireFlames(t, hits % 32 === 0 ? 'all' : (((hits / 8) % 3) as 0 | 1 | 2))
       lastHits = hits
+    }
+    // idle ignitions: once the walk-in is over and outside the drop show and its build
+    const idleFire = intro >= 0.999 && !showOn && !(dropT > -14 && dropT < 0)
+    if (!idleFire) nextIdleFlames = -1
+    else if (nextIdleFlames < 0) nextIdleFlames = t + 3
+    else if (t >= nextIdleFlames) {
+      fireFlames(t, idleFlameN % 4 === 0 ? 'all' : (((idleFlameN % 4) - 1) as 0 | 1 | 2))
+      idleFlameN++
+      nextIdleFlames = t + 9 + Math.random() * 3
     }
     // the first second and a half after the drop is one long white-out
     if (showOn && dropT < 1.6) flood = Math.max(flood, 1 - dropT / 1.6)
