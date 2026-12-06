@@ -150,8 +150,9 @@ export default function ThreeStage({
   }, [active]);
 
   useEffect(() => {
-    const el = host.current;
-    if (!el) return;
+    const hostEl = host.current;
+    if (!hostEl) return;
+    const el: HTMLElement = hostEl;
     const reduced = prefersReducedMotion();
     let alive = true;
     let onScreen = false;
@@ -199,7 +200,7 @@ export default function ThreeStage({
         const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
         const api = SCENES[kind]({ scene, camera, renderer, variant, opts: JSON.parse(optsKey) });
         renderer.compile(scene, camera); // compile now, not on the first visible frame
-        stage = {
+        const st: Stage = {
           scene,
           camera,
           api,
@@ -215,16 +216,17 @@ export default function ThreeStage({
           w: 0,
           h: 0,
         };
+        stage = st;
         el.appendChild(canvas);
         ro.observe(el);
         resize();
         if (reduced) {
           // one settled still frame
-          for (let i = 0; i < 40; i++) api.update(stage.t0 + 2 + i / 30, 1 / 30, stage.pointer, drive?.current ?? 0);
-          draw(stage, 0);
+          for (let i = 0; i < 40; i++) api.update(st.t0 + 2 + i / 30, 1 / 30, st.pointer, drive?.current ?? 0);
+          draw(st, 0);
         } else {
-          draw(stage, 1 / 60); // never show an empty tile, even before the loop picks it up
-          stages.add(stage);
+          draw(st, 1 / 60); // never show an empty tile, even before the loop picks it up
+          stages.add(st);
           wake();
         }
         el.dataset.ready = "1";

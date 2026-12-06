@@ -338,11 +338,11 @@ export async function bakeBody(src: GLTF, clip: string, at: number, ratio: numbe
   raw.dispose()
   const P = geo.attributes.position.array as Float32Array
   const C = geo.attributes.color.array as Float32Array
-  let I = Uint32Array.from(geo.index!.array)
+  const I = Uint32Array.from(geo.index!.array)
   await MeshoptSimplifier.ready
   const target = Math.max(3, Math.floor((I.length * ratio) / 3) * 3)
-  ;[I] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, C, 3, [0.5, 0.5, 0.5], null, target, 0.03, ['Permissive'])
-  geo.setIndex(new THREE.BufferAttribute(I, 1))
+  const [kept] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, C, 3, [0.5, 0.5, 0.5], null, target, 0.03, ['Permissive'])
+  geo.setIndex(new THREE.BufferAttribute(kept, 1))
   geo.deleteAttribute('normal')
   geo.computeVertexNormals()
   geo.computeBoundingSphere()
