@@ -555,20 +555,67 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     fragmentShader: /* glsl */ `
       uniform float uTime, uBeat, uLogo, uFlash, uE, uAspect; uniform vec3 uA, uB; uniform sampler2D uLogoTex;
       varying vec2 vUv;
+      // psychedelic loops for the LED walls, made here rather than played from files: a
+      // kaleidoscope, a tunnel, liquid colour and a spiral. Each runs for 16 beats and
+      // crossfades into the next over two. Everything is smooth and slow enough that the
+      // pixel grid never strobes; colour comes from one rainbow palette
+      vec3 pal(float t) { return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
+      float hash(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 q) {
+        vec2 i = floor(q), f = fract(q);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+      }
+      float fbm(vec2 q) { float v = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { v += a * noise(q); q = q * 2.02 + 3.1; a *= 0.5; } return v; }
+      vec3 clip(int i, vec2 p, float t) {
+        float r = length(p);
+        float a = atan(p.y, p.x);
+        if (i == 0) {
+          // kaleidoscope: eight mirrored slices of drifting, warped colour
+          float seg = 6.2831853 / 8.0;
+          float fa = abs(mod(a + t * 0.12, seg) - seg * 0.5);
+          vec2 k = vec2(cos(fa), sin(fa)) * r;
+          float n = fbm(k * 2.2 + vec2(t * 0.25, -t * 0.18));
+          float rings = 0.5 + 0.5 * sin(r * 7.0 - t * 1.6 + n * 5.0);
+          return pal(n * 1.4 + r * 0.35 - t * 0.06) * (0.35 + 0.65 * rings);
+        }
+        if (i == 1) {
+          // tunnel: rings rushing toward you, twisting as they come
+          float z = 0.35 / max(r, 0.05) + t * 0.9;
+          float tw = a / 6.2831853 * 6.0 + z * 0.35 + t * 0.1;
+          float bands = 0.5 + 0.5 * sin(z * 3.2) * sin(tw * 6.2831853);
+          vec3 c = pal(z * 0.12 + a * 0.159 - t * 0.05) * (0.3 + 0.7 * smoothstep(0.1, 0.9, bands));
+          return c * smoothstep(0.0, 0.25, r) + pal(t * 0.1) * 0.6 * exp(-r * 9.0);
+        }
+        if (i == 2) {
+          // liquid: domain-warped noise, like oil colours on water
+          vec2 q = p * 1.3;
+          vec2 w = vec2(fbm(q + t * 0.1), fbm(q + vec2(5.2, 1.3) - t * 0.08));
+          float n = fbm(q + w * 2.2 + t * 0.05);
+          return pal(n * 1.8 + w.x * 0.6 + t * 0.04) * (0.35 + 0.75 * n);
+        }
+        // spiral: a slow hypnotic swirl
+        float sp = sin(a * 3.0 + log(r + 0.02) * 4.0 - t * 1.4);
+        float glowc = 0.5 + 0.5 * sp;
+        return pal(r * 0.5 - t * 0.07 + a * 0.159) * (0.25 + 0.75 * smoothstep(0.15, 0.95, glowc)) * smoothstep(0.0, 0.12, r);
+      }
       void main(){
         vec2 uv = vUv;
         vec2 p = (uv - 0.5) * vec2(uAspect, 1.0);
         float bf = fract(uBeat);
         float pulse = exp(-bf * 5.0);
-        // chevrons racing outward from the centre on the beat
-        float chev = fract(abs(p.x) * 1.6 - abs(p.y) * 0.9 - uBeat * 0.5);
-        float chevrons = smoothstep(0.0, 0.08, chev) * smoothstep(0.32, 0.18, chev);
-        vec3 ripple = uA * chevrons * 1.4 * (0.6 + 0.4 * pulse) + uB * 0.06;
-        // sweeping light bars
-        float bars = smoothstep(0.4, 0.55, sin(uv.x * 16.0 + uTime * 2.4 + sin(uv.y * 3.0 + uTime) * 1.6) * 0.5 + 0.5);
-        vec3 sweep = mix(uB, uA, uv.y) * bars;
-        float mode = step(0.5, fract(uBeat / 32.0));
-        vec3 col = mix(ripple, sweep, mode) * (0.55 + 0.45 * pulse);
+        float t = uTime;
+        // which loop: 16 beats each, crossfading over the last two
+        float slot = uBeat / 16.0;
+        int cur = int(mod(floor(slot), 4.0));
+        int nxt = int(mod(floor(slot) + 1.0, 4.0));
+        float x = smoothstep(14.0 / 16.0, 1.0, fract(slot));
+        vec3 col = mix(clip(cur, p, t), clip(nxt, p, t), x);
+        // squared for deep, saturated colour (pastel otherwise once the bloom spreads it)
+        col = col * col;
+        col = max(col - 0.6 * min(col.r, min(col.g, col.b)), 0.0) * 1.1;
+        // a gentle swell on the beat (never a flash)
+        col *= 0.8 + 0.2 * pulse;
         // original logo, centred, at its own aspect ratio
         vec2 lp = (uv - vec2(0.2, 0.267)) / vec2(0.6, 0.466);
         float inL = step(0.0, lp.x) * step(lp.x, 1.0) * step(0.0, lp.y) * step(lp.y, 1.0);
