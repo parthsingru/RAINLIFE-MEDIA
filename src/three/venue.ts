@@ -23,7 +23,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { testFlags } from '../lib/testflags'
-import { addLogoPatches, bakeBody, dressGuest, dressStaff, dressStaffF, loadCast, makeActor, play, type Actor, type CrowdBody } from './cast'
+import { addHeadphones, addLogoPatches, bakeBody, dressGuest, dressStaff, dressStaffF, loadCast, makeActor, play, type Actor, type CrowdBody } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 
@@ -462,6 +462,32 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     s.position.set(x, 2.15, STAGE_Z + 5.4)
     scene.add(s)
     blinderSprites[g].push(s)
+  }
+
+  // DJ booth at centre stage, facing the crowd: a black riser and console, two decks with
+  // lime platter rings, a mixer between them, and the original logo on the front panel
+  const DJ_Z = STAGE_Z + 2.2
+  box(4.2, 0.3, 2.6, matte, 0, 1.95, DJ_Z - 0.4) // riser
+  box(2.7, 0.95, 0.85, matte, 0, 2.58, DJ_Z + 0.55) // console
+  box(2.8, 0.05, 0.95, metal, 0, 3.08, DJ_Z + 0.55) // console top
+  box(2.7, 0.06, 0.06, glow(LIME, 1.0), 0, 3.03, DJ_Z + 1.0) // lip strip
+  for (const sx of [-1, 1]) {
+    // decks: a platter with a lime ring
+    const plat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 24), metal)
+    plat.position.set(sx * 0.82, 3.12, DJ_Z + 0.5)
+    scene.add(plat)
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.012, 6, 32).rotateX(Math.PI / 2), glow(LIME, 0.9))
+    ring.position.set(sx * 0.82, 3.13, DJ_Z + 0.5)
+    scene.add(ring)
+    box(0.55, 0.06, 0.6, matte, sx * 0.82, 3.1, DJ_Z + 0.5) // deck body
+  }
+  box(0.5, 0.08, 0.6, matte, 0, 3.11, DJ_Z + 0.5) // mixer
+  for (let k = 0; k < 4; k++) box(0.04, 0.012, 0.18, glow(k % 2 ? VIOLET : LIME, 0.9), -0.15 + k * 0.1, 3.16, DJ_Z + 0.55) // channel meters
+  {
+    // front panel: the original logo, lit from behind
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5 * (135 / 402)), new THREE.MeshBasicMaterial({ map: logoCrop, toneMapped: false }))
+    panel.position.set(0, 2.62, DJ_Z + 0.98)
+    scene.add(panel)
   }
 
   // truss: one instanced mesh of thin bars
@@ -1032,6 +1058,7 @@ varying float vLaserFade;`)
   const staffActors: Actor[] = []
   let crewActor: Actor | null = null
   let crewFActor: Actor | null = null
+  let djActor: Actor | null = null
   // the Suit character also comes to the show as a guest: charcoal suit, violet tie
   const GUEST_SUIT = { Suit: new THREE.Color(0x24262d), Tie: VIOLET.clone() }
   let bodyMeshes: THREE.InstancedMesh[] | null = null
@@ -1118,6 +1145,12 @@ varying float vLaserFade;`)
     crewFActor.obj.rotation.y = -Math.PI / 2
     play(crewFActor, 'Idle', { offset: 0.8 })
     scene.add(crewFActor.obj)
+    // the DJ behind the decks, headphones on, facing the crowd (models face +z)
+    djActor = makeActor(cast.guests[0], 1.78)
+    addHeadphones(djActor, LIME)
+    djActor.obj.position.set(0, 2.1, DJ_Z - 0.05)
+    play(djActor, 'Interact')
+    scene.add(djActor.obj)
     crew.visible = crewArm.visible = false
   }
   const scannerMat = glow(LIME, 1)
@@ -1159,6 +1192,111 @@ varying float vLaserFade;`)
   )
   co2.frustumCulled = false
   scene.add(co2)
+
+  /* --------------------------------------------------------------- flames */
+  // flame cannons along the stage lip. Each fires as a column of fire that rises, holds
+  // and dies away over about a second and a half: soft-edged, no hard flash, never
+  // more than one volley every couple of seconds
+  const FLAME_X = [-13.5, -9.5, -5.5, 5.5, 9.5, 13.5]
+  const FLAME_Z = STAGE_Z + 4.7
+  const FLAME_H = 7.5
+  for (const x of FLAME_X) box(0.5, 0.35, 0.5, metal, x, 1.98, FLAME_Z)
+  const flameGeo = new THREE.PlaneGeometry(3.4, FLAME_H).translate(0, FLAME_H / 2, 0)
+  const flameTime = { value: 0 }
+  const flames = FLAME_X.map((x, i) => {
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+      uniforms: { uTime: flameTime, uK: { value: 0 }, uSeed: { value: i * 7.13 } },
+      vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform float uTime, uK, uSeed; varying vec2 vUv;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+        }
+        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+        void main() {
+          if (uK < 0.002) discard;
+          float h = vUv.y;
+          float top = 0.25 + 0.75 * uK; // the column reaches higher as it fires
+          float n = fbm(vec2(vUv.x * 2.6 + uSeed, h * 2.0 - uTime * 3.0 + uSeed));
+          float n2 = fbm(vec2(vUv.x * 5.0 - uSeed, h * 4.0 - uTime * 5.0));
+          float x = (vUv.x - 0.5) * 2.0 + (n - 0.5) * 0.7 * h;
+          // a fat body at the nozzle that billows out, then tapers into licks of flame
+          float rise = clamp(h / top, 0.0, 1.0);
+          float width = (0.32 + 0.5 * sin(rise * 2.6) * (1.0 - rise * 0.6)) * (0.7 + 0.6 * n);
+          float body = smoothstep(width, width * 0.15, abs(x));
+          float cap = smoothstep(top, top * 0.35, h + (n2 - 0.5) * 0.35);
+          float heat = body * cap * smoothstep(0.0, 0.04, h) * (0.5 + 0.7 * n * n2 * 2.0);
+          vec3 c = mix(vec3(0.75, 0.08, 0.0), vec3(1.0, 0.42, 0.04), smoothstep(0.1, 0.5, heat));
+          c = mix(c, vec3(1.0, 0.78, 0.38), smoothstep(0.75, 1.1, heat));
+          gl_FragColor = vec4(c * heat * 1.35 * smoothstep(0.0, 0.25, uK), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    })
+    const m = new THREE.Mesh(flameGeo, mat)
+    m.position.set(x, 2.15, FLAME_Z)
+    m.frustumCulled = false
+    m.renderOrder = 3
+    scene.add(m)
+    const glowS = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: halo, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }),
+    )
+    glowS.position.set(x, 3.6, FLAME_Z + 0.3)
+    glowS.scale.setScalar(7)
+    scene.add(glowS)
+    // the fire lighting up its own smoke higher up
+    const smoke = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: halo, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }),
+    )
+    smoke.position.set(x, 8, FLAME_Z - 0.5)
+    smoke.scale.setScalar(12)
+    scene.add(smoke)
+    return { m, mat, glowS, smoke, at: -100 }
+  })
+  // warm light the fire throws over the stage and the front rows
+  const fireLight = new THREE.PointLight(0xff7a2a, 0, 34, 1.6)
+  fireLight.position.set(0, 4.5, FLAME_Z + 2)
+  scene.add(fireLight)
+  let lastFlames = -100
+  /** how much fire is burning (0..1), for the orange haze */
+  let fireK = 0
+  /** fire the cannons: 'all', or the outer / middle / inner pair */
+  const fireFlames = (t: number, which: 'all' | 0 | 1 | 2) => {
+    if (t - lastFlames < 2) return
+    lastFlames = t
+    flames.forEach((f, i) => {
+      const pair = Math.min(i, FLAME_X.length - 1 - i) // 0 outer, 1 middle, 2 inner
+      if (which === 'all' || which === pair) f.at = t + (which === 'all' ? Math.abs(2.5 - i) * 0.06 : 0)
+    })
+  }
+  /** rise 0.18 s, hold, die away by 1.5 s */
+  const flameEnv = (age: number) =>
+    age < 0 || age > 1.5 ? 0 : age < 0.18 ? sstep(0, 0.18, age) : age < 0.85 ? 1 : 1 - sstep(0.85, 1.5, age)
+  const updateFlames = (t: number) => {
+    flameTime.value = t
+    let total = 0
+    for (const f of flames) {
+      const k = flameEnv(t - f.at)
+      f.mat.uniforms.uK.value = k
+      f.m.visible = k > 0.002
+      // stand the flame up facing the camera
+      f.m.rotation.y = Math.atan2(camera.position.x - f.m.position.x, camera.position.z - f.m.position.z)
+      f.glowS.material.color.setRGB(1, 0.42, 0.1).multiplyScalar(k * 0.7)
+      // the smoke glow lingers a little after the flame dies
+      const ks = flameEnv(t - f.at - 0.25)
+      f.smoke.material.color.setRGB(1, 0.32, 0.06).multiplyScalar(ks * 0.38)
+      total += k
+    }
+    fireK = Math.min(1, total / 3)
+    fireLight.intensity = fireK * 60
+  }
 
   /* -------------------------------------------------------------- camera */
   // two legs: up the plaza to the box office window, then on through the gate
@@ -1496,6 +1634,7 @@ varying float vLaserFade;`)
   const burst = (t: number, confettiToo: boolean) => {
     lastBurst = t
     flash = 1
+    fireFlames(t, 'all')
     // CO2 jets fire straight up from the stage lip
     for (let i = 0; i < CO2; i++) {
       const jx = JETS[i % JETS.length]
@@ -1555,6 +1694,8 @@ varying float vLaserFade;`)
     const hits = music.active ? music.kicks : Math.floor(beat)
     if (hits !== lastHits) {
       if (showOn && dropT > 1.2) flood = Math.max(flood, hits % 4 === 0 ? 0.7 : 0.3)
+      // flames every eighth hit: outer, middle, inner pair in turn; a volley every 32
+      if (showOn && dropT > 2 && hits % 8 === 0) fireFlames(t, hits % 32 === 0 ? 'all' : (((hits / 8) % 3) as 0 | 1 | 2))
       lastHits = hits
     }
     // the first second and a half after the drop is one long white-out
@@ -1590,6 +1731,8 @@ varying float vLaserFade;`)
     hazeCol.lerp(tmpC.copy(WHITE).multiplyScalar(0.5), hazeFlood * 0.9 + flood * 0.08)
     // up in the drone the sky goes back to night so the fireworks read
     // (fully: the far ground fades into this colour and must meet the sky without a seam)
+    // the flames warm the haze orange while they burn (smooth: it follows their envelope)
+    hazeCol.lerp(tmpC.setRGB(0.32, 0.08, 0.015), fireK * 0.35)
     hazeCol.lerp(FOG, sstep(0, 0.3, clamp01(input.drone ?? 0)))
     ;(scene.fog as THREE.FogExp2).color.copy(hazeCol)
     ;(scene.background as THREE.Color).copy(hazeCol)
@@ -1873,6 +2016,13 @@ varying float vLaserFade;`)
       play(crewActor, sendOff ? 'Wave' : 'Idle', { fade: 0.4 })
       crewActor.mixer.update(dt)
     }
+    // the DJ works the decks, and throws a fist up while the flames fire
+    if (djActor && (camPos.z < 24 || clamp01(input.drone ?? 0) > 0)) {
+      const hype = t - lastFlames < 2.4 && t - lastFlames >= 0
+      play(djActor, hype ? 'Wave' : 'Interact', { fade: 0.4 })
+      djActor.mixer.update(dt)
+    }
+    updateFlames(t)
 
     /* crowd */
     const inArena = camPos.z < 12

@@ -240,6 +240,54 @@ export function addLogoPatches(
   ;(chest as THREE.Bone).attach(back)
 }
 
+/**
+ * Over-ear DJ headphones: a band over the crown and a cup on each ear with a lime ring,
+ * parented to the head bone. Sized from the head itself. Call on a fresh actor (at the
+ * origin, unrotated).
+ */
+export function addHeadphones(a: Actor, lime: THREE.Color) {
+  a.obj.updateMatrixWorld(true)
+  let head: THREE.Bone | null = null
+  a.obj.traverse((o) => {
+    if ((o as THREE.Bone).isBone && o.name === 'Head') head = o as THREE.Bone
+  })
+  if (!head) return
+  // the head's extent, from the skinned vertices near the top of the body
+  const box = new THREE.Box3().setFromObject(a.obj)
+  const v = new THREE.Vector3()
+  const hb = new THREE.Box3()
+  a.obj.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh) return
+    const p = m.geometry.attributes.position
+    for (let i = 0; i < p.count; i += 2) {
+      m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld)
+      if (v.y > box.max.y - 0.3) hb.expandByPoint(v)
+    }
+  })
+  if (hb.isEmpty()) return
+  const c = hb.getCenter(new THREE.Vector3())
+  const half = (hb.max.x - hb.min.x) / 2
+  const dark = new THREE.MeshStandardMaterial({ color: 0x111113, roughness: 0.5, metalness: 0.2 })
+  const ring = new THREE.MeshBasicMaterial({ color: lime.clone().multiplyScalar(0.9), toneMapped: false })
+  const g = new THREE.Group()
+  // band: a half ring over the crown, from ear to ear
+  const band = new THREE.Mesh(new THREE.TorusGeometry(half + 0.02, 0.022, 6, 24, Math.PI), dark)
+  band.position.set(c.x, c.y - 0.01, c.z)
+  g.add(band)
+  for (const sx of [-1, 1]) {
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.06, 16).rotateZ(Math.PI / 2), dark)
+    cup.position.set(c.x + sx * (half + 0.02), c.y - 0.04, c.z)
+    const glow = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 6, 20).rotateY(Math.PI / 2), ring)
+    glow.position.set(c.x + sx * (half + 0.055), c.y - 0.04, c.z)
+    g.add(cup, glow)
+  }
+  a.obj.add(g)
+  a.obj.updateMatrixWorld(true)
+  for (const part of [...g.children]) (head as THREE.Bone).attach(part)
+  g.removeFromParent()
+}
+
 /** Guest look for a clone of the Suit character: its own materials, recoloured so it never reads as crew. */
 export function dressGuest(a: Actor, recolor: Record<string, THREE.Color>) {
   a.obj.traverse((o) => {
