@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const FILES = ['Casual_2', 'Casual_Hoodie', 'Punk', 'Beach', 'Suit'] as const
 export type CastLib = { guests: GLTF[]; staff: GLTF }
@@ -18,10 +19,90 @@ export async function loadCast(base: string, timeoutMs = 12000): Promise<CastLib
   try {
     const res = await Promise.race([all, new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))])
     if (!res) return null
+    res.forEach(unifySkeleton)
     return { guests: res.slice(0, 4), staff: res[4] }
   } catch {
     return null
   }
+}
+
+/**
+ * Each character is split into parts (body, head, legs, feet) that animate on the same bones
+ * but were each exported with their own bind pose, so every part carried its own skeleton:
+ * the same bones were recomputed and uploaded to the GPU four times per person, per frame.
+ * Where a part's bind pose differs from the first part's by one fixed transform, bake that
+ * transform into the part's geometry once so all parts can share a single skeleton.
+ */
+function unifySkeleton(gltf: GLTF) {
+  const parts: THREE.SkinnedMesh[] = []
+  gltf.scene.traverse((o) => {
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) parts.push(o as THREE.SkinnedMesh)
+  })
+  const ref = parts[0]
+  if (!ref) return
+  const inv = new THREE.Matrix4()
+  const c = new THREE.Matrix4()
+  for (const m of parts.slice(1)) {
+    const a = ref.skeleton
+    const b = m.skeleton
+    if (a.bones.length !== b.bones.length || !a.bones.every((bone, i) => bone === b.bones[i])) continue
+    if (!m.bindMatrix.equals(ref.bindMatrix)) continue
+    // C such that inverse_part = inverse_ref · C, and it must be the same for every bone
+    c.copy(inv.copy(a.boneInverses[0]).invert()).multiply(b.boneInverses[0])
+    const same = a.boneInverses.every((ai, i) => {
+      const ci = inv.copy(ai).invert().multiply(b.boneInverses[i])
+      return ci.elements.every((v, k) => Math.abs(v - c.elements[k]) < 1e-4)
+    })
+    if (!same) continue
+    // the models are quantised (16-bit positions, their scale kept in the bind pose), so
+    // unpack to floats first: baking the transform into 16-bit values would clip them
+    const geo = m.geometry
+    unpack(geo)
+    geo.applyMatrix4(c)
+    m.geometry.boundingSphere = null
+    m.geometry.boundingBox = null
+    m.bind(a, m.bindMatrix)
+  }
+
+  // parts that now share the skeleton AND a material become one mesh: one draw per person
+  const groups = new Map<THREE.Material, THREE.SkinnedMesh[]>()
+  for (const m of parts) {
+    if (m.skeleton !== ref.skeleton || Array.isArray(m.material) || Object.keys(m.geometry.morphAttributes).length) continue
+    const list = groups.get(m.material) ?? []
+    list.push(m)
+    groups.set(m.material, list)
+  }
+  for (const [mat, list] of groups) {
+    if (list.length < 2) continue
+    const names = Object.keys(list[0].geometry.attributes).sort().join()
+    if (!list.every((m) => Object.keys(m.geometry.attributes).sort().join() === names)) continue
+    list.forEach((m) => unpack(m.geometry, true))
+    const geo = mergeGeometries(list.map((m) => m.geometry))
+    if (!geo) continue
+    const merged = new THREE.SkinnedMesh(geo, mat)
+    merged.name = list[0].name
+    list[0].parent!.add(merged)
+    merged.bind(ref.skeleton, ref.bindMatrix)
+    for (const m of list) m.removeFromParent()
+  }
+}
+
+/**
+ * Plain float (and 16-bit index) copies of a geometry's attributes: the quantised originals
+ * can't take a transform, and parts can only be merged when their attribute types match.
+ */
+function unpack(geo: THREE.BufferGeometry, all = false) {
+  for (const name of all ? Object.keys(geo.attributes) : ['position', 'normal']) {
+    const at = geo.getAttribute(name) as THREE.BufferAttribute | undefined
+    if (!at) continue
+    const isIndex = name === 'skinIndex'
+    if (isIndex ? at.array instanceof Uint16Array : at.array instanceof Float32Array && !at.normalized) continue
+    const n = at.itemSize
+    const f = isIndex ? new Uint16Array(at.count * n) : new Float32Array(at.count * n)
+    for (let i = 0; i < at.count; i++) for (let k = 0; k < n; k++) f[i * n + k] = at.getComponent(i, k)
+    geo.setAttribute(name, new THREE.BufferAttribute(f, n))
+  }
+  if (all && geo.index && !(geo.index.array instanceof Uint32Array)) geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(geo.index.array), 1))
 }
 
 export type Actor = {
@@ -38,9 +119,18 @@ export function makeActor(src: GLTF, height = 1.75): Actor {
   obj.scale.multiplyScalar(height / Math.max(0.01, box.max.y - box.min.y))
   // skinned bounds don't follow the pose, so give each part a roomy sphere from its bind
   // pose instead of switching culling off: people behind the camera then cost nothing
+  // the clone gives every part its own skeleton again: parts that share bones and bind
+  // pose (see unifySkeleton) go back to one, so it's updated and uploaded once per frame
+  let shared: THREE.Skeleton | null = null
   obj.traverse((o) => {
     const m = o as THREE.SkinnedMesh
     if (!m.isSkinnedMesh) return
+    if (!shared) shared = m.skeleton
+    else if (
+      m.skeleton.bones.every((b, i) => b === shared!.bones[i]) &&
+      m.skeleton.boneInverses.every((bi, i) => bi.equals(shared!.boneInverses[i]))
+    )
+      m.bind(shared, m.bindMatrix)
     if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere()
     m.boundingSphere = m.geometry.boundingSphere!.clone()
     m.boundingSphere.radius *= 1.6
