@@ -8,7 +8,8 @@ import * as THREE from 'three'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
 
 const FILES = ['Casual_2', 'Casual_Hoodie', 'Punk', 'Beach', 'Suit'] as const
 export type CastLib = { guests: GLTF[]; staff: GLTF }
@@ -197,4 +198,126 @@ export function addLogoPatches(a: Actor, logo: THREE.Texture) {
   a.obj.updateMatrixWorld(true)
   ;(chest as THREE.Bone).attach(front)
   ;(chest as THREE.Bone).attach(back)
+}
+
+/** Guest look for a clone of the Suit character: its own materials, recoloured so it never reads as crew. */
+export function dressGuest(a: Actor, recolor: Record<string, THREE.Color>) {
+  a.obj.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
+      const c = recolor[m.name]
+      if (!c) return m
+      const std = (m as THREE.MeshStandardMaterial).clone()
+      std.color.copy(c)
+      std.emissive?.set(0)
+      return std
+    })
+    mesh.material = Array.isArray(mesh.material) ? mats : mats[0]
+  })
+}
+
+export type CrowdBody = {
+  /** plain (non-skinned) geometry, colours baked in as vertex colours, about 1.75 m tall, facing +z */
+  geo: THREE.BufferGeometry
+  /** the raised hand (for a phone), in the same space */
+  hand: THREE.Vector3
+}
+
+const texPixels = new WeakMap<object, ImageData>()
+function pixels(tex: THREE.Texture): ImageData | null {
+  const img = tex.image as CanvasImageSource & { width: number; height: number }
+  if (!img?.width) return null
+  let d = texPixels.get(img)
+  if (!d) {
+    const c = document.createElement('canvas')
+    c.width = img.width
+    c.height = img.height
+    const g = c.getContext('2d', { willReadFrequently: true })!
+    g.drawImage(img, 0, 0)
+    d = g.getImageData(0, 0, c.width, c.height)
+    texPixels.set(img, d)
+  }
+  return d
+}
+
+/**
+ * A still copy of a character held in one frame of a clip, for the far crowd: the pose is
+ * baked into the vertices, the colours into vertex colours (so every body shares one
+ * material), and the mesh is simplified to `ratio` of its triangles — at crowd distance
+ * the difference doesn't show, and a thousand of them stay cheap to draw.
+ */
+export async function bakeBody(src: GLTF, clip: string, at: number, ratio: number, recolor: Record<string, THREE.Color> = {}): Promise<CrowdBody> {
+  const a = makeActor(src, 1.75)
+  const action = a.actions[clip]
+  if (action) {
+    action.play()
+    action.time = at * action.getClip().duration
+  }
+  a.mixer.update(0)
+  a.obj.updateMatrixWorld(true)
+
+  const pos: number[] = []
+  const col: number[] = []
+  const idx: number[] = []
+  const v = new THREE.Vector3()
+  const c = new THREE.Color()
+  a.obj.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh) return
+    const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial
+    const geo = m.geometry
+    const p = geo.attributes.position
+    const uv = geo.attributes.uv
+    const px = mat.map && uv ? pixels(mat.map) : null
+    const base = pos.length / 3
+    for (let i = 0; i < p.count; i++) {
+      m.getVertexPosition(i, v)
+      v.applyMatrix4(m.matrixWorld)
+      pos.push(v.x, v.y, v.z)
+      if (recolor[mat.name]) c.copy(recolor[mat.name])
+      else if (px) {
+        const x = Math.min(px.width - 1, Math.floor((((uv.getX(i) % 1) + 1) % 1) * px.width))
+        const y = Math.min(px.height - 1, Math.floor((((uv.getY(i) % 1) + 1) % 1) * px.height))
+        const o4 = (y * px.width + x) * 4
+        c.setRGB(px.data[o4] / 255, px.data[o4 + 1] / 255, px.data[o4 + 2] / 255, THREE.SRGBColorSpace).multiply(mat.color)
+      } else c.copy(mat.color)
+      col.push(c.r, c.g, c.b)
+    }
+    if (geo.index) for (let i = 0; i < geo.index.count; i++) idx.push(base + geo.index.getX(i))
+    else for (let i = 0; i < p.count; i++) idx.push(base + i)
+  })
+
+  // weld first: the models are split along texture seams, which the simplifier won't
+  // collapse; with only position and colour left, most of those seams disappear
+  const raw = new THREE.BufferGeometry()
+  raw.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3))
+  raw.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3))
+  raw.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1))
+  const geo = mergeVertices(raw, 1e-4)
+  raw.dispose()
+  const P = geo.attributes.position.array as Float32Array
+  const C = geo.attributes.color.array as Float32Array
+  let I = Uint32Array.from(geo.index!.array)
+  await MeshoptSimplifier.ready
+  const target = Math.max(3, Math.floor((I.length * ratio) / 3) * 3)
+  ;[I] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, C, 3, [0.5, 0.5, 0.5], null, target, 0.03, ['Permissive'])
+  geo.setIndex(new THREE.BufferAttribute(I, 1))
+  geo.deleteAttribute('normal')
+  geo.computeVertexNormals()
+  geo.computeBoundingSphere()
+
+  // the higher wrist is the raised hand
+  const hand = new THREE.Vector3(0.2, 1.3, 0)
+  let best = -Infinity
+  a.obj.traverse((o) => {
+    if ((o as THREE.Bone).isBone && /^Wrist/.test(o.name)) {
+      o.getWorldPosition(v)
+      if (v.y > best) {
+        best = v.y
+        hand.copy(v)
+      }
+    }
+  })
+  return { geo, hand }
 }

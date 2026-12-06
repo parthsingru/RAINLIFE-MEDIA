@@ -22,7 +22,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
-import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
+import { addLogoPatches, bakeBody, dressGuest, dressStaff, loadCast, makeActor, play, type Actor, type CrowdBody } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 
@@ -299,7 +299,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   for (let z = 57; z >= 25; z -= 2) {
     box(0.06, 1.0, 0.06, metal, -1.75, 0.5, z)
     box(0.16, 0.04, 0.16, metal, -1.75, 0.02, z)
-    if (z > 25) box(0.025, 0.025, 2, glow(LIME, 0.9), -1.75, 0.92, z - 1)
+    if (z > 25) box(0.045, 0.045, 2, glow(LIME, 0.6), -1.75, 0.92, z - 1)
   }
 
   /* ------------------------------------------------------------ box office */
@@ -315,10 +315,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     wall(2.2, 2.8, 0.1, BX, 1.4, BOOTH_Z - 1.65)
     wall(2.7, 0.12, 3.9, BX - 0.05, 2.86, BOOTH_Z) // roof
     wall(1.3, 0.06, 3.9, 1.8, 2.96, BOOTH_Z) // canopy over the counter
-    box(0.04, 0.04, 3.9, glow(LIME, 1.6), 1.16, 2.94, BOOTH_Z)
+    box(0.07, 0.07, 3.9, glow(LIME, 1.15), 1.16, 2.94, BOOTH_Z)
     box(0.5, 0.06, 1.5, metal, 2.2, 1.12, BOOTH_Z) // counter
-    box(0.04, 1.0, 0.04, glow(LIME, 1.2), 2.36, 1.6, BOOTH_Z + 0.7) // window frame glow
-    box(0.04, 1.0, 0.04, glow(LIME, 1.2), 2.36, 1.6, BOOTH_Z - 0.7)
+    box(0.06, 1.0, 0.06, glow(LIME, 1.0), 2.36, 1.6, BOOTH_Z + 0.7) // window frame glow
+    box(0.06, 1.0, 0.06, glow(LIME, 1.0), 2.36, 1.6, BOOTH_Z - 0.7)
     // lit back wall with the logo, seen through the window
     const back = new THREE.Mesh(
       new THREE.PlaneGeometry(3.2, 2.6),
@@ -364,7 +364,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     const front = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.78), signMat('TICKETS  ·  WRISTBANDS'))
     front.position.set(3.0, 3.55, BOOTH_Z + 1.97)
     scene.add(front)
-    box(3.7, 0.04, 0.04, glow(LIME, 1.6), 3.0, 3.97, BOOTH_Z + 1.97)
+    box(3.7, 0.08, 0.08, glow(LIME, 1.1), 3.0, 3.97, BOOTH_Z + 1.97)
     // the same sign, facing the walkway above the window
     const over = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.52), signMat('COLLECT YOUR PASS HERE'))
     over.position.set(2.33, 2.45, BOOTH_Z)
@@ -594,37 +594,53 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const ARCH_Z = [47, 31]
   const ARCH_X = 3.6
   const ARCH_H = 7
-  const trussPts: number[] = []
-  /** an axis-aligned box truss from a to b: four chords, rungs and zig-zag diagonals */
+  // The truss is drawn as a lattice texture on its four faces, not as real thin bars: hairline
+  // tubes and 1-px lines crawl and twinkle between pixels as you walk (that was the
+  // flicker at the start). A mipmapped texture averages out with distance instead.
+  const latticeTex = canvasTex(128, 128, (g) => {
+    g.clearRect(0, 0, 128, 128)
+    // pre-blurred: soft-edged bars can't crawl between pixels as the camera moves
+    g.filter = 'blur(2px)'
+    g.strokeStyle = g.fillStyle = 'rgb(170,175,186)'
+    g.fillRect(0, 0, 11, 128) // chords along both edges
+    g.fillRect(117, 0, 11, 128)
+    g.fillRect(0, 0, 128, 7) // rung
+    g.lineWidth = 7
+    g.beginPath()
+    g.moveTo(8, 4)
+    g.lineTo(120, 124)
+    g.stroke()
+  })
+  latticeTex.wrapS = latticeTex.wrapT = THREE.RepeatWrapping
+  const lat = { pos: [] as number[], uv: [] as number[], idx: [] as number[] }
+  /** an axis-aligned box truss from a to b, section s */
   const truss = (a: THREE.Vector3, b: THREE.Vector3, s = 0.42) => {
     const dir = b.clone().sub(a)
-    const len = dir.length()
+    const bays = dir.length() / s
     dir.normalize()
     const u = Math.abs(dir.y) > 0.9 ? v3(1, 0, 0) : v3(0, 1, 0)
     const w = dir.clone().cross(u).normalize()
-    const corners = [
-      [1, 1],
-      [-1, 1],
-      [-1, -1],
-      [1, -1],
-    ].map(([p, q]) => u.clone().multiplyScalar((p * s) / 2).addScaledVector(w, (q * s) / 2))
-    const n = Math.max(1, Math.round(len / s))
-    const at = (i: number, k: number) => a.clone().addScaledVector(dir, (len * i) / n).add(corners[k % 4])
-    const seg = (p: THREE.Vector3, q: THREE.Vector3) => trussPts.push(p.x, p.y, p.z, q.x, q.y, q.z)
-    for (let k = 0; k < 4; k++) {
-      // chords are solid tube (thin boxes), so they still read up close
-      const c0 = at(0, k)
-      const c1 = at(n, k)
-      const mid = c0.clone().add(c1).multiplyScalar(0.5)
-      const ext = c1.clone().sub(c0)
-      box(Math.max(0.045, Math.abs(ext.x)), Math.max(0.045, Math.abs(ext.y)), Math.max(0.045, Math.abs(ext.z)), trussSteel, mid.x, mid.y, mid.z)
-      for (let i = 0; i <= n; i++) {
-        seg(at(i, k), at(i, k + 1))
-        if (i < n) seg(at(i, k + (i % 2)), at(i + 1, k + 1 - (i % 2)))
+    for (const [off, span] of [
+      [u, w],
+      [u.clone().negate(), w],
+      [w, u],
+      [w.clone().negate(), u],
+    ]) {
+      const o = off.clone().multiplyScalar(s / 2)
+      const h = span.clone().multiplyScalar(s / 2)
+      const base = lat.pos.length / 3
+      for (const [p, cu, cv] of [
+        [a.clone().add(o).sub(h), 0, 0],
+        [a.clone().add(o).add(h), 1, 0],
+        [b.clone().add(o).add(h), 1, bays],
+        [b.clone().add(o).sub(h), 0, bays],
+      ] as [THREE.Vector3, number, number][]) {
+        lat.pos.push(p.x, p.y, p.z)
+        lat.uv.push(cu, cv)
       }
+      lat.idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
     }
   }
-  const trussSteel = new THREE.MeshStandardMaterial({ color: 0x8a8f99, metalness: 0.7, roughness: 0.35 })
   for (const z of ARCH_Z) {
     for (const sx of [-1, 1]) {
       truss(v3(sx * ARCH_X, 0, z), v3(sx * ARCH_X, ARCH_H - 0.21, z))
@@ -633,9 +649,16 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     }
   }
   truss(v3(-ARCH_X + 0.3, ARCH_H, ARCH_Z[0]), v3(ARCH_X - 0.3, ARCH_H, ARCH_Z[0]))
-  const trussGeo = new THREE.BufferGeometry()
-  trussGeo.setAttribute('position', new THREE.Float32BufferAttribute(trussPts, 3))
-  scene.add(new THREE.LineSegments(trussGeo, new THREE.LineBasicMaterial({ color: 0x6d727c })))
+  const latGeo = new THREE.BufferGeometry()
+  latGeo.setAttribute('position', new THREE.Float32BufferAttribute(lat.pos, 3))
+  latGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lat.uv, 2))
+  latGeo.setIndex(lat.idx)
+  scene.add(
+    new THREE.Mesh(
+      latGeo,
+      new THREE.MeshBasicMaterial({ map: latticeTex, color: new THREE.Color(0.2, 0.21, 0.23), transparent: true, side: THREE.DoubleSide, depthWrite: false }),
+    ),
+  )
 
   // moving heads hung under the headers: left one lights the right of the path and vice
   // versa, so the beams cross above head height and never sweep through the camera
@@ -676,19 +699,20 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       varying vec2 vUv; varying float vDepth;
       float h1(float x){ return fract(sin(x * 91.7) * 43758.5453); }
       void main(){
-        vec2 grid = vec2(36.0, 64.0);
+        vec2 grid = vec2(16.0, 64.0);
         vec2 cell = floor(vUv * grid);
         // rain: each column has a drop falling at its own speed, trailing a fading streak
         float sp = 0.25 + 0.5 * h1(cell.x);
         float head = fract(-uTime * sp * 0.35 + h1(cell.x + 7.0));
         float d = fract(vUv.y - head);
-        float rain = smoothstep(0.35, 0.0, d) * step(0.35, h1(cell.x + 3.0));
+        // soft at both ends (a hard leading edge sparkled as it slid down the pixels)
+        float rain = smoothstep(0.35, 0.03, d) * smoothstep(1.0, 0.97, d) * step(0.35, h1(cell.x + 3.0));
+        rain *= smoothstep(0.5, 0.12, abs(fract(vUv.x * grid.x) - 0.5)); // soft-edged streaks
         // a slow sweep of light down the panel
         float sweep = exp(-pow((fract(vUv.y + uTime * 0.12) - 0.5) * 6.0, 2.0)) * 0.35;
         vec3 c = vec3(0.725, 0.953, 0.416) * (rain * 0.9 + sweep) + vec3(0.012, 0.014, 0.012);
-        // LED pixel pitch
-        vec2 f = fract(vUv * grid) - 0.5;
-        c *= smoothstep(0.5, 0.32, max(abs(f.x), abs(f.y)));
+        // (no LED pixel-pitch grid: walking toward it, a fine grid turns into a crawling
+        // moire, which read as flicker)
         // the original logo, as-is, framed on its wordmark, centred across the panel
         vec2 lp = (vUv - vec2(0.5, 0.56)) / vec2(0.84, 0.84 * 135.0 / 402.0 * 36.0 / 64.0 * 1.75) + 0.5;
         if (lp.x > 0.0 && lp.x < 1.0 && lp.y > 0.0 && lp.y < 1.0) {
@@ -713,7 +737,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   // cold-spark fountains: at both arches and either side of the gate
   const SPARK_SRC = [v3(-3.0, 0.15, 47.7), v3(3.0, 0.15, 47.7), v3(-3.0, 0.15, 23.4), v3(3.0, 0.15, 23.4)]
   for (const s of SPARK_SRC) box(0.34, 0.3, 0.34, matte, s.x, 0.15, s.z)
-  const SPARKS = mobile ? 280 : 720
+  const SPARKS = mobile ? 220 : 480
   const spPos = new Float32Array(SPARKS * 3)
   const spVel = new Float32Array(SPARKS * 3)
   const spCol = new Float32Array(SPARKS * 3)
@@ -723,7 +747,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   spGeo.setAttribute('color', new THREE.BufferAttribute(spCol, 3))
   const sparks = new THREE.Points(
     spGeo,
-    new THREE.PointsMaterial({ size: 0.09, map: halo, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    new THREE.PointsMaterial({ size: 0.16, map: halo, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
   )
   sparks.frustumCulled = false
   scene.add(sparks)
@@ -773,7 +797,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       spPos[o] += spVel[o] * dt
       spPos[o + 1] = Math.max(0.02, spPos[o + 1] + spVel[o + 1] * dt)
       spPos[o + 2] += spVel[o + 2] * dt
-      const b = Math.min(1, spLife[i] * 2.2) * 1.6
+      const b = Math.min(1, spLife[i] * 1.6) * 0.7
       spCol[o] = b
       spCol[o + 1] = b * 0.8
       spCol[o + 2] = b * 0.5
@@ -850,7 +874,7 @@ varying float vLaserFade;`)
   const armGeo = new THREE.CapsuleGeometry(0.045, 0.55, 3, 6)
   armGeo.translate(0, 0.3, 0)
   const crowdMat = new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 0.8, metalness: 0.15 })
-  type Person = { x: number; z: number; ph: number; s: number; arms: number; phone: boolean; jump: number; actor?: Actor }
+  type Person = { x: number; z: number; ph: number; s: number; arms: number; phone: boolean; jump: number; ry: number; v: number; slot: number; actor?: Actor }
   const people: Person[] = []
   for (let i = 0; i < N; i++) {
     const z = -34 + Math.pow(Math.random(), 1.35) * 27 // denser near the stage
@@ -863,6 +887,9 @@ varying float vLaserFade;`)
       arms: r < 0.2 ? 2 : r < 0.55 ? 1 : 0,
       phone: Math.random() < 0.06,
       jump: rnd(0.04, 0.16),
+      ry: Math.PI + rnd(-0.35, 0.35), // facing the stage (the models face +z)
+      v: 0,
+      slot: 0,
     })
   }
   const crowd = new THREE.InstancedMesh(personGeo, crowdMat, N)
@@ -936,8 +963,42 @@ varying float vLaserFade;`)
   const crowdActors: Actor[] = []
   const staffActors: Actor[] = []
   let crewActor: Actor | null = null
+  // the Suit character also comes to the show as a guest: charcoal suit, violet tie
+  const GUEST_SUIT = { Suit: new THREE.Color(0x24262d), Tie: VIOLET.clone() }
+  let bodyMeshes: THREE.InstancedMesh[] | null = null
+  let bodyHands: THREE.Vector3[] = []
   if (cast) {
     dressStaff(cast.staff, LIME)
+    // every character you supplied is in the crowd: all five, in turn
+    const crowdSrc = [...cast.guests, cast.staff]
+    const SUIT = crowdSrc.length - 1
+    // the far crowd: each character baked as a still body in two poses (standing, and an
+    // arm up waving), drawn instanced. Everyone with a phone or raised arms gets the wave.
+    try {
+      const ratio = mobile ? 0.12 : 0.2
+      const baked: CrowdBody[] = []
+      for (let c = 0; c < crowdSrc.length; c++) {
+        const recolor = c === SUIT ? GUEST_SUIT : {}
+        baked.push(await bakeBody(crowdSrc[c], c % 2 ? 'Idle' : 'Idle_Neutral', 0.35, ratio, recolor))
+        baked.push(await bakeBody(crowdSrc[c], 'Wave', 0.3, ratio, recolor))
+      }
+      const counts = baked.map(() => 0)
+      people.forEach((p, i) => {
+        p.v = (i % crowdSrc.length) * 2 + (p.arms > 0 || p.phone ? 1 : 0)
+        p.slot = counts[p.v]++
+      })
+      const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 })
+      bodyMeshes = baked.map((b, k) => {
+        const im = new THREE.InstancedMesh(b.geo, bodyMat, Math.max(1, counts[k]))
+        im.frustumCulled = false
+        scene.add(im)
+        return im
+      })
+      bodyHands = baked.map((b) => b.hand)
+      crowd.visible = arms.visible = false
+    } catch {
+      bodyMeshes = null // keep the silhouettes
+    }
     const K = mobile ? 16 : 48
     const near = people
       .map((p, i) => ({ i, d: Math.hypot(p.x, p.z + 4.6) }))
@@ -945,7 +1006,9 @@ varying float vLaserFade;`)
       .slice(0, K)
     near.forEach(({ i }, n) => {
       const p = people[i]
-      const a = makeActor(cast.guests[n % 4], 1.75 * p.s)
+      const c = n % crowdSrc.length
+      const a = makeActor(crowdSrc[c], 1.75 * p.s)
+      if (c === SUIT) dressGuest(a, GUEST_SUIT)
       a.obj.position.set(p.x, 0, p.z)
       a.obj.rotation.y = Math.PI + rnd(-0.3, 0.3) // facing the stage (models face +z)
       play(a, p.arms > 0 ? 'Wave' : n % 2 ? 'Idle' : 'Idle_Neutral', { offset: rnd(0, 3), speed: rnd(0.9, 1.15) })
@@ -1045,7 +1108,8 @@ varying float vLaserFade;`)
   const placeCamera = (intro: number, out: THREE.Vector3) => {
     if (intro < BOX_AT) {
       const k = intro / BOX_AT
-      const u = 1 - (1 - k) * (1 - k) // arrive mid-stride, slow to a stop at the window
+      // already walking at the start (a brisk pace, not a sprint), easing to a stop at the window
+      const u = 1.2 * k + 0.6 * k * k - 0.8 * k * k * k
       approachPath.getPointAt(u, out)
       return u * approachLen
     }
@@ -1370,6 +1434,10 @@ varying float vLaserFade;`)
     }
   }
 
+  let lastWalked = 0
+  let bodiesWereOn = true
+  let walkSpeed = 0
+  let stepPh = 0
   const frame = (t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }) => {
     if (import.meta.env.DEV) Object.assign(window, { __three: { frame, scene, camera } }) // dev-only inspection hook
     const intro = clamp01(input.intro)
@@ -1468,9 +1536,16 @@ varying float vLaserFade;`)
     // standing still at the window and once settled in the crowd
     const atWindow = sstep(BOX_AT - 0.04, BOX_AT, intro) * (1 - sstep(BOX_END, BOX_END + 0.04, intro))
     const walking = (1 - atWindow) * (1 - sstep(0.9, 0.98, intro))
-    const stepPh = walked * 2.3
-    camPos.y += Math.abs(Math.sin(stepPh)) * 0.05 * walking - 0.025 * walking
-    camPos.x += Math.sin(stepPh * 0.5) * 0.03 * walking
+    // head bob: a smooth sway at a real walking cadence, as big as the pace. (It used to
+    // follow distance with a sharp |sin| bounce, and at the start's speed that jolted the
+    // whole view up and down ~5 times a second: the flicker at the start of the intro.)
+    const rawSpeed = dt > 0 ? Math.min(6, Math.abs(walked - lastWalked) / dt) : 0
+    lastWalked = walked
+    walkSpeed = lerp(walkSpeed, rawSpeed, Math.min(1, dt * 4))
+    const pace = Math.min(1, walkSpeed / 1.4)
+    stepPh += dt * Math.PI * 2 * (0.85 + 0.12 * Math.min(walkSpeed, 4))
+    camPos.y += Math.sin(stepPh * 2) * 0.018 * walking * pace
+    camPos.x += Math.sin(stepPh) * 0.02 * walking * pace
     // idle breathing while you wait at the counter
     camPos.y += Math.sin(t * 1.6) * 0.006 * atWindow
     // gaze: up at the banners and gate, level in the tunnel, then the stage
@@ -1503,14 +1578,14 @@ varying float vLaserFade;`)
     ;(scene.fog as THREE.FogExp2).density = FOG_D * (1 - 0.7 * drone)
     camera.position.copy(camPos)
     camera.lookAt(look)
-    camera.rotateZ(Math.sin(stepPh * 0.5) * 0.004 * walking + Math.sin(t * 0.4) * 0.025 * drone)
+    camera.rotateZ(Math.sin(stepPh) * 0.003 * walking * pace + Math.sin(t * 0.4) * 0.025 * drone)
     sky.position.copy(camPos)
 
     /* your pass: handed through the window, held, scanned, put away */
     const hp = clamp01((intro - BOX_AT) / (BOX_END - BOX_AT))
     const sway = (k: THREE.Object3D) => {
       k.position.x += Math.sin(t * 1.3) * 0.003
-      k.position.y += Math.sin(t * 1.7) * 0.002 + Math.abs(Math.sin(stepPh)) * 0.006 * walking
+      k.position.y += Math.sin(t * 1.7) * 0.002 + (0.5 + 0.5 * Math.sin(stepPh * 2)) * 0.005 * walking * pace
     }
     // ticket: slides across the counter toward you, you lift it to read, then pocket it
     ticket.visible = intro > BOX_AT + 0.02 && intro < SCAN_AT && intro < 1
@@ -1722,6 +1797,14 @@ varying float vLaserFade;`)
       actorsWereOn = actorsOn
       for (const ca of crowdActors) ca.obj.visible = actorsOn
     }
+    // the modelled bodies inside the venue and from the drone; from the street, where the
+    // crowd is a dark glimpse through the tunnel, the light silhouettes do
+    const bodiesOn = !!bodyMeshes && (actorsOn || drone > 0)
+    if (bodyMeshes && bodiesOn !== bodiesWereOn) {
+      bodiesWereOn = bodiesOn
+      for (const bm of bodyMeshes) bm.visible = bodiesOn
+      crowd.visible = arms.visible = !bodiesOn
+    }
     frameNo++
     let a = 0
     let ph = 0
@@ -1729,6 +1812,26 @@ varying float vLaserFade;`)
     for (let i = 0; i < N; i++) {
       const p = people[i]
       const bounce = Math.pow(Math.abs(Math.sin(beat * Math.PI + p.ph * 0.15)), 3) * p.jump * hype
+      if (bodyMeshes && bodiesOn) {
+        const bm = bodyMeshes[p.v]
+        if (p.actor && actorsOn) {
+          p.actor.obj.position.y = bounce * 0.6
+          if (inArena && (i + frameNo) % 2 === 0) p.actor.mixer.update(dt * 2)
+          bm.setMatrixAt(p.slot, m4.compose(zero, q4.identity(), zero))
+          continue
+        }
+        e4.set(0, p.ry, 0)
+        q4.setFromEuler(e4)
+        vv.set(p.x, bounce, p.z)
+        vs.set(p.s, p.s, p.s)
+        m4.compose(vv, q4, vs)
+        bm.setMatrixAt(p.slot, m4)
+        if (p.phone) {
+          vv.copy(bodyHands[p.v]).applyMatrix4(m4)
+          phones.setMatrixAt(ph++, m4.compose(vv, q4.identity(), one))
+        }
+        continue
+      }
       if (p.actor && actorsOn) {
         // a modelled person: animation from the clip, plus the same bounce on the beat
         p.actor.obj.position.y = bounce * 0.6
@@ -1758,6 +1861,7 @@ varying float vLaserFade;`)
     }
     for (; ph < phones.count; ph++) phones.setMatrixAt(ph, m4.compose(zero, q4.identity(), zero))
     crowd.instanceMatrix.needsUpdate = true
+    if (bodyMeshes && bodiesOn) for (const bm of bodyMeshes) bm.instanceMatrix.needsUpdate = true
     arms.instanceMatrix.needsUpdate = true
     phones.instanceMatrix.needsUpdate = true
 
@@ -1835,11 +1939,14 @@ varying float vLaserFade;`)
     }
     // hysteresis: step down after 2 s of slow frames, back up only after 10 s of fast ones,
     // and stop stepping up once it has had to step down twice (no resolution see-saw)
-    if (slowFor > 2 && dpr > MIN_DPR) {
+    // a resolution change is a visible jump in sharpness: during the walk-in only step down
+    // when frames have been slow for a good while, and never step back up until it's over
+    const walkingIn = intro > 0 && intro < 1
+    if (slowFor > (walkingIn ? 3.5 : 2) && dpr > MIN_DPR) {
       pendingDpr = Math.max(MIN_DPR, +(dpr - 0.15).toFixed(2))
       slowFor = 0
       drops++
-    } else if (fastFor > 10 && dpr < MAX_DPR && drops < 2) {
+    } else if (!walkingIn && fastFor > 10 && dpr < MAX_DPR && drops < 2) {
       pendingDpr = Math.min(MAX_DPR, +(dpr + 0.1).toFixed(2))
       fastFor = 0
     }
@@ -1923,6 +2030,12 @@ varying float vLaserFade;`)
   // compile every shader up front so the walk-in never hitches on first sight of the stage
   resize(canvas.clientWidth || 1280, canvas.clientHeight || 720)
   renderer.compile(scene, camera)
+  // and draw the arena once while still behind the loading cover (camera at the crowd,
+  // facing the stage), so the crowd's buffers are on the GPU before the walk reaches them
+  // instead of hitching the moment it switches on in the tunnel
+  camera.position.set(0, 1.8, 0)
+  camera.lookAt(0, 3, -30)
+  renderer.render(scene, camera)
 
   return { canvas, frame, resize, dispose }
 }
