@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { windAt } from '../lib/wind'
 import { disposeOrnamentTextures, makeOrnament, type OrnamentSpec } from './ornaments'
 
 /**
@@ -403,7 +404,7 @@ export function startChristmas3D(canvas: HTMLCanvasElement, getLogo: () => HTMLE
     out.r = new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)
     out.dr = v3((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.6)
     out.v = 0.35 + Math.random() * 0.45
-    out.s = 0.1 + Math.random() * 0.14
+    out.s = 0.055 + Math.random() * 0.075
     out.sway = 0.2 + Math.random() * 0.4
     out.ph = Math.random() * 6
     return out
@@ -473,13 +474,20 @@ export function startChristmas3D(canvas: HTMLCanvasElement, getLogo: () => HTMLE
       o.g.rotation.x = Math.sin(t * o.f * 0.7 + o.ph) * o.amp * 0.4
       o.body.rotation.y = t * 0.22 + o.ph
     }
+    // wind: the flakes drift sideways with the gusts and tumble faster in them
+    const wind = windAt(t)
     flakes.forEach((f, i) => {
       f.p.y -= f.v * dt
+      f.p.x += wind * (1.4 + f.v * 1.5) * dt
       const spread = (camera.position.z - f.p.z) / camera.position.z
       if (f.p.y < -halfH * spread - 0.8) seedFlake(f, true)
-      f.r.x += f.dr.x * dt
-      f.r.y += f.dr.y * dt
-      f.r.z += f.dr.z * dt
+      const lim = halfW * spread * 1.15 + 0.6
+      if (f.p.x > lim) f.p.x -= 2 * lim
+      else if (f.p.x < -lim) f.p.x += 2 * lim
+      const spin = 1 + Math.max(0, wind) * 1.2
+      f.r.x += f.dr.x * dt * spin
+      f.r.y += f.dr.y * dt * spin
+      f.r.z += f.dr.z * dt * spin
       q.setFromEuler(f.r)
       sc.setScalar(f.s)
       m4.compose(v3(f.p.x + Math.sin(t * 0.6 + f.ph) * f.sway, f.p.y, f.p.z), q, sc)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { prefersReducedMotion } from '../lib/gsap'
+import { windAt } from '../lib/wind'
 
 /**
  * Christmas dressing.
@@ -104,7 +105,7 @@ function SnowCanvas({ density, kind, maxSize, className = '', style }: { density
       return {
         x: Math.random() * w,
         y: y ?? Math.random() * h,
-        s: crys ? maxSize * (0.45 + depth * 0.55) : 1.2 + depth * 2.4,
+        s: crys ? maxSize * (0.45 + depth * 0.55) : 0.7 + depth * 1.5,
         v: 12 + depth * 30,
         a: 0.35 + depth * 0.5,
         sway: 6 + Math.random() * 20,
@@ -148,8 +149,13 @@ function SnowCanvas({ density, kind, maxSize, className = '', style }: { density
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
+      // blown sideways by the same gusting wind as the 3D snowflakes
+      const wind = windAt(now / 1000)
       flakes.forEach((f, i) => {
         f.y += f.v * dt
+        f.x += wind * (22 + f.v * 1.6) * dt
+        if (f.x > w + 24) f.x -= w + 48
+        else if (f.x < -24) f.x += w + 48
         if (f.y - f.s > h) flakes[i] = make(-f.s)
       })
       draw(now / 1000)
