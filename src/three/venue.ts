@@ -567,7 +567,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
       }
       float fbm(vec2 q) { float v = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { v += a * noise(q); q = q * 2.02 + 3.1; a *= 0.5; } return v; }
-      vec3 clip(int i, vec2 p, float t) {
+      vec3 psy(int i, vec2 p, float t) {
         float r = length(p);
         float a = atan(p.y, p.x);
         if (i == 0) {
@@ -599,6 +599,45 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         float glowc = 0.5 + 0.5 * sp;
         return pal(r * 0.5 - t * 0.07 + a * 0.159) * (0.25 + 0.75 * smoothstep(0.15, 0.95, glowc)) * smoothstep(0.0, 0.12, r);
       }
+      // abyss: an original cold, cinematic look for the big drops: a dark indigo void,
+      // slow light rays from a breathing core and glowing blue-white tendrils drifting
+      // through it. Mood only; nothing is copied from any show
+      vec3 abyss(vec2 p, float t) {
+        vec2 c = p - vec2(0.0, 0.04);
+        float r = length(c);
+        float a = atan(c.y, c.x);
+        vec3 col = mix(vec3(0.004, 0.006, 0.03), vec3(0.015, 0.02, 0.09), smoothstep(0.6, -0.5, p.y));
+        // rays: noise around the circle (seamless) sets which directions shine
+        vec2 ring = vec2(cos(a), sin(a)) * 2.2;
+        float rn = fbm(ring + vec2(t * 0.06, -t * 0.04));
+        float rays = smoothstep(0.48, 0.78, rn) * exp(-r * 1.3) * smoothstep(0.02, 0.2, r);
+        col += vec3(0.16, 0.26, 0.95) * rays * 1.1;
+        // tendrils: thin glowing contours of slowly warped noise
+        vec2 q = p * 1.8;
+        vec2 w = vec2(fbm(q + vec2(0.0, t * 0.07)), fbm(q + vec2(4.1, -t * 0.05)));
+        float f = fbm(q + w * 1.6 + vec2(t * 0.03, 0.0));
+        float line = exp(-abs(f - 0.5) * 22.0);
+        float fade = smoothstep(1.25, 0.25, r);
+        col += vec3(0.35, 0.7, 1.0) * line * 0.75 * fade;
+        // the core, breathing slowly
+        float br = 0.8 + 0.2 * sin(t * 0.6);
+        col += vec3(0.7, 0.82, 1.0) * exp(-r * r * 55.0) * 0.9 * br + vec3(0.2, 0.3, 0.9) * exp(-r * 5.0) * 0.25;
+        return col;
+      }
+      // the colourful loops get squared and pushed to full saturation (pastel otherwise
+      // once the bloom spreads them); the abyss is already graded
+      vec3 clip(int i, vec2 p, float t) {
+        if (i == 4) return abyss(p, t);
+        vec3 c = psy(i, p, t);
+        c = c * c;
+        return max(c - 0.6 * min(c.r, min(c.g, c.b)), 0.0) * 1.1;
+      }
+      // the running order: the abyss between every colourful loop
+      int pick(float s) {
+        float k = mod(s, 8.0);
+        if (mod(k, 2.0) < 0.5) return 4;
+        return int(floor(k / 2.0));
+      }
       void main(){
         vec2 uv = vUv;
         vec2 p = (uv - 0.5) * vec2(uAspect, 1.0);
@@ -607,13 +646,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         float t = uTime;
         // which loop: 16 beats each, crossfading over the last two
         float slot = uBeat / 16.0;
-        int cur = int(mod(floor(slot), 4.0));
-        int nxt = int(mod(floor(slot) + 1.0, 4.0));
+        int cur = pick(floor(slot));
+        int nxt = pick(floor(slot) + 1.0);
         float x = smoothstep(14.0 / 16.0, 1.0, fract(slot));
         vec3 col = mix(clip(cur, p, t), clip(nxt, p, t), x);
-        // squared for deep, saturated colour (pastel otherwise once the bloom spreads it)
-        col = col * col;
-        col = max(col - 0.6 * min(col.r, min(col.g, col.b)), 0.0) * 1.1;
         // a gentle swell on the beat (never a flash)
         col *= 0.8 + 0.2 * pulse;
         // original logo, centred, at its own aspect ratio
