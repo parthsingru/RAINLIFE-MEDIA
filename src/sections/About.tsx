@@ -175,7 +175,7 @@ export default function About({ ready }: { ready: boolean }) {
               caption: 'Winter Yard Festival, Santa is coming, 26 & 27 Dec',
             },
           ].map((c, i) => (
-            <figure key={c.file} data-reveal data-delay={String(0.1 + i * 0.12)} className={`md:col-span-4 ${i === 1 ? 'md:mt-28' : ''}`}>
+            <figure key={c.file} id={c.file === 'winteryard-santa' ? 'winteryard' : undefined} data-reveal data-delay={String(0.1 + i * 0.12)} className={`md:col-span-4 ${i === 1 ? 'md:mt-28' : ''}`}>
               <ShowClip
                 src={`${import.meta.env.BASE_URL}img/ideas/${c.file}.mp4`}
                 poster={`${import.meta.env.BASE_URL}img/ideas/${c.file}-poster.webp`}

@@ -5,6 +5,7 @@ import Intro from './components/Intro'
 import Nav from './components/Nav'
 import Cursor from './components/Cursor'
 import SoundToggle from './components/SoundToggle'
+import Countdown from './components/Countdown'
 import Hero from './sections/Hero'
 import About from './sections/About'
 import Expertise from './sections/Expertise'
@@ -35,6 +36,7 @@ export default function App() {
       <Intro onDone={onIntroDone} />
       <Cursor />
       <SoundToggle />
+      <Countdown ready={ready} />
       <Nav ready={ready} />
       <main id="main">
         <Hero ready={ready} />
