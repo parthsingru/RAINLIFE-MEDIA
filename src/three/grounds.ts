@@ -14,6 +14,10 @@
  */
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { Reflector } from 'three/addons/objects/Reflector.js'
+
+/** objects on this layer are the only ones drawn into the lake's reflection */
+export const REFLECT_LAYER = 2
 
 type Opts = { mobile: boolean; halo: THREE.Texture; textures: THREE.Texture[] }
 
@@ -377,6 +381,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   }
   const cityMesh = boxes(city)
   ;(cityMesh.material as THREE.MeshBasicMaterial).fog = false
+  cityMesh.layers.enable(REFLECT_LAYER)
   const cityGeo = new THREE.BufferGeometry()
   cityGeo.setAttribute('position', new THREE.Float32BufferAttribute(cityLights, 3))
   cityGeo.setAttribute('color', new THREE.Float32BufferAttribute(cityCol, 3))
@@ -391,7 +396,90 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     fog: false,
   })
   const cityPts = new THREE.Points(cityGeo, cityMat)
+  cityPts.layers.enable(REFLECT_LAYER)
   root.add(cityPts)
+
+  /* ---------------------------------------------------------------- lake */
+  // behind the venue: a real mirror (low-res reflection render, only while the drone is
+  // up) so the fireworks, the wheel and the city double in the water. Wobbly shoreline and
+  // ripples are done in the shader; the reflection is distorted into soft vertical streaks.
+  const LAKE = { x: 0, z: -132, rx: 150, rz: 58 }
+  const lake = new Reflector(new THREE.PlaneGeometry(LAKE.rx * 2.2, LAKE.rz * 2.2), {
+    textureWidth: mobile ? 512 : 768,
+    textureHeight: mobile ? 256 : 384,
+    clipBias: 0.003,
+    multisample: 0,
+    shader: {
+      name: 'Lake',
+      uniforms: {
+        color: { value: null },
+        tDiffuse: { value: null },
+        textureMatrix: { value: null },
+        uTime: { value: 0 },
+        uFogCol: { value: new THREE.Color() },
+        uFogD: { value: 0 },
+        uShape: { value: new THREE.Vector4(LAKE.x, LAKE.z, LAKE.rx, LAKE.rz) },
+      },
+      vertexShader: /* glsl */ `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW; varying float vDepth;
+        void main(){
+          vUv = textureMatrix * vec4(position, 1.0);
+          vW = (modelMatrix * vec4(position, 1.0)).xyz;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vDepth = -mv.z;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `uniform vec3 color; uniform sampler2D tDiffuse; uniform float uTime;
+        uniform vec3 uFogCol; uniform float uFogD; uniform vec4 uShape;
+        varying vec4 vUv; varying vec3 vW; varying float vDepth;
+        void main(){
+          vec2 q = (vW.xz - uShape.xy) / uShape.zw;
+          float a = atan(q.y, q.x);
+          float r = 1.0 + 0.08 * sin(3.0 * a + 0.6) + 0.05 * sin(7.0 * a + 2.1) + 0.02 * sin(13.0 * a);
+          float d = length(q) / r;
+          if (d > 1.0) discard;
+          float shore = smoothstep(1.0, 0.94, d);
+          vec2 rip = vec2(
+            sin(vW.x * 0.31 + uTime * 0.7) + sin(vW.z * 1.3 - uTime * 1.2 + vW.x * 0.2),
+            cos(vW.z * 0.8 + uTime * 0.9) + sin(vW.x * 0.9 - uTime * 0.5 + vW.z * 0.4));
+          vec4 uv = vUv;
+          uv.xy += vec2(rip.x * 0.0015, rip.y * 0.011) * uv.w;
+          vec3 refl = texture2DProj(tDiffuse, uv).rgb;
+          vec3 c = vec3(0.004, 0.007, 0.014) + refl * color;
+          c = mix(uFogCol, c, exp(-uFogD * uFogD * vDepth * vDepth));
+          gl_FragColor = vec4(c, shore);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    },
+  })
+  lake.rotation.x = -Math.PI / 2
+  lake.position.set(LAKE.x, 0.2, LAKE.z)
+  const lakeMat = lake.material as THREE.ShaderMaterial
+  lakeMat.transparent = true
+  // a strong mirror: at this grazing angle water reflects most of the night sky and lights
+  lakeMat.uniforms.color.value.setScalar(2.6)
+  lake.visible = false
+  root.add(lake)
+  // the reflection pass draws only what can actually land in the water from up here
+  // (sky, city, shore lights, fireworks): a fraction of the full scene's cost
+  const lakeBefore = lake.onBeforeRender
+  lake.onBeforeRender = function (renderer, sc, cam, ...rest) {
+    lake.getReflectionCamera(cam).layers.set(REFLECT_LAYER)
+    lakeBefore.call(this, renderer, sc, cam, ...rest)
+  }
+  // lamps around the shore: their light streaks across the water
+  {
+    const n = mobile ? 30 : 52
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rnd(-0.03, 0.03)
+      const r = (1 + 0.08 * Math.sin(3 * a + 0.6) + 0.05 * Math.sin(7 * a + 2.1) + 0.02 * Math.sin(13 * a)) * 1.035
+      const x = LAKE.x + Math.cos(a) * LAKE.rx * r
+      const z = LAKE.z + Math.sin(a) * LAKE.rz * r
+      if (z > -70) continue // the near shore sits behind the fence
+      solid.push({ x, y: 2, z, w: 0.14, h: 4, d: 0.14, c: grey(0.05) })
+      light(x, 4.1, z, i % 7 === 0 ? WHITE : WARM, 1.6)
+    }
+  }
 
   /* -------------------------------------------------- assemble the meshes */
   boxes(solid)
@@ -435,6 +523,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     }),
   )
   lightPts.frustumCulled = false
+  lightPts.layers.enable(REFLECT_LAYER)
   root.add(lightPts)
 
   /* -------------------------------------------------------------- update */
@@ -449,6 +538,14 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   const update = (t: number, dt: number, aerial: number) => {
     cityPts.visible = cityMesh.visible = aerial > 0.01
     cityMat.color.setScalar(Math.min(1, aerial * 1.6))
+    // the mirror costs a second render: only while you can see it
+    lake.visible = aerial > 0.02
+    if (lake.visible) {
+      const fog = scene.fog as THREE.FogExp2
+      lakeMat.uniforms.uTime.value = t
+      lakeMat.uniforms.uFogCol.value.copy(fog.color)
+      lakeMat.uniforms.uFogD.value = fog.density
+    }
 
     // Ferris wheel: turns slowly, a colour chase runs around the rim
     wheelA += dt * 0.09
@@ -515,5 +612,5 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     lightGeo.attributes.color.needsUpdate = true
   }
 
-  return { update }
+  return { update, dispose: () => lake.dispose() }
 }

@@ -24,7 +24,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
-import { buildGrounds } from './grounds'
+import { buildGrounds, REFLECT_LAYER } from './grounds'
 
 export type VenueInput = { intro: number; scroll: number; drone?: number }
 export type Venue = {
@@ -127,6 +127,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   })
   const sky = new THREE.Mesh(new THREE.SphereGeometry(450, 32, 16), skyMat)
   sky.frustumCulled = false
+  sky.layers.enable(REFLECT_LAYER)
   scene.add(sky)
 
   /* --------------------------------------------------------------- ground */
@@ -975,6 +976,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     }),
   )
   fireworks.frustumCulled = false
+  fireworks.layers.enable(REFLECT_LAYER)
   scene.add(fireworks)
   const FW_COLORS = [LIME, WHITE, VIOLET, new THREE.Color('#ffd27a')]
   const fwSlot = () => {
@@ -1606,6 +1608,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       else mat?.dispose()
     })
     textures.forEach((t) => t.dispose())
+    grounds.dispose()
     composer?.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
