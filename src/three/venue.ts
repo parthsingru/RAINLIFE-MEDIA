@@ -26,6 +26,7 @@ import { testFlags } from '../lib/testflags'
 import { addHeadphones, addLogoPatches, bakeBody, dressGuest, dressStaff, dressStaffF, loadCast, makeActor, play, type Actor, type CrowdBody } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
+import { buildSky } from './sky'
 
 export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number }
 export type Venue = {
@@ -130,6 +131,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   sky.frustumCulled = false
   sky.layers.enable(REFLECT_LAYER)
   scene.add(sky)
+  // stars, the moon and drifting clouds, in 3D
+  const skyFx = buildSky(scene, mobile, REFLECT_LAYER)
+  const skyGlow = new THREE.Color()
 
   /* --------------------------------------------------------------- ground */
   const POOLS = 20
@@ -2130,6 +2134,9 @@ varying float vLaserFade;`)
     groundMat.uniforms.uWall.value.copy(sectionColor).multiplyScalar(wallE * (0.6 + 0.4 * pulse) + flash * 0.4)
     // from the air the whole view faces the stage, so its sky glow would wash the horizon
     skyMat.uniforms.uGlow.value.copy(sectionColor).multiplyScalar(0.12 * energy * (1 - 0.85 * air))
+    // the sky clears up in the air and hazes over in the build and the white-out
+    skyGlow.copy(sectionColor).multiplyScalar(0.1 * energy)
+    skyFx.update(t, dt, camPos, skyGlow, clamp01(1 - 0.9 * hazeFlood - 0.4 * build))
     washA.color.copy(sectionColor)
     washA.intensity = 60 * energy * (0.7 + 0.3 * pulse)
     washB.color.copy(VIOLET).lerp(WHITE, flood)
@@ -2445,6 +2452,7 @@ varying float vLaserFade;`)
     })
     textures.forEach((t) => t.dispose())
     grounds.dispose()
+    skyFx.dispose()
     if (ledVideo.el) {
       ledVideo.el.pause()
       ledVideo.el.removeAttribute('src')
