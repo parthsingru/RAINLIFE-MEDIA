@@ -12,6 +12,7 @@ import Countdown from './components/Countdown'
 import BeatGlow from './components/BeatGlow'
 import Hero from './sections/Hero'
 import HomeJourney from './components/HomeJourney'
+import PageTransition from './components/PageTransition'
 import About from './sections/About'
 import Expertise from './sections/Expertise'
 import Manifesto from './sections/Manifesto'
@@ -92,6 +93,7 @@ export default function App() {
     <>
       {homeSeen && <Intro onDone={onIntroDone} />}
       {testFlags.monitor && <FrameMonitor />}
+      <PageTransition route={route} />
       <Cursor />
       <SoundToggle />
       <Countdown ready={ready} />
