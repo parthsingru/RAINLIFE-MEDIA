@@ -3,6 +3,7 @@ import { gsap, osPrefersReducedMotion, prefersReducedMotion, setReducedMotion } 
 import { startScroll, stopScroll } from '../lib/scroll'
 import { venueInput, venueMeta, venueRun, whenVenue } from '../lib/venue'
 import { playSoundtrack, probeSoundtrack, scanBeep } from '../lib/soundtrack'
+import { FairyLights, SantaCap, Snowfall, SnowDrift, Snowman } from './Christmas'
 import Logo from './Logo'
 import { testFlags } from '../lib/testflags'
 
@@ -253,9 +254,16 @@ export default function Intro({ onDone }: { onDone: () => void }) {
 
       {/* cover: shown while the venue loads (and for the no-WebGL fallback) */}
       <div data-cover className="grain absolute inset-0 grid place-items-center bg-ink">
+        {/* Christmas dressing: fairy lights, a snow drift with a snowman, falling snow */}
+        {/* (kept clear of the letterbox bars, which cover the top and bottom 9-11vh) */}
+        <FairyLights sag={30} count={24} className="top-[9vh] opacity-90 md:top-[11vh]" />
+        <FairyLights sag={52} count={18} className="top-[9vh] opacity-70 md:top-[11vh]" />
+        <SnowDrift className="bottom-[9vh] h-[9vh] md:bottom-[11vh]" />
+        <Snowman className="bottom-[12vh] right-[6vw] h-[min(28vh,240px)] w-auto md:bottom-[14vh]" />
         <div className="relative flex flex-col items-center">
-          <div data-logo>
+          <div data-logo className="relative">
             <Logo className="w-[min(64vw,380px)]" alt="RAINLIFE MEDIA" />
+            <SantaCap style={{ width: '26%', left: '-3.5%', top: '-44%', transform: 'rotate(-14deg)' }} />
           </div>
           <div data-load className="mt-8 flex min-h-24 flex-col items-center gap-3">
             {phase === 'loading' ? (
@@ -311,6 +319,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
             )}
           </div>
         </div>
+        <Snowfall />
       </div>
 
       {/* letterbox + viewfinder HUD */}
