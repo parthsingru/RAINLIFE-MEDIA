@@ -684,7 +684,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const sideMat = new THREE.ShaderMaterial({ uniforms: { ...wallUniforms(), uAspect: { value: 5.5 / 8 } }, ...wallShader })
   // the LED production: a wide centre screen behind the DJ, a crown of short pillars above
   // it and tall pillars of stepped heights either side, each a dark cabinet with its LED
-  // face on the front and a pair of lamps on top; the centre screen has a lime frame
+  // face on the front and a pair of lamps on top
   {
     const LED_Z = -42.4
     const lampMat = glow(new THREE.Color(0xdfe8ff), 0.9)
@@ -697,10 +697,6 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       if (lamps) for (const k of [-1, 1]) box(0.2, 0.16, 0.2, lampMat, x + k * w * 0.28, y1 + 0.14, z - 0.1)
     }
     panel(0, 3.2, 9.6, 13, LED_Z, false)
-    const frame = glow(LIME, 1.3)
-    box(13.3, 0.14, 0.12, frame, 0, 9.67, LED_Z + 0.05)
-    box(13.3, 0.14, 0.12, frame, 0, 3.13, LED_Z + 0.05)
-    for (const sx of [-1, 1]) box(0.14, 6.68, 0.12, frame, sx * 6.58, 6.4, LED_Z + 0.05)
     // crown above the centre screen
     const crown = [12.4, 13.9, 12.9, 14.8, 12.9, 13.9, 12.4]
     crown.forEach((top, i) => panel((i - 3) * 1.6, 10.0, top, 0.9, LED_Z - 0.3))
