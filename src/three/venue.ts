@@ -279,39 +279,6 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     g.font = `600 26px ${FONT}`
     g.textAlign = 'left'
     ;['EVENTS', 'EXPERIENCES', 'PRODUCTION', 'LIVE'].forEach((w, i) => g.fillText(w, 28, 300 + i * 40))
-    // a stage light: soft filled beam (no hairlines, which shimmer at a distance),
-    // a few bold rays, the fixture, and a pool of light where it lands
-    const cone = g.createLinearGradient(0, 640, 0, 930)
-    cone.addColorStop(0, 'rgba(185,243,106,0.55)')
-    cone.addColorStop(1, 'rgba(185,243,106,0.04)')
-    g.fillStyle = cone
-    g.beginPath()
-    g.moveTo(116, 648)
-    g.lineTo(140, 648)
-    g.lineTo(214, 920)
-    g.lineTo(42, 920)
-    g.closePath()
-    g.fill()
-    g.strokeStyle = 'rgba(214,250,160,0.55)'
-    g.lineWidth = 7
-    g.lineCap = 'round'
-    for (const k of [-1, 0, 1]) {
-      g.beginPath()
-      g.moveTo(128, 656)
-      g.lineTo(128 + k * 50, 900)
-      g.stroke()
-    }
-    const pool = g.createRadialGradient(128, 930, 0, 128, 930, 96)
-    pool.addColorStop(0, 'rgba(185,243,106,0.5)')
-    pool.addColorStop(1, 'rgba(185,243,106,0)')
-    g.fillStyle = pool
-    g.fillRect(28, 880, 200, 100)
-    g.fillStyle = '#B9F36A'
-    g.beginPath()
-    g.roundRect(104, 618, 48, 32, 8)
-    g.fill()
-    g.fillStyle = '#0b0b0c'
-    g.fillRect(114, 640, 28, 6)
   })
   const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide, color: new THREE.Color(0.8, 0.8, 0.8) })
   const bannerGeo = new THREE.PlaneGeometry(1.1, 4.4)

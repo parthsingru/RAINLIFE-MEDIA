@@ -82,7 +82,6 @@ export default function Hero({ ready }: { ready: boolean }) {
           0.4 + i * 0.11,
         )
       })
-      tl.fromTo(q('[data-statement-rule]'), { scaleX: 0 }, { scaleX: 1, duration: 0.5 }, 0.4)
       // keep the timeline's length at exactly 1 so caption timings map to scroll progress
       tl.set({}, {}, 1)
     }, root)
@@ -188,9 +187,6 @@ export default function Hero({ ready }: { ready: boolean }) {
               </span>
             ))}
           </p>
-          <div className="relative mt-8 h-px w-full max-w-xl bg-paper/15">
-            <div data-statement-rule className="h-full origin-left scale-x-0 bg-lime" />
-          </div>
         </div>
       </div>
     </section>
