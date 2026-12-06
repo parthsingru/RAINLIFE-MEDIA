@@ -2,3 +2,7 @@ Characters from "Ultimate Modular Men Pack" by Quaternius (quaternius.com), Febr
 Licence: CC0 1.0 Universal (public domain), https://creativecommons.org/publicdomain/zero/1.0/
 Source: https://quaternius.com/packs/ultimatemodularcharacters.html
 Files: Casual_2, Casual_Hoodie, Punk, Beach, Suit (glTF, individual characters).
+
+CrewF: the "Suit" character from "Ultimate Modular Women Pack" by Quaternius (quaternius.com), April 2022.
+Released CC0 by Quaternius; downloaded from Poly Pizza (https://poly.pizza/m/sOUciDsoVV), which lists it
+under Creative Commons Attribution: credit Quaternius.

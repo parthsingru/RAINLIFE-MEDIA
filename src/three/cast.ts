@@ -1,7 +1,8 @@
 /**
  * The venue's people: CC0 characters from Quaternius' "Ultimate Modular Men Pack"
  * (public/models/crowd, slimmed by scripts/slim-models.mjs). Four casual guests are cloned
- * for the crowd and the walk-in; the Suit character is dressed as RAINLIFE MEDIA crew.
+ * for the crowd and the walk-in; the Suit character is dressed as RAINLIFE MEDIA crew, and the
+ * women's suit character from the "Ultimate Modular Women Pack" works the box office with him.
  * If the files fail to load in time the venue keeps its code-built silhouettes.
  */
 import * as THREE from 'three'
@@ -11,8 +12,9 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier'
 
-const FILES = ['Casual_2', 'Casual_Hoodie', 'Punk', 'Beach', 'Suit'] as const
-export type CastLib = { guests: GLTF[]; staff: GLTF }
+const FILES = ['Casual_2', 'Casual_Hoodie', 'Punk', 'Beach', 'Suit', 'CrewF'] as const
+/** staffF: the women's suit character (Quaternius "Ultimate Modular Women Pack"), box office crew */
+export type CastLib = { guests: GLTF[]; staff: GLTF; staffF: GLTF }
 
 export async function loadCast(base: string, timeoutMs = 12000): Promise<CastLib | null> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -21,7 +23,7 @@ export async function loadCast(base: string, timeoutMs = 12000): Promise<CastLib
     const res = await Promise.race([all, new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))])
     if (!res) return null
     res.forEach(unifySkeleton)
-    return { guests: res.slice(0, 4), staff: res[4] }
+    return { guests: res.slice(0, 4), staff: res[4], staffF: res[5] }
   } catch {
     return null
   }
@@ -116,6 +118,8 @@ export type Actor = {
 /** A posable copy of a character, scaled to `height` metres. The models face +z. */
 export function makeActor(src: GLTF, height = 1.75): Actor {
   const obj = SkeletonUtils.clone(src.scene)
+  // bones must be posed before measuring: the women's pack scales its armature by 100
+  obj.updateMatrixWorld(true)
   const box = new THREE.Box3().setFromObject(obj)
   obj.scale.multiplyScalar(height / Math.max(0.01, box.max.y - box.min.y))
   // skinned bounds don't follow the pose, so give each part a roomy sphere from its bind
@@ -132,9 +136,14 @@ export function makeActor(src: GLTF, height = 1.75): Actor {
       m.skeleton.boneInverses.every((bi, i) => bi.equals(shared!.boneInverses[i]))
     )
       m.bind(shared, m.bindMatrix)
-    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere()
-    m.boundingSphere = m.geometry.boundingSphere!.clone()
-    m.boundingSphere.radius *= 1.6
+    // the women's pack puts a 100x scale on its mesh nodes, so a sphere from the raw geometry
+    // lands metres away and her hair was culled while in view: measure those through the skin
+    const nodeScale = new THREE.Vector3().setFromMatrixScale(m.matrixWorld).x / obj.scale.x
+    if (Math.abs(nodeScale - 1) < 0.5) {
+      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere()
+      m.boundingSphere = m.geometry.boundingSphere!.clone()
+    } else m.computeBoundingSphere()
+    m.boundingSphere!.radius *= 1.6
     m.frustumCulled = true
   })
   const mixer = new THREE.AnimationMixer(obj)
@@ -173,11 +182,38 @@ export function dressStaff(staff: GLTF, lime: THREE.Color) {
   })
 }
 
+/** RAINLIFE MEDIA crew look for the women's suit character: black suit, lime shirt, dark hair. */
+export function dressStaffF(staff: GLTF, lime: THREE.Color) {
+  staff.scene.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const std = m as THREE.MeshStandardMaterial
+      // her file comes glossy and part metal, which flashes hot specular dots under the
+      // booth lights: match the men's matte finish
+      std.roughness = 0.6
+      std.metalness = 0
+      if (std.name === 'Black') std.color.set(0x0d0d0f)
+      if (std.name === 'White') {
+        std.color.copy(lime)
+        std.emissive = lime.clone().multiplyScalar(0.15)
+      }
+      // dark hair reads as hair under the warm booth light (the blond read as bare skin)
+      if (std.name === 'Hair_Blond') std.color.set(0x24180f)
+    }
+  })
+}
+
 /**
  * Original logo patches on the chest and back, parented to the chest bone so they move with
  * the body. Call on a fresh actor (still at the origin, unrotated).
  */
-export function addLogoPatches(a: Actor, logo: THREE.Texture) {
+export function addLogoPatches(
+  a: Actor,
+  logo: THREE.Texture,
+  /** where the patches go, in the character's own units, for a body the bounds misjudge */
+  fit?: { y: number; front: [number, number]; back: number },
+) {
   a.obj.updateMatrixWorld(true)
   let chest: THREE.Bone | null = null
   a.obj.traverse((o) => {
@@ -194,6 +230,10 @@ export function addLogoPatches(a: Actor, logo: THREE.Texture) {
   const back = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3 * aspect), mat)
   back.position.set(0, y - 0.03, box.min.z + (box.max.z - box.min.z) * 0.2)
   back.rotation.y = Math.PI
+  if (fit) {
+    front.position.set(fit.front[0], fit.y, fit.front[1])
+    back.position.set(0, fit.y + 0.06, fit.back)
+  }
   a.obj.add(front, back)
   a.obj.updateMatrixWorld(true)
   ;(chest as THREE.Bone).attach(front)

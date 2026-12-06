@@ -23,7 +23,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { testFlags } from '../lib/testflags'
-import { addLogoPatches, bakeBody, dressGuest, dressStaff, loadCast, makeActor, play, type Actor, type CrowdBody } from './cast'
+import { addLogoPatches, bakeBody, dressGuest, dressStaff, dressStaffF, loadCast, makeActor, play, type Actor, type CrowdBody } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 
@@ -1031,6 +1031,7 @@ varying float vLaserFade;`)
   const crowdActors: Actor[] = []
   const staffActors: Actor[] = []
   let crewActor: Actor | null = null
+  let crewFActor: Actor | null = null
   // the Suit character also comes to the show as a guest: charcoal suit, violet tie
   const GUEST_SUIT = { Suit: new THREE.Color(0x24262d), Tie: VIOLET.clone() }
   let bodyMeshes: THREE.InstancedMesh[] | null = null
@@ -1105,10 +1106,18 @@ varying float vLaserFade;`)
     doorFigures.forEach((m) => (m.visible = false))
     crewActor = makeActor(cast.staff, 1.78)
     addLogoPatches(crewActor, logoCrop)
-    crewActor.obj.position.set(boothCrew.x + 0.15, 0, boothCrew.z - 0.35)
+    crewActor.obj.position.set(boothCrew.x + 0.15, 0, boothCrew.z - 0.1)
     crewActor.obj.rotation.y = -Math.PI / 2 // facing out of the window
     play(crewActor, 'Idle')
     scene.add(crewActor.obj)
+    // his colleague at the window: she hands over your ticket and wristband
+    dressStaffF(cast.staffF, LIME)
+    crewFActor = makeActor(cast.staffF, 1.68)
+    addLogoPatches(crewFActor, logoCrop, { y: 1.2, front: [0.06, 0.18], back: -0.035 })
+    crewFActor.obj.position.set(BX - 0.35, 0, BOOTH_Z - 0.3)
+    crewFActor.obj.rotation.y = -Math.PI / 2
+    play(crewFActor, 'Idle', { offset: 0.8 })
+    scene.add(crewFActor.obj)
     crew.visible = crewArm.visible = false
   }
   const scannerMat = glow(LIME, 1)
@@ -1852,10 +1861,16 @@ varying float vLaserFade;`)
     /* staff models: only animated while you can see them */
     const onPlaza = camPos.z > 14 && intro < 1
     for (const s of staffActors) if (onPlaza) s.mixer.update(dt)
+    // she reaches across the counter while your ticket and band are handed over; he waves you
+    // on once you have them
+    const handing = intro > BOX_AT + 0.01 && intro < BOX_AT + (BOX_END - BOX_AT) * 0.75
+    const sendOff = intro > BOX_AT + (BOX_END - BOX_AT) * 0.6 && intro < BOX_END + 0.04
+    if (crewFActor && onPlaza) {
+      play(crewFActor, handing ? 'Interact' : 'Idle', { fade: 0.35 })
+      crewFActor.mixer.update(dt)
+    }
     if (crewActor && onPlaza) {
-      // reaches across the counter while your ticket and band are handed over
-      const handing = intro > BOX_AT + 0.01 && intro < BOX_AT + (BOX_END - BOX_AT) * 0.75
-      play(crewActor, handing ? 'Interact' : 'Idle', { fade: 0.35 })
+      play(crewActor, sendOff ? 'Wave' : 'Idle', { fade: 0.4 })
       crewActor.mixer.update(dt)
     }
 
