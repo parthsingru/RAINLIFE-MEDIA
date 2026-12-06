@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { disposeOrnamentTextures, makeOrnament, type OrnamentSpec } from './ornaments'
 
 /**
  * 3D Christmas motion graphics for the entry screen, drawn on a transparent canvas laid
  * over it. Pieces that dress the wordmark (a Santa hat on the R, a snowman beside it,
  * fairy lights with glass baubles underneath) live in "logo space" and follow the logo's
  * on-screen box every frame, so they stay put through resizes and the intro's own
- * animation. Around them: big mirrored ornaments swinging from above, tumbling ice-crystal
+ * animation. Around them: premium glass ornaments swinging from above on satin ribbons, tumbling ice-crystal
  * snowflakes at many depths, warm bokeh far behind and twinkling sparkles.
  *
  * The logo file itself is never touched; everything here is drawn on top. Motion is slow
@@ -336,31 +337,25 @@ export function startChristmas3D(canvas: HTMLCanvasElement, getLogo: () => HTMLE
   const world = new THREE.Group()
   scene.add(world)
 
-  // big mirrored ornaments hanging from above, at several depths
-  const ORN: [number, number, number, number, number][] = [
-    // x (fraction of half-width), z, radius, colour, string length
-    [-0.9, -2, 0.6, 0xc8142a, 3.0],
-    [-0.7, 1.2, 0.36, 0xd9a52b, 2.0],
-    [-0.97, -6, 0.55, 0xb8ec1e, 1.4],
-    [0.74, -3.5, 0.5, 0x2f6fe0, 1.6],
-    [0.94, 1.2, 0.4, 0xc8142a, 2.5],
-    [0.84, -7, 0.62, 0xd9a52b, 1.1],
+  // premium glass ornaments hanging from above on satin ribbons, at several depths:
+  // painted glitter bands, swirls and snowflakes, a teardrop finial and ribbed mercury glass
+  const ORN: [number, number, OrnamentSpec][] = [
+    // x (fraction of half-width), z, design
+    [-0.9, -2, { color: 0xa30d1f, style: 'band', shape: 'round', r: 0.62, len: 2.8, ribbon: 0xd4a645 }],
+    [-0.7, 1.2, { color: 0xc9a14a, style: 'swirl', shape: 'finial', r: 0.34, len: 1.7, ribbon: 0x8c0f1c }],
+    [-0.97, -6, { color: 0x0e5a3c, style: 'snow', shape: 'round', r: 0.6, len: 1.3, ribbon: 0xd4a645 }],
+    [0.74, -3.5, { color: 0x1c3f9e, style: 'snow', shape: 'round', r: 0.52, len: 1.5, ribbon: 0xc8ccd4 }],
+    [0.94, 1.2, { color: 0xd8dde4, style: 'mercury', shape: 'ribbed', r: 0.42, len: 2.4, ribbon: 0x8c0f1c }],
+    [0.84, -7, { color: 0x6e0f2a, style: 'band', shape: 'finial', r: 0.5, len: 1.0, ribbon: 0xd4a645 }],
   ]
-  const ornaments: (Swing & { x: number; z: number; len: number; r: number })[] = []
-  for (const [x, z, r, c, len] of ORN) {
-    const g = new THREE.Group()
-    const str = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, len, 8), new THREE.MeshStandardMaterial({ color: 0xc9cfd8, metalness: 0.6, roughness: 0.3 }))
-    str.position.y = -len / 2
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.18, r * 0.2, r * 0.22, 24), goldCap)
-    top.position.y = -len - r * 0.08
-    const loop = new THREE.Mesh(new THREE.TorusGeometry(r * 0.09, r * 0.025, 8, 24), goldCap)
-    loop.position.y = -len + r * 0.05
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 64, 48), glass(c))
-    ball.position.y = -len - r * 0.2 - r
-    g.add(str, top, loop, ball)
-    world.add(g)
-    ornaments.push({ g, ph: Math.random() * 6, amp: 0.07, f: 0.55 + Math.random() * 0.2, x, z, len, r })
+  const ornGold = new THREE.MeshPhysicalMaterial({ color: 0xd9b25c, metalness: 1, roughness: 0.22, clearcoat: 0.6 })
+  const ornaments: (Swing & { x: number; z: number; body: THREE.Mesh })[] = []
+  for (const [x, z, spec] of ORN) {
+    const { group, body } = makeOrnament(spec, ornGold)
+    world.add(group)
+    ornaments.push({ g: group, body, ph: Math.random() * 6, amp: 0.06, f: 0.55 + Math.random() * 0.2, x, z })
   }
+  disposables.push({ dispose: disposeOrnamentTextures })
 
   // tumbling ice-crystal snowflakes
   const FLAKES = 38
@@ -476,7 +471,7 @@ export function startChristmas3D(canvas: HTMLCanvasElement, getLogo: () => HTMLE
     for (const o of ornaments) {
       o.g.rotation.z = Math.sin(t * o.f + o.ph) * o.amp
       o.g.rotation.x = Math.sin(t * o.f * 0.7 + o.ph) * o.amp * 0.4
-      o.g.children[3].rotation.y = t * 0.25 + o.ph
+      o.body.rotation.y = t * 0.22 + o.ph
     }
     flakes.forEach((f, i) => {
       f.p.y -= f.v * dt
