@@ -27,6 +27,7 @@ import { addHeadphones, addLogoPatches, bakeBody, dressGuest, dressStaff, dressS
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 import { buildSky } from './sky'
+import { buildGallery, GALLERY_CENTRE } from './gallery'
 
 export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number }
 export type Venue = {
@@ -134,6 +135,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   // stars, the moon and drifting clouds, in 3D
   const skyFx = buildSky(scene, mobile, REFLECT_LAYER)
   const skyGlow = new THREE.Color()
+  // the gallery chapter's flown screens
+  const gallery = buildGallery(scene)
 
   /* --------------------------------------------------------------- ground */
   const POOLS = 20
@@ -1482,10 +1485,11 @@ varying float vLaserFade;`)
     [0, v3(-8, 38, 45), v3(-7, 18, -46)], // the aerial the intro closes on (hero headline)
     [0.12, v3(9, 16, 12), v3(-3, 7, -42)], // diving in over the crowd (statement)
     [0.26, v3(2, 3.4, -8), v3(0, 4.5, -42)], // skimming in over the heads
-    [0.4, v3(-2.5, 2.7, -17), v3(0.5, 4.3, -40)], // in the crowd: connections
-    [0.58, v3(4.2, 3.5, -31), v3(-0.6, 5.2, -41.5)], // the DJ and the LED rig: experiences
-    [0.76, v3(-17, 5.5, -25), v3(3, 6.5, -39)], // side-stage, the flame line: impact
-    [0.9, v3(-4, 14, -4), v3(0, 6, -42)], // rising out of the crowd
+    [0.39, v3(-2.5, 2.7, -17), v3(0.5, 4.3, -40)], // in the crowd: connections
+    [0.55, v3(4.2, 3.5, -31), v3(-0.6, 5.2, -41.5)], // the DJ and the LED rig: experiences
+    [0.71, v3(-17, 5.5, -25), v3(3, 6.5, -39)], // side-stage, the flame line: impact
+    [0.84, v3(-19, 10, -4), GALLERY_CENTRE.clone()], // up to the flown screens: gallery
+    [0.93, v3(18, 13, -5), GALLERY_CENTRE.clone()], // circling them
     [1, v3(12, 26, 18), v3(-12, 9, -40)], // the whole grounds, Ferris wheel and all (explore)
   ]
   const jPosCurve = new THREE.CatmullRomCurve3(JOURNEY.map((k) => k[1]), false, 'centripetal')
@@ -1854,7 +1858,7 @@ varying float vLaserFade;`)
     const droneIn = clamp01(input.drone ?? 0)
     // up in the air: the intro's drone shot, the top of the home journey that continues it,
     // and its close, where the camera rises out over the grounds into the fireworks again
-    const air = Math.max(droneIn, home * Math.max(1 - sstep(0.03, 0.24, scroll), sstep(0.84, 0.98, scroll)))
+    const air = Math.max(droneIn, home * Math.max(1 - sstep(0.03, 0.24, scroll), sstep(0.94, 0.99, scroll)))
     const beat = (t * BPM) / 60
     const bf = beat - Math.floor(beat)
     // with the soundtrack on, lights hit on the music's real kicks instead of the 124 BPM clock
@@ -2136,6 +2140,7 @@ varying float vLaserFade;`)
     skyMat.uniforms.uGlow.value.copy(sectionColor).multiplyScalar(0.12 * energy * (1 - 0.85 * air))
     // the sky clears up in the air and hazes over in the build and the white-out
     skyGlow.copy(sectionColor).multiplyScalar(0.1 * energy)
+    gallery.update(t, scroll, home)
     skyFx.update(t, dt, camPos, skyGlow, clamp01(1 - 0.9 * hazeFlood - 0.4 * build))
     washA.color.copy(sectionColor)
     washA.intensity = 60 * energy * (0.7 + 0.3 * pulse)
@@ -2453,6 +2458,7 @@ varying float vLaserFade;`)
     textures.forEach((t) => t.dispose())
     grounds.dispose()
     skyFx.dispose()
+    gallery.dispose()
     if (ledVideo.el) {
       ledVideo.el.pause()
       ledVideo.el.removeAttribute('src')

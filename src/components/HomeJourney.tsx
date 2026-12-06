@@ -12,8 +12,9 @@ import Venue from './Venue'
  *
  *   hero headline      0      the intro's last frame (same aerial, fireworks)
  *   hero statement     ~0.12  diving in over the crowd
- *   manifesto 1–3      0.32 → 0.82  crowd · DJ + LED rig · flames
- *   explore            0.82 → 1     rising out, the whole site
+ *   manifesto 1–3      0.32 → 0.76  crowd · DJ + LED rig · flames
+ *   gallery            0.84 → 0.93  flown screens rise out of the crowd, camera circles
+ *   explore            0.93 → 1     rising out, the whole site
  *
  * Shades on the layer keep the copy readable and follow the same journey value.
  */
@@ -35,8 +36,9 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
         .fromTo(q('[data-j-dim]'), { opacity: 0 }, { opacity: 0.32, duration: 0.08 }, 0.04)
         .to(q('[data-j-dim]'), { opacity: 0.12, duration: 0.08 }, 0.22)
         .to(q('[data-j-dim]'), { opacity: 0.42, duration: 0.06 }, 0.3)
-        .to(q('[data-j-dim]'), { opacity: 0.72, duration: 0.08 }, 0.82)
-        .to(q('[data-j-dim]'), { opacity: 0.88, duration: 0.04 }, 0.96)
+        .to(q('[data-j-dim]'), { opacity: 0.1, duration: 0.06 }, 0.76)
+        .to(q('[data-j-dim]'), { opacity: 0.72, duration: 0.04 }, 0.93)
+        .to(q('[data-j-dim]'), { opacity: 0.88, duration: 0.02 }, 0.98)
       looks.set({}, {}, 1)
 
       // the camera eases after the scroll (Lenis already smooths the page itself)
@@ -49,11 +51,18 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
       /** scroll position → journey value, anchored on the manifesto's pinned stretch */
       const journeyAt = (y: number, self: ScrollTrigger) => {
         const pin = ScrollTrigger.getById('manifesto-pin')
+        const gal = ScrollTrigger.getById('gallery-span')
         const pts: [number, number][] = pin
           ? [
               [self.start, 0],
               [pin.start, 0.32],
-              [pin.end, 0.82],
+              [pin.end, 0.76],
+              ...(gal
+                ? ([
+                    [gal.start, 0.84],
+                    [gal.end, 0.93],
+                  ] as [number, number][])
+                : []),
               [self.end, 1],
             ]
           : [
@@ -68,6 +77,8 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
         }
         return 1
       }
+      // the gallery chapter's span, for the anchors above
+      ScrollTrigger.create({ id: 'gallery-span', trigger: '#gallery', start: 'top top', end: 'bottom bottom', refreshPriority: -1 })
       ScrollTrigger.create({
         trigger: el,
         start: 'top top',

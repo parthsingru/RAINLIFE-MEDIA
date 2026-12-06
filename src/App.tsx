@@ -4,6 +4,7 @@ import { centreOn, initSmoothScroll, jumpToTop, remeasure } from './lib/scroll'
 import { PAGES, takePending, useRoute, type Route } from './lib/router'
 import NextPage from './components/NextPage'
 import Explore from './sections/Explore'
+import Gallery from './sections/Gallery'
 import Intro from './components/Intro'
 import Nav from './components/Nav'
 import Cursor from './components/Cursor'
@@ -37,6 +38,7 @@ function Page({ route, ready }: { route: Route; ready: boolean }) {
         <HomeJourney ready={ready}>
           <Hero ready={ready} />
           <Manifesto ready={ready} />
+          <Gallery ready={ready} />
           <Explore ready={ready} />
         </HomeJourney>
       )
