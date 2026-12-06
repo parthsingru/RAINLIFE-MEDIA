@@ -33,31 +33,37 @@ export function onSoundtrack(l: Listener) {
   return () => void listeners.delete(l)
 }
 
-/** Checks the file exists and starts buffering it. Resolves false when absent. */
+/**
+ * Checks the file exists. A plain HEAD request, not a media event: iPhones load no
+ * audio data at all until the visitor taps, and on a slow connection the media
+ * events can lag far behind. The music then streams from its cue point on Enter.
+ */
 export function probeSoundtrack(): Promise<boolean> {
   if (probed) return probed
-  probed = new Promise((resolve) => {
-    const a = new Audio()
-    a.preload = 'auto'
-    const done = (ok: boolean) => {
-      a.oncanplay = a.onerror = null
-      if (ok) {
-        audio = a
-        available = true
-        a.addEventListener('play', emit)
-        a.addEventListener('pause', emit)
-        a.addEventListener('ended', emit)
-      }
-      emit()
-      resolve(ok)
+  probed = (async () => {
+    let ok = false
+    try {
+      const ctrl = new AbortController()
+      const id = window.setTimeout(() => ctrl.abort(), 15000)
+      const r = await fetch(SOUNDTRACK.src, { method: 'HEAD', signal: ctrl.signal })
+      window.clearTimeout(id)
+      ok = r.ok && (r.headers.get('content-type') ?? '').startsWith('audio')
+    } catch {
+      ok = false
     }
-    a.oncanplay = () => done(true)
-    a.onerror = () => done(false)
-    a.src = SOUNDTRACK.src
-    a.load()
-    // a missing file can take a while to error on some browsers
-    window.setTimeout(() => !available && done(false), 6000)
-  })
+    if (ok) {
+      const a = new Audio()
+      a.preload = 'metadata'
+      a.src = SOUNDTRACK.src
+      audio = a
+      available = true
+      a.addEventListener('play', emit)
+      a.addEventListener('pause', emit)
+      a.addEventListener('ended', emit)
+    }
+    emit()
+    return ok
+  })()
   return probed
 }
 
@@ -68,10 +74,16 @@ export function probeSoundtrack(): Promise<boolean> {
 export async function playSoundtrack(leadIn: number): Promise<boolean> {
   if (!audio) return false
   try {
-    audio.volume = 0
-    audio.currentTime = Math.max(0, SOUNDTRACK.dropAt - leadIn)
+    const cue = Math.max(0, SOUNDTRACK.dropAt - leadIn)
     ensureGraph()
+    setVol(0)
+    audio.currentTime = cue
+    const started = performance.now()
     await audio.play()
+    // iPhones can ignore a seek made before the file has loaded: seek again once playing,
+    // allowing for the time the start took so the drop still lands on cue
+    const want = cue + (performance.now() - started) / 1000
+    if (Math.abs(audio.currentTime - want) > 1) audio.currentTime = want
     fadeTo(SOUNDTRACK.volume, 1.2)
     return true
   } catch {
@@ -84,11 +96,11 @@ function fadeTo(v: number, seconds: number) {
   cancelAnimationFrame(fadeRaf)
   if (!audio) return
   const a = audio
-  const from = a.volume
+  const from = getVol(a)
   const start = performance.now()
   const step = (now: number) => {
     const k = Math.min(1, (now - start) / (seconds * 1000))
-    a.volume = Math.min(1, Math.max(0, from + (target - from) * k))
+    setVol(Math.min(1, Math.max(0, from + (target - from) * k)))
     if (k < 1) fadeRaf = requestAnimationFrame(step)
   }
   fadeRaf = requestAnimationFrame(step)
@@ -104,8 +116,8 @@ export function setSoundtrackQuiet(quiet: boolean) {
 export function toggleSoundtrack() {
   if (!audio) return
   if (audio.paused) {
-    audio.volume = 0
     ensureGraph()
+    setVol(0)
     void audio.play().then(() => fadeTo(SOUNDTRACK.volume, 0.6))
   } else {
     audio.pause()
@@ -127,6 +139,15 @@ let ctx: AudioContext | null = null
 let analyser: AnalyserNode | null = null
 let bins: Uint8Array<ArrayBuffer> | null = null
 let graphFailed = false
+let gain: GainNode | null = null
+// volume goes through a Web Audio gain node when there is one: iPhones ignore audio.volume
+function getVol(a: HTMLAudioElement) {
+  return gain ? gain.gain.value : a.volume
+}
+function setVol(v: number) {
+  if (gain) gain.gain.value = v
+  else if (audio) audio.volume = v
+}
 let lastRead = 0
 let avg = 0
 let lastKick = 0
@@ -143,8 +164,11 @@ function ensureGraph() {
       analyser.fftSize = 1024
       analyser.smoothingTimeConstant = 0.15
       bins = new Uint8Array(analyser.frequencyBinCount)
+      // the analyser listens before the volume control, so ducking doesn't change what it hears
+      gain = ctx.createGain()
       src.connect(analyser)
-      analyser.connect(ctx.destination)
+      analyser.connect(gain)
+      gain.connect(ctx.destination)
     }
     if (ctx.state === 'suspended') void ctx.resume()
   } catch {
@@ -170,9 +194,7 @@ export function readBeat() {
   // bins are ~21.5 Hz apart at 44.1 kHz: 2..5 ≈ 43–110 Hz, where the kick drum lives
   let sum = 0
   for (let i = 2; i <= 5; i++) sum += bins![i]
-  // the analyser hears the element after its volume: undo the "quiet" ducking
-  const vol = Math.max(0.15, audio!.volume)
-  const bass = Math.min(1, sum / 4 / 255 / Math.min(1, vol / SOUNDTRACK.volume))
+  const bass = Math.min(1, sum / 4 / 255)
   beat.bass = bass
   avg += (bass - avg) * Math.min(1, dt * 3)
   // byte spectra sit high (they're in dB): music playing reads ~0.75..0.98

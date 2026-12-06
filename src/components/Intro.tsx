@@ -50,6 +50,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
   /** 'loading' → 'gate' (Enter buttons) → 'playing' */
   const [phase, setPhase] = useState<'loading' | 'gate' | 'playing'>('loading')
   const [hasSound, setHasSound] = useState(false)
+  /** the 3D show is taking a while (slow phone connection): say so, keep waiting */
+  const [slow, setSlow] = useState(false)
 
   useEffect(() => {
     const el = root.current
@@ -179,8 +181,13 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     // the walk-in waits at the door for a click — that click is also what lets
     // the browser start the soundtrack
     const sound = probeSoundtrack()
-    const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 9000))
+    // on a slow connection (a phone on mobile data) the 3D can take a while to arrive:
+    // keep waiting for it and say so, rather than dropping to the logo-only fallback.
+    // Only a real WebGL failure, or a very long wait, skips the walk-in.
+    const slowId = window.setTimeout(() => !killed && setSlow(true), 7000)
+    const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 60000))
     Promise.race([whenVenue(), timeout]).then(async (status) => {
+      window.clearTimeout(slowId)
       if (killed || done.current) return
       if (status !== 'ready') {
         loader.kill()
@@ -204,6 +211,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
 
     return () => {
       killed = true
+      window.clearTimeout(slowId)
       loader.kill()
       tl.current?.kill()
     }
@@ -223,10 +231,15 @@ export default function Intro({ onDone }: { onDone: () => void }) {
           <div data-load className="mt-8 flex min-h-24 flex-col items-center gap-3">
             {phase === 'loading' ? (
               <>
-                <p className="eyebrow text-mist">Setting the stage</p>
+                <p className="eyebrow text-mist">{slow ? 'Loading the 3D show…' : 'Setting the stage'}</p>
                 <span className="relative block h-px w-40 overflow-hidden bg-paper/15">
                   <span data-load-bar className="absolute inset-0 origin-left bg-lime" />
                 </span>
+                {slow && (
+                  <p className="max-w-[16rem] text-center text-xs leading-relaxed text-paper/45">
+                    Worth the wait on a slow connection. Or tap Skip intro.
+                  </p>
+                )}
               </>
             ) : (
               <div className={`flex flex-col items-center gap-4 transition-opacity duration-500 ${phase === 'playing' ? 'opacity-0' : 'opacity-100'}`}>
