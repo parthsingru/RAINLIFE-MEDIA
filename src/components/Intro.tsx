@@ -3,7 +3,7 @@ import { gsap, osPrefersReducedMotion, prefersReducedMotion, setReducedMotion } 
 import { startScroll, stopScroll } from '../lib/scroll'
 import { venueInput, venueMeta, venueRun, whenVenue } from '../lib/venue'
 import { playSoundtrack, probeSoundtrack, scanBeep } from '../lib/soundtrack'
-import { EntrySnow, LogoChristmas } from './Christmas'
+import { Christmas3D, EntrySnow, LogoChristmas } from './Christmas'
 import Logo from './Logo'
 import { testFlags } from '../lib/testflags'
 
@@ -261,7 +261,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
               <Logo className="w-[min(64vw,380px)]" alt="RAINLIFE MEDIA" />
             </LogoChristmas>
           </div>
-          <div data-load className="mt-8 flex min-h-24 flex-col items-center gap-3">
+          <div data-load className="mt-16 flex min-h-24 flex-col items-center gap-3">
             {phase === 'loading' ? (
               <>
                 <p className="eyebrow text-mist">{slow ? 'Loading the 3D show…' : 'Setting the stage'}</p>
@@ -317,6 +317,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         </div>
         {/* snow only on this entry screen */}
         <EntrySnow />
+        {/* 3D Christmas motion graphics over the screen, pinned to the logo */}
+        <Christmas3D />
       </div>
 
       {/* letterbox + viewfinder HUD */}

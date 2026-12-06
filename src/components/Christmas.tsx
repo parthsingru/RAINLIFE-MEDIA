@@ -33,7 +33,7 @@ const KEYFRAMES = `
 .xm-bobble{transform-box:fill-box;transform-origin:center;animation:xm-bob 2.4s ease-in-out infinite}
 .xm-arm{transform-box:fill-box;transform-origin:0% 100%;animation:xm-wave 1.8s ease-in-out infinite}
 .xm-hop{animation:xm-hop 3.2s ease-in-out infinite}
-html:not(.force-motion) :is(.xm-bulb,.xm-cap,.xm-bobble,.xm-arm,.xm-hop,.xm-bauble,.xm-star,.xm-trail){animation:none}html:not(.force-motion) .xm-sleigh{display:none}
+html:not(.force-motion) :is(.xm-bulb,.xm-cap,.xm-bobble,.xm-arm,.xm-hop,.xm-bauble,.xm-star,.xm-trail){animation:none}html:not(.force-motion) .xm-sleigh{display:none}html[data-xm3d] .xm-svg{display:none}
 `
 
 /** a snowflake crystal drawn once to a small canvas, then stamped many times */
@@ -167,7 +167,44 @@ function SnowCanvas({ density, kind, maxSize, className = '', style }: { density
 
 /** snowflake crystals and soft flakes over the whole entry screen */
 export function EntrySnow() {
-  return <SnowCanvas density={11000} kind="mix" maxSize={22} className="absolute inset-0 h-full w-full" />
+  return <SnowCanvas density={9000} kind="soft" maxSize={22} className="absolute inset-0 h-full w-full" />
+}
+
+/**
+ * The 3D layer over the entry screen (hat, snowman, lights, ornaments, ice crystals; see
+ * three/christmas.ts). three.js loads on demand; while it runs, the flat SVG versions of
+ * the hat, snowman and lights step aside. If WebGL is unavailable they simply stay.
+ */
+export function Christmas3D() {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const cv = ref.current
+    if (!cv) return
+    let handle: { stop: () => void } | null = null
+    let cancelled = false
+    const cover = cv.closest('[data-cover]') as HTMLElement | null
+    const isVisible = () => {
+      if (!cover) return true
+      const cs = getComputedStyle(cover)
+      return cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.01
+    }
+    const getLogo = () => (cover ?? document).querySelector<HTMLElement>('[data-logo] [role="img"]')
+    import('../three/christmas')
+      .then(({ startChristmas3D }) => {
+        if (cancelled) return
+        handle = startChristmas3D(cv, getLogo, isVisible, prefersReducedMotion())
+        document.documentElement.dataset.xm3d = '1'
+      })
+      .catch(() => {
+        /* no WebGL: the flat versions stay */
+      })
+    return () => {
+      cancelled = true
+      handle?.stop()
+      delete document.documentElement.dataset.xm3d
+    }
+  }, [])
+  return <canvas ref={ref} aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full" />
 }
 
 /** a Santa cap, drawn to sit tilted on the top of the R */
@@ -343,14 +380,16 @@ export function LogoChristmas({ children }: { children: ReactNode }) {
         </span>
       </span>
       {children}
-      <Stars />
-      <span className="xm-cap pointer-events-none absolute" style={{ width: '26%', aspectRatio: '120 / 100', left: '-3.5%', top: '-44%' }}>
+      <span className="xm-svg">
+        <Stars />
+      </span>
+      <span className="xm-svg xm-cap pointer-events-none absolute" style={{ width: '26%', aspectRatio: '120 / 100', left: '-3.5%', top: '-44%' }}>
         <SantaCap />
       </span>
-      <span className="xm-hop pointer-events-none absolute" style={{ width: '19%', aspectRatio: '160 / 220', right: '-21%', bottom: '-4%' }}>
+      <span className="xm-svg xm-hop pointer-events-none absolute" style={{ width: '19%', aspectRatio: '160 / 220', right: '-21%', bottom: '-4%' }}>
         <Snowman />
       </span>
-      <span className="pointer-events-none absolute -left-[4%] -right-[4%] top-[96%]">
+      <span className="xm-svg pointer-events-none absolute -left-[4%] -right-[4%] top-[96%]">
         <FairyLights />
       </span>
     </div>
