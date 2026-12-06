@@ -455,10 +455,10 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     spokes.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: grey(0.26) })))
   }
-  // LED dress: smooth tubes round both rims and the hub, soft LED strips down every spoke
-  // and a faint halo ring. One colour wave (lime → violet → magenta → white) drifts round
-  // the wheel and a brighter sweep chases it; everything changes smoothly, never in steps,
-  // and the tube cores stay under the bloom threshold so thin lines don't shimmer
+  // LED dress, all in brand lime and kept mild: smooth tubes round both rims and the hub,
+  // soft LED strips down every spoke and a gentle halo ring. The lime shades softly towards
+  // a paler lime and back as a slow sweep runs round; everything changes smoothly, never in
+  // steps, and the tube cores stay well under the bloom threshold so nothing shimmers
   const LED_GLSL = /* glsl */ `
     uniform vec3 uC0; uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3; uniform float uTime;
     vec3 ledPal(float u) {
@@ -471,8 +471,8 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     }
     // turns around the wheel (0..1) → colour and brightness
     vec3 ledAt(float turn) {
-      float sweep = fract(turn - uTime * 0.11) - 0.5;
-      float k = 0.62 + 0.33 * exp(-sweep * sweep * 40.0);
+      float sweep = fract(turn - uTime * 0.06) - 0.5;
+      float k = 0.52 + 0.12 * exp(-sweep * sweep * 30.0);
       return ledPal(turn * 2.0 - uTime * 0.04) * k;
     }
     float ledFog(float depth) {
@@ -482,7 +482,9 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
         return 1.0;
       #endif
     }`
-  const LED_COLS = [LIME, VIOLET, MAGENTA, tint(WHITE, 0.85)]
+  // one hue only: brand lime, shading gently towards a paler lime and back
+  const LED_PALE = LIME.clone().lerp(WHITE, 0.18).multiplyScalar(0.9)
+  const LED_COLS = [LIME, LED_PALE, LIME, LED_PALE]
   const ledUniforms = () => ({
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     uC0: { value: LED_COLS[0] },
@@ -509,7 +511,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       void main() {
         // the turn is worked out per pixel: interpolating it would smear across the wrap
         float vTurn = atan(vXY.y, vXY.x) / 6.2831853 + 0.5;
-        vec3 c = ledAt(vTurn) * 0.95;
+        vec3 c = ledAt(vTurn) * 0.85;
         #ifdef USE_FOG
           c = mix(fogColor, c, ledFog(vDepth));
         #endif
@@ -556,14 +558,14 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
         vec3 c;
         if (vKind < 0.5) {
           // spoke strip: a soft line, pulses running out from the hub to the rim
-          float g = exp(-d * d / 0.0028) * 0.85 + exp(-d * d / 0.03) * 0.22;
+          float g = exp(-d * d / 0.0028) * 0.5 + exp(-d * d / 0.04) * 0.2;
           float p = fract(vAlong * 1.2 - uTime * 0.45 + vPhase) - 0.5;
-          float k = 0.3 + 0.7 * exp(-p * p * 30.0);
+          float k = 0.55 + 0.45 * exp(-p * p * 24.0);
           float ends = smoothstep(0.0, 0.06, vAlong) * smoothstep(1.0, 0.94, vAlong);
           c = ledAt(vTurn) * g * k * ends;
         } else {
           // halo ring round the rim
-          float g = exp(-d * d / 0.35) * 0.16;
+          float g = exp(-d * d / 0.6) * 0.2;
           c = ledAt(vTurn) * g;
         }
         gl_FragColor = vec4(c * ledFog(vDepth), 1.0);
@@ -636,8 +638,8 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     const f0 = x - i
     const f = f0 * f0 * (3 - 2 * f0)
     out.copy(LED_COLS[i % 4]).lerp(LED_COLS[(i + 1) % 4], f)
-    const sw = ((((turn - t * 0.11) % 1) + 1) % 1) - 0.5
-    return out.multiplyScalar(0.62 + 0.33 * Math.exp(-sw * sw * 40))
+    const sw = ((((turn - t * 0.06) % 1) + 1) % 1) - 0.5
+    return out.multiplyScalar(0.52 + 0.12 * Math.exp(-sw * sw * 30))
   }
   // gondolas: shaded cabins with a warm-lit window band
   const gondGeo = mergeGeometries([
@@ -645,15 +647,16 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     shadeGeo(new THREE.BoxGeometry(1.7, 0.16, 1.7).translate(0, 0.05, 0)),
   ])
   const gondolas = new THREE.InstancedMesh(gondGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), SP)
-  const gondCols = [MAGENTA, LIME, VIOLET, CYAN, WARM, WHITE]
-  for (let i = 0; i < SP; i++) gondolas.setColorAt(i, gondCols[i % gondCols.length].clone().lerp(WHITE, 0.4).multiplyScalar(0.62))
+  // one colour for every cabin: soft white with a hint of the lime
+  const gondCol = WHITE.clone().lerp(LIME, 0.12).multiplyScalar(0.5)
+  for (let i = 0; i < SP; i++) gondolas.setColorAt(i, gondCol)
   wheelGroup.add(gondolas)
   // rim bulbs, gondola lamps and spoke lights are points that turn with the wheel
   const RIM = mobile ? 48 : 80
   const rimStart = lights.length / 3
   for (let i = 0; i < RIM; i++) light(0, 0, 0, LIME, 1)
   const gondStart = lights.length / 3
-  for (let i = 0; i < SP; i++) light(0, 0, 0, WARM, 0.9)
+  for (let i = 0; i < SP; i++) light(0, 0, 0, LED_PALE, 0.6)
   const SPL = mobile ? 3 : 5
   const spokeStart = lights.length / 3
   for (let i = 0; i < SP * SPL; i++) light(0, 0, 0, WHITE, 1)
@@ -1150,7 +1153,6 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   const tmp = new THREE.Vector3()
   const lane = { x: 0, z: 0, ry: 0 }
   const rimC = new THREE.Color()
-  const SPOKE_COLS = [LIME, VIOLET]
   let wheelA = 0
   /**
    * @param aerial 0 on the ground → 1 high in the drone: drives the horizon city and the
@@ -1197,12 +1199,12 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       // the bulbs follow the LED tubes' colour wave (the turn is measured the same way:
       // atan2 in the wheel's own frame, 0..1)
       const turn = (((i / RIM + 0.5) % 1) + 1) % 1
-      ledAt(turn, t, rimC).multiplyScalar(1.25)
+      ledAt(turn, t, rimC).multiplyScalar(1.05)
       lightC[o] = rimC.r
       lightC[o + 1] = rimC.g
       lightC[o + 2] = rimC.b
     }
-    const spokeCol = SPOKE_COLS[Math.floor(t / 4) % 2]
+    const spokeCol = LIME
     for (let i = 0; i < SP; i++) {
       const a = wheelA + (i / SP) * Math.PI * 2
       const ca = Math.cos(a)
@@ -1222,7 +1224,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
         lightPos[o2] = WHEEL.x + tmp.x
         lightPos[o2 + 1] = WHEEL.y + tmp.y
         lightPos[o2 + 2] = WHEEL.z + tmp.z
-        const k = Math.pow(0.5 + 0.5 * Math.sin(t * 3.2 - j * 1.1 + (i % 2) * Math.PI), 3) * 0.9
+        const k = Math.pow(0.5 + 0.5 * Math.sin(t * 3.2 - j * 1.1 + (i % 2) * Math.PI), 3) * 0.55
         lightC[o2] = spokeCol.r * k
         lightC[o2 + 1] = spokeCol.g * k
         lightC[o2 + 2] = spokeCol.b * k
