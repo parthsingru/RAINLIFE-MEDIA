@@ -3,7 +3,8 @@
  * drive it: the intro walk-in (intro 0→1) and the hero scroll (scroll 0→1).
  * Plain mutable object read every frame — no React re-renders involved.
  */
-export const venueInput = { intro: 1, scroll: 0 }
+export const venueInput = { intro: 1, scroll: 0, drone: 0 }
+// drone: 0 = in the crowd, 1 = the aerial shot that closes the intro (with fireworks)
 
 /**
  * Story beats of the walk-in, as `intro` values. The 3D venue measures them from

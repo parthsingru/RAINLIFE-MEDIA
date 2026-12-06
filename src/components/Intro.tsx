@@ -7,6 +7,8 @@ import Logo from './Logo'
 
 /** seconds the first-person walk takes, plaza → box office → gate → crowd */
 const WALK = 20
+/** seconds of the closing drone shot (rising over the crowd, fireworks) after the walk */
+const DRONE = 6.5
 /** seconds after pressing Enter before the walk starts */
 const START = 0.2
 const CAPTIONS = [
@@ -83,6 +85,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     stopScroll()
     window.scrollTo(0, 0)
     venueInput.intro = 0
+    venueInput.drone = 0
 
     const loader = gsap.fromTo(
       q('[data-load-bar]'),
@@ -120,14 +123,17 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       /** timeline seconds for an intro value */
       const at = (u: number) => START + u * WALK
       const m = venueMeta
+      const end = START + WALK
       captionTimes().forEach(([a, b], i) => {
         const cap = q(`[data-cap="${i}"]`)
+        // the last line stays up through the drone shot
+        const outAt = i === CAPTIONS.length - 1 ? end + DRONE - 1.4 : at(b)
         t.fromTo(
           cap,
           { autoAlpha: 0, y: 28, filter: 'blur(10px)' },
           { autoAlpha: 1, y: 0, filter: 'blur(0px)', duration: 0.8, ease: 'expo.out' },
           at(a),
-        ).to(cap, { autoAlpha: 0, y: -18, filter: 'blur(8px)', duration: 0.5, ease: 'power2.in' }, at(b))
+        ).to(cap, { autoAlpha: 0, y: -18, filter: 'blur(8px)', duration: 0.5, ease: 'power2.in' }, outAt)
       })
       // ticket + wristband collected at the box office
       const passAt = at(m.boxAt + (m.boxEnd - m.boxAt) * 0.8)
@@ -145,16 +151,20 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         { opacity: 0, duration: 0.7, ease: 'power2.out', immediateRender: false },
         at(m.dropAt),
       )
-      const end = START + WALK
-      t.to(q('[data-hud]'), { autoAlpha: 0, duration: 0.5 }, end - 0.9)
-        .to(q('[data-bar-top]'), { yPercent: -100, duration: 1.1, ease: 'expo.inOut' }, end - 0.9)
-        .to(q('[data-bar-bot]'), { yPercent: 100, duration: 1.1, ease: 'expo.inOut' }, end - 0.9)
-        .call(finish, [], end - 0.5)
-        .call(hide, [], end + 0.3)
+      // closing drone shot: lift off over the crowd, fireworks over the stage
+      t.to(venueInput, { drone: 1, duration: DRONE, ease: 'none' }, end)
+      const out = end + DRONE
+      t.to(q('[data-hud]'), { autoAlpha: 0, duration: 0.5 }, out - 0.9)
+        .to(q('[data-bar-top]'), { yPercent: -100, duration: 1.1, ease: 'expo.inOut' }, out - 0.9)
+        .to(q('[data-bar-bot]'), { yPercent: 100, duration: 1.1, ease: 'expo.inOut' }, out - 0.9)
+        // and glide back down into the crowd as the site opens up
+        .call(() => void gsap.to(venueInput, { drone: 0, duration: 2.6, ease: 'power2.inOut' }), [], out - 0.7)
+        .call(finish, [], out - 0.5)
+        .call(hide, [], out + 0.3)
 
       skipFn.current = () => {
         t.kill()
-        gsap.to(venueInput, { intro: 1, duration: 1.1, ease: 'power2.inOut' })
+        gsap.to(venueInput, { intro: 1, drone: 0, duration: 1.1, ease: 'power2.inOut' })
         gsap.to(q('[data-cap], [data-hud], [data-cover], [data-scan], [data-pass]'), { autoAlpha: 0, duration: 0.3 })
         gsap.to(q('[data-bar-top]'), { yPercent: -100, duration: 0.9, ease: 'expo.inOut' })
         gsap.to(q('[data-bar-bot]'), { yPercent: 100, duration: 0.9, ease: 'expo.inOut', onComplete: hide })

@@ -25,7 +25,7 @@ import { venueMeta } from '../lib/venue'
 import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 
-export type VenueInput = { intro: number; scroll: number }
+export type VenueInput = { intro: number; scroll: number; drone?: number }
 export type Venue = {
   canvas: HTMLCanvasElement
   frame(t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }): void
@@ -795,6 +795,16 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const approachPath = new THREE.CatmullRomCurve3([v3(-0.2, 1.65, 57), v3(0, 1.65, 50), v3(0.6, 1.65, 45), WIN])
   const walkPath = new THREE.CatmullRomCurve3([WIN, v3(0.6, 1.66, 36.5), v3(0, 1.66, 30), v3(0, 1.66, 22), v3(0, 1.66, 12), v3(0, 1.7, 2.5), v3(0, 1.84, -4.6)])
   const cranePath = new THREE.CatmullRomCurve3([v3(0, 1.84, -4.6), v3(0, 4.2, -10), v3(0, 7.6, -17.5)])
+  // closing drone shot: lifts off from your spot in the crowd, climbs and swings out over
+  // the audience, ending high and wide on the whole stage with the sky above it
+  const dronePath = new THREE.CatmullRomCurve3([
+    v3(0, 1.84, -4.6),
+    v3(1.5, 6, -2),
+    v3(9, 17, 10),
+    v3(7, 30, 30),
+    v3(2, 38, 44),
+  ])
+  const droneLook = new THREE.Vector3()
   const approachLen = approachPath.getLength()
   const walkLen = walkPath.getLength()
   const camPos = new THREE.Vector3()
@@ -935,6 +945,118 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     o.quaternion.slerpQuaternions(qA, qB, k)
   }
 
+  /* ------------------------------------------------------------ fireworks */
+  // one pool of glowing points: rising shells, then bursts of sparks that arc and fade
+  const FW = mobile ? 900 : 1800
+  const fwPos = new Float32Array(FW * 3)
+  const fwVel = new Float32Array(FW * 3)
+  const fwCol = new Float32Array(FW * 3)
+  const fwBase = new Float32Array(FW * 3)
+  const fwLife = new Float32Array(FW)
+  const fwMax = new Float32Array(FW)
+  const fwShell = new Uint8Array(FW) // 1 = a rising shell that will burst
+  let fwNext = 0
+  for (let i = 0; i < FW; i++) fwPos[i * 3 + 1] = -100
+  const fwGeo = new THREE.BufferGeometry()
+  fwGeo.setAttribute('position', new THREE.BufferAttribute(fwPos, 3))
+  fwGeo.setAttribute('color', new THREE.BufferAttribute(fwCol, 3))
+  const fireworks = new THREE.Points(
+    fwGeo,
+    new THREE.PointsMaterial({
+      size: mobile ? 1.3 : 1.0,
+      map: halo,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+      fog: false,
+    }),
+  )
+  fireworks.frustumCulled = false
+  scene.add(fireworks)
+  const FW_COLORS = [LIME, WHITE, VIOLET, new THREE.Color('#ffd27a')]
+  const fwSlot = () => {
+    const i = fwNext
+    fwNext = (fwNext + 1) % FW
+    return i
+  }
+  const launchShell = () => {
+    const i = fwSlot()
+    const c = FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)]
+    fwPos.set([rnd(-26, 26), 3, rnd(-58, -46)], i * 3)
+    fwVel.set([rnd(-2, 2), rnd(26, 34), rnd(-1, 1)], i * 3)
+    fwBase.set([c.r * 2.2, c.g * 2.2, c.b * 2.2], i * 3)
+    fwLife[i] = fwMax[i] = rnd(1.1, 1.5) // bursts at the top of the climb
+    fwShell[i] = 1
+  }
+  const burstAt = (o: number, c: THREE.Color) => {
+    const n = mobile ? 70 : 130
+    const speed = rnd(11, 16)
+    for (let k = 0; k < n; k++) {
+      const i = fwSlot()
+      // even-ish sphere of directions
+      const u = rnd(-1, 1)
+      const a = rnd(0, Math.PI * 2)
+      const r = Math.sqrt(1 - u * u)
+      const s = speed * rnd(0.85, 1.05)
+      fwPos.set([fwPos[o], fwPos[o + 1], fwPos[o + 2]], i * 3)
+      fwVel.set([Math.cos(a) * r * s, u * s + 2, Math.sin(a) * r * s], i * 3)
+      fwBase.set([c.r * 2.6, c.g * 2.6, c.b * 2.6], i * 3)
+      fwLife[i] = fwMax[i] = rnd(1.6, 2.4)
+      fwShell[i] = 0
+    }
+  }
+  let fwTimer = 0
+  let fwFinale = false
+  let fwLive = true
+  const updateFireworks = (dt: number, active: number) => {
+    // a steady volley while the drone is up, and one big finale near the top of the climb
+    if (active > 0.12) {
+      fwTimer -= dt
+      if (fwTimer <= 0) {
+        launchShell()
+        fwTimer = rnd(0.28, 0.6)
+      }
+      if (!fwFinale && active > 0.6) {
+        fwFinale = true
+        for (let k = 0; k < 6; k++) launchShell()
+      }
+    } else if (active === 0) fwFinale = false
+    if (!fwLive && active <= 0.12) return // nothing in the sky: skip the work and the upload
+    fwLive = false
+    for (let i = 0; i < FW; i++) {
+      if (fwLife[i] <= 0) continue
+      fwLive = true
+      const o = i * 3
+      fwLife[i] -= dt
+      if (fwLife[i] <= 0) {
+        if (fwShell[i]) {
+          const c = FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)]
+          burstAt(o, c)
+        }
+        fwPos[o + 1] = -100
+        fwCol[o] = fwCol[o + 1] = fwCol[o + 2] = 0
+        continue
+      }
+      const drag = fwShell[i] ? 1 : Math.exp(-dt * 1.4)
+      fwVel[o] *= drag
+      fwVel[o + 1] = fwVel[o + 1] * drag - 9.8 * dt * (fwShell[i] ? 1 : 0.55)
+      fwVel[o + 2] *= drag
+      fwPos[o] += fwVel[o] * dt
+      fwPos[o + 1] += fwVel[o + 1] * dt
+      fwPos[o + 2] += fwVel[o + 2] * dt
+      // sparks fade out and twinkle at the end; shells glow steadily on the way up
+      const f = fwLife[i] / fwMax[i]
+      const k = fwShell[i] ? 0.6 : Math.min(1, f * 1.6) * (f < 0.3 ? 0.6 + 0.4 * Math.sin(fwLife[i] * 60) : 1)
+      fwCol[o] = fwBase[o] * k
+      fwCol[o + 1] = fwBase[o + 1] * k
+      fwCol[o + 2] = fwBase[o + 2] * k
+    }
+    fwGeo.attributes.position.needsUpdate = true
+    fwGeo.attributes.color.needsUpdate = true
+  }
+
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
   let bloom: UnrealBloomPass | null = null
@@ -1069,6 +1191,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     })
     hazeCol.copy(FOG).lerp(tmpC.copy(VIOLET).multiplyScalar(0.11), Math.max(build, showOn ? 0.6 : 0))
     hazeCol.lerp(tmpC.copy(WHITE).multiplyScalar(0.5), flood * 0.9)
+    // up in the drone the sky goes back to night so the fireworks read
+    hazeCol.lerp(FOG, 0.8 * clamp01(input.drone ?? 0))
     ;(scene.fog as THREE.FogExp2).color.copy(hazeCol)
     ;(scene.background as THREE.Color).copy(hazeCol)
     // the music only nudges the glow; big swings read as flicker
@@ -1115,9 +1239,21 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     if (camera.aspect > 1.1) look.x += -7.5 * settled * (1 - scroll * 0.6)
     look.x += pointer.x * 2.4 * settled
     look.y += pointer.y * 1.2 * settled
+    const drone = clamp01(input.drone ?? 0)
+    if (drone > 0) {
+      const k = drone * drone * (3 - 2 * drone)
+      dronePath.getPointAt(k, vv)
+      camPos.lerp(vv, sstep(0, 0.12, drone)) // ease off the ground
+      // slow drift so the aerial never freezes
+      camPos.x += Math.sin(t * 0.25) * 1.2 * k
+      // from the stage up to the sky over it, where the fireworks burst
+      droneLook.set(0, lerp(stageFocus.y, 20, k), lerp(stageFocus.z, -46, k))
+      look.lerp(droneLook, sstep(0, 0.35, drone))
+    }
+    ;(scene.fog as THREE.FogExp2).density = FOG_D * (1 - 0.7 * drone)
     camera.position.copy(camPos)
     camera.lookAt(look)
-    camera.rotateZ(Math.sin(stepPh * 0.5) * 0.004 * walking)
+    camera.rotateZ(Math.sin(stepPh * 0.5) * 0.004 * walking + Math.sin(t * 0.4) * 0.025 * drone)
     sky.position.copy(camPos)
 
     /* your pass: handed through the window, held, scanned, put away */
@@ -1404,6 +1540,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     }
     co2Geo.attributes.position.needsUpdate = true
     co2Geo.attributes.color.needsUpdate = true
+    updateFireworks(dt, clamp01(input.drone ?? 0))
 
     // resize BEFORE drawing: resizing a canvas clears it, and doing that after the
     // render showed a black frame on screen (the flicker)
