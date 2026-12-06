@@ -243,7 +243,7 @@ export default function Work({ ready }: { ready: boolean }) {
                 <div className="relative overflow-hidden rounded-sm p-px">
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[160%] -translate-x-1/2 -translate-y-1/2 bg-[conic-gradient(from_0deg,transparent_0deg,rgba(185,243,106,0.9)_40deg,transparent_90deg,transparent_180deg,rgba(185,243,106,0.5)_220deg,transparent_270deg)] opacity-40 transition-opacity duration-500 will-change-transform [animation:spin-slow_7s_linear_infinite] group-hover:opacity-100"
+                    className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[160%] -translate-x-1/2 -translate-y-1/2 bg-[conic-gradient(from_0deg,transparent_0deg,rgba(185,243,106,0.9)_40deg,transparent_90deg,transparent_180deg,rgba(185,243,106,0.5)_220deg,transparent_270deg)] opacity-40 transition-opacity duration-500 [animation:spin-slow_7s_linear_infinite] [animation-play-state:paused] group-hover:opacity-100 group-hover:[animation-play-state:running]"
                   />
                   <div
                     data-reveal-mask

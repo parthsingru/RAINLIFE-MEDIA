@@ -1,42 +1,123 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { isTouch, prefersReducedMotion } from "../lib/gsap";
 import { readBeat } from "../lib/soundtrack";
-import type { SceneKind, SceneOpts } from "../three/scenes";
+import type { SceneApi, SceneKind, SceneOpts } from "../three/scenes";
+
+/**
+ * All 3D tiles on the page share ONE WebGL renderer (one GPU context). Each tile keeps its
+ * own scene and a plain 2D canvas; every frame the shared renderer draws a tile's scene
+ * into a corner of its own canvas and the pixels are copied across (a fast GPU copy).
+ *
+ * Why: a context per tile meant building a new one (shaders, environment map) every time
+ * a tile scrolled back into view, which stuttered the scroll, and the builds waited for
+ * scrolling to stop, so tiles stayed blank. Now a scene is built once, the first time it
+ * comes near, and simply stops drawing while it's off screen.
+ */
+type Mod = typeof import("../three/scenes");
+type Stage = {
+  scene: import("three").Scene;
+  camera: import("three").PerspectiveCamera;
+  api: SceneApi;
+  ctx: CanvasRenderingContext2D;
+  canvas: HTMLCanvasElement;
+  el: HTMLElement;
+  t0: number;
+  time: number;
+  pointer: { x: number; y: number };
+  target: { x: number; y: number };
+  drive?: MutableRefObject<number>;
+  visible: () => boolean;
+  w: number;
+  h: number;
+};
+
+let shared: { mod: Mod; renderer: import("three").WebGLRenderer } | null = null;
+const stages = new Set<Stage>();
+let raf = 0;
+let frameNo = 0;
+let last = 0;
+const touch = typeof window !== "undefined" && isTouch();
+const DPR_CAP = () => Math.min(window.devicePixelRatio || 1, touch ? 1 : 1.25);
+
+async function getShared() {
+  if (shared) return shared;
+  const mod = await import("../three/scenes");
+  if (shared) return shared;
+  const { THREE } = mod;
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    powerPreference: "high-performance",
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.setPixelRatio(1); // sizes below are already in device pixels
+  renderer.setClearColor(0x000000, 0);
+  renderer.setScissorTest(true);
+  shared = { mod, renderer };
+  return shared;
+}
+
+/** draw one stage: render into the bottom-left corner of the shared canvas, copy it over */
+function draw(s: Stage, dt: number) {
+  const { renderer } = shared!;
+  const gl = renderer.domElement;
+  const { w, h } = s;
+  if (!w || !h) return;
+  // the shared canvas only ever grows, so switching between tiles never reallocates it
+  if (gl.width < w || gl.height < h) renderer.setSize(Math.max(gl.width, w), Math.max(gl.height, h), false);
+  s.pointer.x += (s.target.x - s.pointer.x) * 0.06;
+  s.pointer.y += (s.target.y - s.pointer.y) * 0.06;
+  s.time += dt;
+  s.api.update(s.t0 + s.time, dt, s.pointer, s.drive?.current ?? 0);
+  // with the soundtrack on, the tile's light flares on each kick
+  const music = readBeat();
+  renderer.toneMappingExposure = 1.05 + music.kick * 0.18 + music.level * 0.07;
+  renderer.setScissorTest(true);
+  renderer.setViewport(0, 0, w, h);
+  renderer.setScissor(0, 0, w, h);
+  renderer.clear();
+  renderer.render(s.scene, s.camera);
+  s.ctx.clearRect(0, 0, w, h);
+  s.ctx.drawImage(gl, 0, gl.height - h, w, h, 0, 0, w, h);
+}
+
+function loop(now: number) {
+  raf = 0;
+  const dt = Math.min(0.05, last ? (now - last) / 1000 : 1 / 60);
+  last = now;
+  const live = [...stages].filter((s) => s.visible());
+  if (!live.length) {
+    last = 0;
+    return;
+  }
+  frameNo++;
+  // with three or more on screen, each draws every other frame (~30 fps), staggered so
+  // the work per frame stays even
+  live.forEach((s, i) => {
+    if (live.length >= 3 && (frameNo + i) % 2) return;
+    draw(s, live.length >= 3 ? dt * 2 : dt);
+  });
+  raf = requestAnimationFrame(loop);
+}
+const wake = () => {
+  if (!raf) raf = requestAnimationFrame(loop);
+};
 
 // Scenes are built one at a time, each in an idle moment, so a section with several
-// (Work has four) doesn't stall the scroll while they all compile at once.
+// (Work has four) never builds them all in the same frame.
 let buildQueue: Promise<void> = Promise.resolve();
-// building a scene (shader compile, geometry upload) costs a frame or two, so wait for a
-// gap in scrolling first; a slow, constant scroll still gets its scenes after ~1.2 s
-let lastScroll = 0;
-if (typeof window !== "undefined")
-  window.addEventListener("scroll", () => (lastScroll = performance.now()), { passive: true });
-const scrollQuiet = () =>
-  new Promise<void>((r) => {
-    const t0 = performance.now();
-    const check = () =>
-      performance.now() - lastScroll > 140 || performance.now() - t0 > 1200
-        ? r()
-        : setTimeout(check, 80);
-    check();
-  });
-const whenIdle = () =>
-  scrollQuiet().then(
-    () =>
-      new Promise<void>((r) =>
-        "requestIdleCallback" in window
-          ? window.requestIdleCallback(() => r(), { timeout: 400 })
-          : setTimeout(r, 60),
-      ),
+const idle = () =>
+  new Promise<void>((r) =>
+    "requestIdleCallback" in window
+      ? window.requestIdleCallback(() => r(), { timeout: 200 })
+      : setTimeout(r, 30),
   );
-// how many scenes are animating right now; with 3+ on screen each drops to ~30 fps
-let animating = 0;
 
 /**
  * Mounts one 3D motion-graphic scene.
  * - three.js is code-split: it only downloads when the first scene nears the viewport.
- * - Renders only while on screen; the WebGL context is released when the element
- *   scrolls far away (keeps the number of live contexts low, important on iPhone).
+ * - Built once when it first comes near, then only drawn while on screen.
  * - Reduced motion: a single still frame, no animation loop.
  * - `drive` (optional) feeds a 0..1 signal such as scroll progress into the scene.
  */
@@ -62,198 +143,130 @@ export default function ThreeStage({
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const activeRef = useRef(active);
-  const resumeRef = useRef<(() => void) | null>(null);
   const optsKey = JSON.stringify(opts ?? {});
   useEffect(() => {
     activeRef.current = active;
-    resumeRef.current?.();
+    if (active) wake();
   }, [active]);
 
   useEffect(() => {
     const el = host.current;
     if (!el) return;
     const reduced = prefersReducedMotion();
-    const touch = isTouch();
     let alive = true;
-    let near = false;
     let onScreen = false;
-    const isVisible = () => onScreen && !document.hidden && activeRef.current;
-    let raf = 0;
-    let teardown: (() => void) | null = null;
-    let starting = false;
+    let stage: Stage | null = null;
+    let building = false;
 
-    const pointer = { x: 0, y: 0 };
-    const target = { x: 0, y: 0 };
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
+    const ctx = canvas.getContext("2d");
+
     const onMove = (e: PointerEvent) => {
+      if (!stage || !onScreen) return;
       const r = el.getBoundingClientRect();
-      target.x = ((e.clientX - r.left) / r.width - 0.5) * 2;
-      target.y = -((e.clientY - r.top) / r.height - 0.5) * 2;
+      stage.target.x = ((e.clientX - r.left) / r.width - 0.5) * 2;
+      stage.target.y = -((e.clientY - r.top) / r.height - 0.5) * 2;
     };
 
-    async function start() {
-      if (teardown || starting) return;
-      starting = true;
+    const resize = () => {
+      if (!stage) return;
+      const dpr = DPR_CAP();
+      const w = Math.max(1, Math.round((el.clientWidth || 1) * dpr));
+      const h = Math.max(1, Math.round((el.clientHeight || 1) * dpr));
+      if (w === stage.w && h === stage.h) return;
+      stage.w = canvas.width = w;
+      stage.h = canvas.height = h;
+      stage.camera.aspect = w / h;
+      stage.camera.updateProjectionMatrix();
+      if (reduced || !activeRef.current) draw(stage, 0); // keep a current still
+      else wake();
+    };
+    const ro = new ResizeObserver(resize);
+
+    async function build() {
+      if (stage || building || !ctx) return;
+      building = true;
       try {
-        const mod = await import("../three/scenes");
-        const slot = buildQueue.then(whenIdle);
+        const { mod, renderer } = await getShared();
+        const slot = buildQueue.then(idle);
         buildQueue = slot;
         await slot;
-        if (!alive || !near || !el) return;
-        const { THREE, SCENES, disposeScene } = mod;
-        const renderer = new THREE.WebGLRenderer({
-          antialias: true,
-          alpha: true,
-          powerPreference: "high-performance",
-        });
-        renderer.setPixelRatio(
-          Math.min(window.devicePixelRatio || 1, touch ? 1 : 1.25),
-        );
-        renderer.outputColorSpace = THREE.SRGBColorSpace;
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.05;
-        renderer.setClearColor(0x000000, 0);
-        const canvas = renderer.domElement;
-        canvas.setAttribute("aria-hidden", "true");
-        canvas.style.cssText =
-          "position:absolute;inset:0;width:100%;height:100%;display:block";
-        el.appendChild(canvas);
-
+        if (!alive) return;
+        const { THREE, SCENES } = mod;
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
-        const api = SCENES[kind]({
+        const api = SCENES[kind]({ scene, camera, renderer, variant, opts: JSON.parse(optsKey) });
+        renderer.compile(scene, camera); // compile now, not on the first visible frame
+        stage = {
           scene,
           camera,
-          renderer,
-          variant,
-          opts: JSON.parse(optsKey),
-        });
-
-        const resize = () => {
-          const w = el.clientWidth || 1;
-          const h = el.clientHeight || 1;
-          renderer.setSize(w, h, false);
-          camera.aspect = w / h;
-          camera.updateProjectionMatrix();
+          api,
+          ctx,
+          canvas,
+          el,
+          t0: variant * 7.3, // de-sync variants
+          time: 0,
+          pointer: { x: 0, y: 0 },
+          target: { x: 0, y: 0 },
+          drive,
+          visible: () => onScreen && !document.hidden && activeRef.current && !reduced,
+          w: 0,
+          h: 0,
         };
-        resize();
-        renderer.compile(scene, camera); // compile now, not on the first visible frame
-        const ro = new ResizeObserver(resize);
+        el.appendChild(canvas);
         ro.observe(el);
-
-        const clock = new THREE.Clock();
-        const t0 = variant * 7.3; // de-sync variants
-        let acc = 0;
-        let counted = false;
-        const count = (on: boolean) => {
-          if (on !== counted) {
-            animating += on ? 1 : -1;
-            counted = on;
-          }
-        };
-        const frame = () => {
-          const raw = clock.getDelta();
-          // budget: when three or more scenes are on screen, each renders at ~30 fps
-          if (animating >= 3) {
-            acc += raw;
-            if (acc < 1 / 31) {
-              if (isVisible() && !reduced) raf = requestAnimationFrame(frame);
-              else count(false);
-              return;
-            }
-          }
-          const dt = Math.min(0.05, animating >= 3 ? acc : raw);
-          acc = 0;
-          pointer.x += (target.x - pointer.x) * 0.06;
-          pointer.y += (target.y - pointer.y) * 0.06;
-          api.update(t0 + clock.elapsedTime, dt, pointer, drive?.current ?? 0);
-          // with the soundtrack on, the tile's light flares on each kick
-          const music = readBeat();
-          renderer.toneMappingExposure = 1.05 + music.kick * 0.18 + music.level * 0.07;
-          renderer.render(scene, camera);
-          if (isVisible() && !reduced) raf = requestAnimationFrame(frame);
-          else count(false);
-        };
-        const loop = () => {
-          cancelAnimationFrame(raf);
-          count(false);
-          if (reduced) {
-            // one settled still frame
-            for (let i = 0; i < 40; i++)
-              api.update(t0 + 2 + i / 30, 1 / 30, pointer, drive?.current ?? 0);
-            renderer.render(scene, camera);
-          } else if (isVisible()) {
-            clock.getDelta();
-            count(true);
-            raf = requestAnimationFrame(frame);
-          } else if (!activeRef.current) {
-            count(false);
-            // paused: keep one current frame so it isn't blank when uncovered
-            api.update(
-              t0 + clock.elapsedTime,
-              1 / 60,
-              pointer,
-              drive?.current ?? 0,
-            );
-            renderer.render(scene, camera);
-          }
-        };
-        if (!touch)
-          window.addEventListener("pointermove", onMove, { passive: true });
-
-        teardown = () => {
-          cancelAnimationFrame(raf);
-          count(false);
-          ro.disconnect();
-          window.removeEventListener("pointermove", onMove);
-          disposeScene(scene);
-          renderer.dispose();
-          renderer.forceContextLoss();
-          canvas.remove();
-          teardown = null;
-          resume = null;
-          resumeRef.current = null;
-        };
-        resume = loop;
-        resumeRef.current = loop;
-        loop();
+        resize();
+        if (reduced) {
+          // one settled still frame
+          for (let i = 0; i < 40; i++) api.update(stage.t0 + 2 + i / 30, 1 / 30, stage.pointer, drive?.current ?? 0);
+          draw(stage, 0);
+        } else {
+          draw(stage, 1 / 60); // never show an empty tile, even before the loop picks it up
+          stages.add(stage);
+          wake();
+        }
         el.dataset.ready = "1";
       } catch {
         if (alive) setFailed(true);
       } finally {
-        starting = false;
+        building = false;
       }
     }
-    let resume: (() => void) | null = null;
 
-    // near viewport → build; far away → release GPU
+    // build well before it arrives; animate only while actually on screen. "Near" is judged
+    // by the whole section, so a tile that is clipped away until its turn (the IPs stack
+    // reveals frames one by one) is already built when it is revealed
     const nearIO = new IntersectionObserver(
       ([entry]) => {
-        near = entry.isIntersecting;
-        if (near) start();
-        else teardown?.();
+        if (entry.isIntersecting) build();
       },
-      // generous margin: build well before arrival, and don't rebuild on every small scroll back
-      { rootMargin: "100% 0px 100% 0px" },
+      { rootMargin: "150% 0px 150% 0px" },
     );
-    // actually on screen → animate
     const visIO = new IntersectionObserver(([entry]) => {
       onScreen = entry.isIntersecting;
-      resume?.();
+      if (onScreen) wake();
     });
-    nearIO.observe(el);
+    nearIO.observe(el.closest("section") ?? el);
     visIO.observe(el);
-    const onVis = () => {
-      if (document.hidden) cancelAnimationFrame(raf);
-      else resume?.();
-    };
+    if (!touch) window.addEventListener("pointermove", onMove, { passive: true });
+    const onVis = () => !document.hidden && wake();
     document.addEventListener("visibilitychange", onVis);
 
     return () => {
       alive = false;
       nearIO.disconnect();
       visIO.disconnect();
+      ro.disconnect();
+      window.removeEventListener("pointermove", onMove);
       document.removeEventListener("visibilitychange", onVis);
-      teardown?.();
+      if (stage) {
+        stages.delete(stage);
+        shared?.mod.disposeScene(stage.scene);
+        stage = null;
+      }
+      canvas.remove();
     };
   }, [kind, variant, drive, optsKey]);
 

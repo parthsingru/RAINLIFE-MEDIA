@@ -37,10 +37,17 @@ const INK = new THREE.Color("#080808");
 
 /* ------------------------------------------------------------------ helpers */
 
+// one studio environment per renderer, shared by every scene that uses it
+const envCache = new WeakMap<THREE.WebGLRenderer, THREE.Texture>();
 function envMap(renderer: THREE.WebGLRenderer) {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
+  let tex = envCache.get(renderer);
+  if (!tex) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    tex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    tex.userData.shared = true;
+    pmrem.dispose();
+    envCache.set(renderer, tex);
+  }
   return tex;
 }
 
@@ -761,7 +768,7 @@ export function disposeScene(scene: THREE.Scene) {
       m.dispose();
     }
   });
-  scene.environment?.dispose();
+  if (scene.environment && !scene.environment.userData.shared) scene.environment.dispose();
 }
 
 export { THREE };
