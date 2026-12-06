@@ -18,8 +18,6 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
@@ -73,10 +71,12 @@ function haloTexture() {
 const glow = (c: THREE.Color, k: number) => new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(k), toneMapped: false })
 
 export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUrl: string }): Promise<Venue> {
-  // no canvas MSAA: on desktop the bloom composer renders off-screen (where MSAA never applies)
-  // and an FXAA pass smooths the final image; on mobile it costs more than it gives
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
-  const MAX_DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5)
+  // real multisampling everywhere: thin lime tubes and laser lines are a pixel or less
+  // wide, and without MSAA they crawl and flicker as the camera moves. Phones draw
+  // straight to the canvas (canvas MSAA); desktop renders through the bloom composer
+  // into a multisampled target (below).
+  const renderer = new THREE.WebGLRenderer({ antialias: mobile, powerPreference: 'high-performance' })
+  const MAX_DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5)
   // never drop below the screen's own resolution on desktop: under 1.0 the neon signs go soft
   const MIN_DPR = mobile ? 0.75 : Math.min(1, MAX_DPR)
   let dpr = MAX_DPR
@@ -938,16 +938,16 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
   let bloom: UnrealBloomPass | null = null
-  let fxaa: ShaderPass | null = null
   if (!mobile) {
-    composer = new EffectComposer(renderer)
+    composer = new EffectComposer(
+      renderer,
+      new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }),
+    )
     composer.addPass(new RenderPass(scene, camera))
     // tight, moderate glow: a wide radius / low threshold smears the signs into a white haze
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.22, 1.0)
     composer.addPass(bloom)
     composer.addPass(new OutputPass())
-    fxaa = new ShaderPass(FXAAShader)
-    composer.addPass(fxaa)
   }
 
   /* ---------------------------------------------------------- simulation */
@@ -1265,7 +1265,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
       // pattern 2 is a chase: alternate fixtures blink on the beat
       const chasing = pattern === 2 && h.kind === 'truss'
-      const chaseOn = chasing && (Math.floor(beat) + n) % 2 !== 0 ? 0.25 : 1
+      // gentle: a hard on/off blink on thin lime fixtures reads as flicker
+      const chaseOn = chasing && (Math.floor(beat) + n) % 2 !== 0 ? 0.6 : 1
       const intensity =
         h.kind === 'sky' ? lerp(1.3, 0.55, reveal) : energy * (0.55 + 0.45 * pulse) * chaseOn + flash * 0.3
       const color = h.kind === 'sky' || n % 2 ? WHITE : sectionColor
@@ -1441,7 +1442,6 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       composer.setPixelRatio(dpr)
       composer.setSize(lastW, lastH)
     }
-    if (fxaa) fxaa.material.uniforms['resolution'].value.set(1 / (lastW * dpr), 1 / (lastH * dpr))
   }
 
   const resize = (w: number, h: number) => {
