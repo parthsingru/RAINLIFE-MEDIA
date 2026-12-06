@@ -70,7 +70,7 @@ export default function Countdown({ ready }: { ready: boolean }) {
       aria-label="Winter Yard Festival countdown"
       aria-hidden={!ready}
       inert={!ready}
-      className={`fixed bottom-20 left-4 z-[130] flex items-stretch overflow-hidden rounded-2xl border border-lime/30 bg-ink/90 text-paper shadow-[0_10px_40px_rgba(0,0,0,0.5),0_0_30px_rgba(185,243,106,0.12)] transition-[opacity,transform] duration-700 ease-[var(--ease-out-expo)] md:bottom-24 md:left-7 ${
+      className={`fixed bottom-20 left-4 z-[130] flex items-stretch overflow-hidden rounded-2xl border border-lime/30 bg-ink/90 text-paper shadow-[0_10px_40px_rgba(0,0,0,0.5),0_0_30px_rgba(185,243,106,0.12)] transition-[opacity,transform] duration-700 ease-[var(--ease-out-expo)] md:bottom-7 md:left-7 ${
         ready ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-6 opacity-0'
       }`}
     >
