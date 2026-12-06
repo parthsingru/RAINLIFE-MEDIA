@@ -10,6 +10,7 @@ import Cursor from './components/Cursor'
 import SoundToggle from './components/SoundToggle'
 import Countdown from './components/Countdown'
 import BeatGlow from './components/BeatGlow'
+import { SiteSnow } from './components/Christmas'
 import Hero from './sections/Hero'
 import About from './sections/About'
 import Expertise from './sections/Expertise'
@@ -95,6 +96,7 @@ export default function App() {
       <SoundToggle />
       <Countdown ready={ready} />
       <BeatGlow ready={ready} />
+      <SiteSnow />
       <Nav ready={ready} route={route} />
       <main id="main" key={route}>
         <Page route={route} ready={ready} />
