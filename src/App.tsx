@@ -18,6 +18,9 @@ import Approach from './sections/Approach'
 import Contact from './sections/Contact'
 import Footer from './sections/Footer'
 
+import FrameMonitor from './components/FrameMonitor'
+import { testFlags } from './lib/testflags'
+
 export default function App() {
   const [ready, setReady] = useState(false)
   const onIntroDone = useCallback(() => setReady(true), [])
@@ -36,6 +39,7 @@ export default function App() {
   return (
     <>
       <Intro onDone={onIntroDone} />
+      {testFlags.monitor && <FrameMonitor />}
       <Cursor />
       <SoundToggle />
       <Countdown ready={ready} />

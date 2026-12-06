@@ -4,6 +4,7 @@ import { startScroll, stopScroll } from '../lib/scroll'
 import { venueInput, venueMeta, venueRun, whenVenue } from '../lib/venue'
 import { playSoundtrack, probeSoundtrack, scanBeep } from '../lib/soundtrack'
 import Logo from './Logo'
+import { testFlags } from '../lib/testflags'
 
 /** seconds the first-person walk takes, plaza → box office → gate → crowd */
 const WALK = 20
@@ -236,7 +237,17 @@ export default function Intro({ onDone }: { onDone: () => void }) {
   }, [onDone])
 
   return (
-    <div ref={root} role="presentation" className="fixed inset-0 z-[150] overflow-hidden" style={{ clipPath: 'inset(0 0 0% 0)' }}>
+    <div
+      ref={root}
+      role="presentation"
+      data-nohud={testFlags.hud ? undefined : ''}
+      className="fixed inset-0 z-[150] overflow-hidden"
+      // (the hud=0 test switch also drops this clip mask, a full-screen layer over the 3D)
+      style={testFlags.hud ? { clipPath: 'inset(0 0 0% 0)' } : undefined}
+    >
+      {!testFlags.hud && (
+        <style>{'[data-nohud] [data-hud],[data-nohud] [data-cap],[data-nohud] [data-pass],[data-nohud] [data-scan],[data-nohud] [data-flash]{display:none!important}'}</style>
+      )}
       {/* flash as the show starts */}
       <div data-flash className="pointer-events-none absolute inset-0 bg-paper opacity-0" />
 

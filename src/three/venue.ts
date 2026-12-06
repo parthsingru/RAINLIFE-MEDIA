@@ -22,6 +22,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
+import { testFlags } from '../lib/testflags'
 import { addLogoPatches, bakeBody, dressGuest, dressStaff, loadCast, makeActor, play, type Actor, type CrowdBody } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
@@ -653,12 +654,11 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   latGeo.setAttribute('position', new THREE.Float32BufferAttribute(lat.pos, 3))
   latGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lat.uv, 2))
   latGeo.setIndex(lat.idx)
-  scene.add(
-    new THREE.Mesh(
-      latGeo,
-      new THREE.MeshBasicMaterial({ map: latticeTex, color: new THREE.Color(0.2, 0.21, 0.23), transparent: true, side: THREE.DoubleSide, depthWrite: false }),
-    ),
+  const latMesh = new THREE.Mesh(
+    latGeo,
+    new THREE.MeshBasicMaterial({ map: latticeTex, color: new THREE.Color(0.2, 0.21, 0.23), transparent: true, side: THREE.DoubleSide, depthWrite: false }),
   )
+  scene.add(latMesh)
 
   // moving heads hung under the headers: left one lights the right of the path and vice
   // versa, so the beams cross above head height and never sweep through the camera
@@ -724,8 +724,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         #include <colorspace_fragment>
       }`,
   })
+  const screens: THREE.Mesh[] = []
   for (const sx of [-1, 1]) {
     const s = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 3.1), screenMat)
+    screens.push(s)
     s.position.set(sx * (ARCH_X + 1.2), 3.6, ARCH_Z[0] + 0.05)
     s.rotation.y = -sx * 0.32 // angled toward the walkway
     scene.add(s)
@@ -752,8 +754,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   sparks.frustumCulled = false
   scene.add(sparks)
   const sparkGlow = new THREE.SpriteMaterial({ map: halo, color: new THREE.Color(1, 0.78, 0.45).multiplyScalar(0.4), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true })
+  const sparkGlows: THREE.Sprite[] = []
   for (const s of SPARK_SRC) {
     const g = new THREE.Sprite(sparkGlow)
+    sparkGlows.push(g)
     g.position.set(s.x, 0.55, s.z)
     g.scale.setScalar(0.9)
     scene.add(g)
@@ -975,6 +979,7 @@ varying float vLaserFade;`)
     // the far crowd: each character baked as a still body in two poses (standing, and an
     // arm up waving), drawn instanced. Everyone with a phone or raised arms gets the wave.
     try {
+      if (!testFlags.crowd) throw new Error('crowd test switch off')
       const ratio = mobile ? 0.12 : 0.2
       const baked: CrowdBody[] = []
       for (let c = 0; c < crowdSrc.length; c++) {
@@ -1371,8 +1376,10 @@ varying float vLaserFade;`)
     composer = new EffectComposer(renderer)
     composer.addPass(new RenderPass(scene, camera))
     // tight, moderate glow: a wide radius / low threshold smears the signs into a white haze
-    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.22, 1.0)
-    composer.addPass(bloom)
+    if (testFlags.bloom) {
+      bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.45, 0.22, 1.0)
+      composer.addPass(bloom)
+    }
     composer.addPass(new OutputPass())
     fxaa = new ShaderPass(FXAAShader)
     composer.addPass(fxaa)
@@ -1542,7 +1549,7 @@ varying float vLaserFade;`)
     const rawSpeed = dt > 0 ? Math.min(6, Math.abs(walked - lastWalked) / dt) : 0
     lastWalked = walked
     walkSpeed = lerp(walkSpeed, rawSpeed, Math.min(1, dt * 4))
-    const pace = Math.min(1, walkSpeed / 1.4)
+    const pace = testFlags.bob ? Math.min(1, walkSpeed / 1.4) : 0
     stepPh += dt * Math.PI * 2 * (0.85 + 0.12 * Math.min(walkSpeed, 4))
     camPos.y += Math.sin(stepPh * 2) * 0.018 * walking * pace
     camPos.x += Math.sin(stepPh) * 0.02 * walking * pace
@@ -1743,7 +1750,7 @@ varying float vLaserFade;`)
       ;(h.halo.material as THREE.SpriteMaterial).color.copy(color).multiplyScalar(1.3 * intensity)
       h.halo.scale.setScalar(h.kind === 'sky' ? 0 : h.kind === 'arrive' ? 0.45 + intensity * 0.2 : (h.kind === 'floor' ? 0.6 : 0.9) + intensity * 0.5)
 
-      if ((h.kind === 'truss' || h.kind === 'arrive') && pool < POOLS && h.dir.y < -0.05) {
+      if ((h.kind === 'truss' || h.kind === 'arrive') && h.beam.visible && pool < POOLS && h.dir.y < -0.05) {
         const tt = h.pos.y / -h.dir.y
         groundMat.uniforms.uPools.value[pool].set(h.pos.x + h.dir.x * tt, 0, h.pos.z + h.dir.z * tt, intensity)
         groundMat.uniforms.uPoolCol.value[pool].copy(color)
@@ -1915,7 +1922,7 @@ varying float vLaserFade;`)
     co2Geo.attributes.color.needsUpdate = true
     updateFireworks(dt, clamp01(input.drone ?? 0))
     grounds.update(t, dt, clamp01(input.drone ?? 0), fwRecent, fwClock)
-    updateArrival(t, dt)
+    if (testFlags.extras) updateArrival(t, dt)
 
     // resize BEFORE drawing: resizing a canvas clears it, and doing that after the
     // render showed a black frame on screen (the flicker)
@@ -1942,7 +1949,9 @@ varying float vLaserFade;`)
     // a resolution change is a visible jump in sharpness: during the walk-in only step down
     // when frames have been slow for a good while, and never step back up until it's over
     const walkingIn = intro > 0 && intro < 1
-    if (slowFor > (walkingIn ? 3.5 : 2) && dpr > MIN_DPR) {
+    if (!testFlags.autores) {
+      slowFor = fastFor = 0
+    } else if (slowFor > (walkingIn ? 3.5 : 2) && dpr > MIN_DPR) {
       pendingDpr = Math.max(MIN_DPR, +(dpr - 0.15).toFixed(2))
       slowFor = 0
       drops++
@@ -2025,6 +2034,16 @@ varying float vLaserFade;`)
       inst.computeBoundingSphere()
       scene.add(inst)
     }
+  }
+
+  // test switches (see lib/testflags.ts): hide a suspect entirely
+  if (!testFlags.extras) {
+    for (const o of [sparks, pixels, latMesh, ...screens, ...sparkGlows]) o.visible = false
+    for (const h of heads) if (h.kind === 'arrive') h.beam.visible = h.halo.visible = false
+  }
+  if (!testFlags.lights) {
+    lasers.visible = false
+    for (const h of heads) h.beam.visible = h.halo.visible = false
   }
 
   // compile every shader up front so the walk-in never hitches on first sight of the stage
