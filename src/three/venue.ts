@@ -24,6 +24,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
+import { buildGrounds } from './grounds'
 
 export type VenueInput = { intro: number; scroll: number; drone?: number }
 export type Venue = {
@@ -170,7 +171,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         #include <colorspace_fragment>
       }`,
   })
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320), groundMat)
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), groundMat)
   ground.rotation.x = -Math.PI / 2
   scene.add(ground)
 
@@ -801,8 +802,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     v3(0, 1.84, -4.6),
     v3(1.5, 6, -2),
     v3(9, 17, 10),
-    v3(7, 30, 30),
-    v3(2, 38, 44),
+    v3(4, 30, 30),
+    v3(-8, 38, 45),
   ])
   const droneLook = new THREE.Vector3()
   const approachLen = approachPath.getLength()
@@ -1057,6 +1058,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     fwGeo.attributes.color.needsUpdate = true
   }
 
+  /* ------------------------------------- festival grounds (car park, food...) */
+  const grounds = buildGrounds(scene, { mobile, halo, textures })
+
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
   let bloom: UnrealBloomPass | null = null
@@ -1192,7 +1196,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     hazeCol.copy(FOG).lerp(tmpC.copy(VIOLET).multiplyScalar(0.11), Math.max(build, showOn ? 0.6 : 0))
     hazeCol.lerp(tmpC.copy(WHITE).multiplyScalar(0.5), flood * 0.9)
     // up in the drone the sky goes back to night so the fireworks read
-    hazeCol.lerp(FOG, 0.8 * clamp01(input.drone ?? 0))
+    // (fully: the far ground fades into this colour and must meet the sky without a seam)
+    hazeCol.lerp(FOG, sstep(0, 0.3, clamp01(input.drone ?? 0)))
     ;(scene.fog as THREE.FogExp2).color.copy(hazeCol)
     ;(scene.background as THREE.Color).copy(hazeCol)
     // the music only nudges the glow; big swings read as flicker
@@ -1247,7 +1252,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       // slow drift so the aerial never freezes
       camPos.x += Math.sin(t * 0.25) * 1.2 * k
       // from the stage up to the sky over it, where the fireworks burst
-      droneLook.set(0, lerp(stageFocus.y, 20, k), lerp(stageFocus.z, -46, k))
+      droneLook.set(lerp(0, -7, k), lerp(stageFocus.y, 18, k), lerp(stageFocus.z, -46, k))
       look.lerp(droneLook, sstep(0, 0.35, drone))
     }
     ;(scene.fog as THREE.FogExp2).density = FOG_D * (1 - 0.7 * drone)
@@ -1358,7 +1363,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     }
     wallMat.uniforms.uLogo.value = sstep(DROP_AT - 0.05, DROP_AT + 0.02, intro) * (1 - sstep(0.985, 1, intro))
     groundMat.uniforms.uWall.value.copy(sectionColor).multiplyScalar(wallE * (0.6 + 0.4 * pulse) + flash * 0.4)
-    skyMat.uniforms.uGlow.value.copy(sectionColor).multiplyScalar(0.12 * energy)
+    // from the air the whole view faces the stage, so its sky glow would wash the horizon
+    skyMat.uniforms.uGlow.value.copy(sectionColor).multiplyScalar(0.12 * energy * (1 - 0.85 * clamp01(input.drone ?? 0)))
     washA.color.copy(sectionColor)
     washA.intensity = 60 * energy * (0.7 + 0.3 * pulse)
     washB.color.copy(VIOLET).lerp(WHITE, flood)
@@ -1541,6 +1547,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     co2Geo.attributes.position.needsUpdate = true
     co2Geo.attributes.color.needsUpdate = true
     updateFireworks(dt, clamp01(input.drone ?? 0))
+    grounds.update(t, dt, clamp01(input.drone ?? 0))
 
     // resize BEFORE drawing: resizing a canvas clears it, and doing that after the
     // render showed a black frame on screen (the flicker)
