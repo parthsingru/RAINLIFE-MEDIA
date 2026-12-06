@@ -557,7 +557,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vDepth;
         void main(){
           float core = pow(abs(dot(normalize(vN), normalize(vV))), 1.8);
-          float along = pow(vUv.y, 2.2);
+          // vUv.y is 0 at the open end; interpolation can land a hair below it, and
+          // pow() of a negative is NaN, which bloom smears into a whole black frame
+          float along = pow(max(vUv.y, 0.0), 2.2);
           float f = exp(-uFogD * uFogD * vDepth * vDepth);
           gl_FragColor = vec4(uColor, core * along * uI * f * 0.5);
           #include <colorspace_fragment>

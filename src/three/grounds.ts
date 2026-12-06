@@ -897,7 +897,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       fragmentShader: /* glsl */ `varying float vFade; varying vec3 vN; varying vec3 vV; varying vec3 vC;
         void main(){
           float f = abs(dot(normalize(vN), normalize(vV)));
-          gl_FragColor = vec4(vC * pow(vFade, 1.5) * f * f, 1.0);
+          gl_FragColor = vec4(vC * pow(max(vFade, 0.0), 1.5) * f * f, 1.0); // max: pow(<0) is NaN
         }`,
     })
     const mesh = new THREE.InstancedMesh(g, mat, Math.max(1, beams.length))

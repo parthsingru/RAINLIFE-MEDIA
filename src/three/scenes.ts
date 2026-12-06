@@ -129,7 +129,7 @@ function beams({ scene, camera, variant }: Ctx): SceneApi {
       blending: THREE.AdditiveBlending,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: `uniform vec3 uColor; uniform float uI; varying vec2 vUv;
-        void main(){ float a = pow(vUv.y, 1.6) * 0.22 * uI; gl_FragColor = vec4(uColor, a); }`,
+        void main(){ float a = pow(max(vUv.y, 0.0), 1.6) * 0.22 * uI; gl_FragColor = vec4(uColor, a); }`,
     });
   const rig: {
     pivot: THREE.Group;
