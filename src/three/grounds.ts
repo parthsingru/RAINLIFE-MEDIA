@@ -16,6 +16,9 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 
+/** a recent firework burst, which lights up the lake below it */
+export type FireworkLight = { x: number; y: number; z: number; c: THREE.Color; t: number }
+
 /** objects on this layer are the only ones drawn into the lake's reflection */
 export const REFLECT_LAYER = 2
 
@@ -271,18 +274,22 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   asphalt.rotation.x = -Math.PI / 2
   asphalt.position.set((LOT.x0 + LOT.x1) / 2, 0.012, (LOT.z0 + LOT.z1) / 2)
   root.add(asphalt)
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(9, 260), new THREE.MeshBasicMaterial({ color: grey(0.02) }))
-  road.rotation.x = -Math.PI / 2
-  road.position.set(-96, 0.014, -20)
-  root.add(road)
+  // roads: the access road runs past the car park from the front street, then turns west
+  // well clear of the lake (it used to run straight through it)
+  const roadMat = new THREE.MeshBasicMaterial({ color: grey(0.02) })
+  const roadPlane = (w: number, d: number, x: number, z: number) => {
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(w, d), roadMat)
+    r.rotation.x = -Math.PI / 2
+    r.position.set(x, 0.014, z)
+    root.add(r)
+  }
+  roadPlane(9, 152, -96, 2) // access road, z -74 → 78
+  roadPlane(240, 9, -210.5, -70) // west road, x -330 → -91.5
+  roadPlane(280, 9, 0, 74) // the street in front of the plaza
   const lineBits: Inst[] = []
-  for (let z = -110; z < 110; z += 6) lineBits.push({ x: -96, y: 0.03, z, w: 0.15, h: 0.02, d: 3, c: grey(0.35) })
-  // a street along the front, past the plaza
-  const street = new THREE.Mesh(new THREE.PlaneGeometry(240, 9), new THREE.MeshBasicMaterial({ color: grey(0.02) }))
-  street.rotation.x = -Math.PI / 2
-  street.position.set(0, 0.014, 74)
-  root.add(street)
-  for (let x = -110; x < 110; x += 6) lineBits.push({ x, y: 0.03, z: 74, w: 3, h: 0.02, d: 0.15, c: grey(0.35) })
+  for (let z = -64; z < 70; z += 6) lineBits.push({ x: -96, y: 0.03, z, w: 0.15, h: 0.02, d: 3, c: grey(0.35) })
+  for (let x = -325; x < -102; x += 6) lineBits.push({ x, y: 0.03, z: -70, w: 3, h: 0.02, d: 0.15, c: grey(0.35) })
+  for (let x = -90; x < 136; x += 6) lineBits.push({ x, y: 0.03, z: 74, w: 3, h: 0.02, d: 0.15, c: grey(0.35) })
 
   const carBody = (() => {
     const body = new THREE.BoxGeometry(1.85, 0.72, 4.3)
@@ -318,19 +325,47 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   label('P', 3.6, '#5ab0ff', -90.85, 5.2, 12, Math.PI / 2)
 
   // moving traffic: a queue arriving along the access road and the street
-  type Mover = { lane: 0 | 1 | 2; u: number; speed: number; c: THREE.Color }
+  // two lanes, each a polyline (x, z): in from the west, up past the car park and along
+  // the front street; and the same route back out. Cars face the way they drive.
+  const LANES: [number, number][][] = [
+    [
+      [-330, -71.8],
+      [-97.8, -71.8],
+      [-97.8, 72.2],
+      [140, 72.2],
+    ],
+    [
+      [140, 75.8],
+      [-94.2, 75.8],
+      [-94.2, -68.2],
+      [-330, -68.2],
+    ],
+  ]
+  const laneLen = LANES.map((pts) => pts.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0))
+  type Mover = { lane: number; u: number; speed: number; c: THREE.Color }
   const MOV = mobile ? 10 : 18
   const movers: Mover[] = Array.from({ length: MOV }, (_, i) => ({
-    lane: (i % 3) as 0 | 1 | 2,
+    lane: i % 2,
     u: Math.random(),
-    speed: rnd(0.018, 0.03),
+    speed: rnd(9, 14) / laneLen[i % 2], // metres per second, as a share of the route
     c: pick(paints),
   }))
   const laneAt = (m: Mover, out: { x: number; z: number; ry: number }) => {
-    // lane 0: road north toward the lot; lane 1: road south (leaving); lane 2: street toward the gate
-    if (m.lane === 0) Object.assign(out, { x: -97.8, z: 110 - m.u * 220, ry: 0 })
-    else if (m.lane === 1) Object.assign(out, { x: -94.2, z: -110 + m.u * 220, ry: Math.PI })
-    else Object.assign(out, { x: -110 + m.u * 220, z: 72.2, ry: -Math.PI / 2 })
+    const pts = LANES[m.lane]
+    let d = m.u * laneLen[m.lane]
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1]
+      const [bx, bz] = pts[i]
+      const len = Math.hypot(bx - ax, bz - az)
+      if (d <= len || i === pts.length - 1) {
+        const f = Math.min(1, d / len)
+        out.x = ax + (bx - ax) * f
+        out.z = az + (bz - az) * f
+        out.ry = Math.atan2(bx - ax, bz - az) // nose (+z) along the direction of travel
+        return out
+      }
+      d -= len
+    }
     return out
   }
   const carMesh = new THREE.InstancedMesh(carBody, new THREE.MeshBasicMaterial(), parked.length + MOV)
@@ -419,6 +454,8 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
         uFogCol: { value: new THREE.Color() },
         uFogD: { value: 0 },
         uShape: { value: new THREE.Vector4(LAKE.x, LAKE.z, LAKE.rx, LAKE.rz) },
+        uB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+        uBC: { value: Array.from({ length: 8 }, () => new THREE.Color()) },
       },
       vertexShader: /* glsl */ `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW; varying float vDepth;
         void main(){
@@ -430,6 +467,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
         }`,
       fragmentShader: /* glsl */ `uniform vec3 color; uniform sampler2D tDiffuse; uniform float uTime;
         uniform vec3 uFogCol; uniform float uFogD; uniform vec4 uShape;
+        uniform vec4 uB[8]; uniform vec3 uBC[8];
         varying vec4 vUv; varying vec3 vW; varying float vDepth;
         void main(){
           vec2 q = (vW.xz - uShape.xy) / uShape.zw;
@@ -445,6 +483,21 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
           uv.xy += vec2(rip.x * 0.0015, rip.y * 0.011) * uv.w;
           vec3 refl = texture2DProj(tDiffuse, uv).rgb;
           vec3 c = vec3(0.004, 0.007, 0.014) + refl * color;
+          // fireworks overhead: each burst throws a long, broken, shimmering streak of
+          // its colour across the water toward you
+          for (int i = 0; i < 8; i++) {
+            float k = uB[i].z;
+            if (k <= 0.001) continue;
+            vec2 d = vW.xz - uB[i].xy;
+            vec2 toCam = normalize(cameraPosition.xz - uB[i].xy);
+            float along = dot(d, toCam);
+            float perp = length(d - along * toCam);
+            float h = uB[i].w;
+            float w = 0.9 + h * 0.03;
+            float streak = exp(-perp * perp / (w * w)) * smoothstep(-8.0, 2.0, along) * exp(-max(along, 0.0) / (h * 1.4));
+            float shimmer = 0.45 + 0.55 * sin(along * 1.6 - uTime * 3.2 + perp * 0.7 + float(i)) * sin(along * 0.37 + uTime * 1.3);
+            c += uBC[i] * k * streak * pow(max(shimmer, 0.0), 2.0) * 0.8;
+          }
           c = mix(uFogCol, c, exp(-uFogD * uFogD * vDepth * vDepth));
           gl_FragColor = vec4(c, shore);
           #include <tonemapping_fragment>
@@ -535,7 +588,7 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
    * @param aerial 0 on the ground → 1 high in the drone: drives the horizon city and
    *               (it's hidden from the ground, where the stage would cut it off)
    */
-  const update = (t: number, dt: number, aerial: number) => {
+  const update = (t: number, dt: number, aerial: number, bursts: FireworkLight[] = [], clock = 0) => {
     cityPts.visible = cityMesh.visible = aerial > 0.01
     cityMat.color.setScalar(Math.min(1, aerial * 1.6))
     // the mirror costs a second render: only while you can see it
@@ -545,6 +598,16 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       lakeMat.uniforms.uTime.value = t
       lakeMat.uniforms.uFogCol.value.copy(fog.color)
       lakeMat.uniforms.uFogD.value = fog.density
+      const ub = lakeMat.uniforms.uB.value as THREE.Vector4[]
+      const ubc = lakeMat.uniforms.uBC.value as THREE.Color[]
+      for (let i = 0; i < 8; i++) {
+        const b = bursts[i]
+        const age = b ? clock - b.t : 99
+        // bright flash that fades over a couple of seconds
+        const k = age >= 0 && age < 3.5 ? Math.exp(-age * 1.3) * Math.min(1, age * 8 + 0.2) : 0
+        ub[i].set(b?.x ?? 0, b?.z ?? 0, k, Math.max(8, b?.y ?? 20))
+        if (b) ubc[i].copy(b.c)
+      }
     }
 
     // Ferris wheel: turns slowly, a colour chase runs around the rim

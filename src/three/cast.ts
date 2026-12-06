@@ -36,8 +36,15 @@ export function makeActor(src: GLTF, height = 1.75): Actor {
   const obj = SkeletonUtils.clone(src.scene)
   const box = new THREE.Box3().setFromObject(obj)
   obj.scale.multiplyScalar(height / Math.max(0.01, box.max.y - box.min.y))
+  // skinned bounds don't follow the pose, so give each part a roomy sphere from its bind
+  // pose instead of switching culling off: people behind the camera then cost nothing
   obj.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) o.frustumCulled = false // skinned bounds don't follow the pose
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh) return
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere()
+    m.boundingSphere = m.geometry.boundingSphere!.clone()
+    m.boundingSphere.radius *= 1.6
+    m.frustumCulled = true
   })
   const mixer = new THREE.AnimationMixer(obj)
   const actions: Record<string, THREE.AnimationAction> = {}

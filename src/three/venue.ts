@@ -24,7 +24,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { venueMeta } from '../lib/venue'
 import { addLogoPatches, dressStaff, loadCast, makeActor, play, type Actor } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
-import { buildGrounds, REFLECT_LAYER } from './grounds'
+import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 
 export type VenueInput = { intro: number; scroll: number; drone?: number }
 export type Venue = {
@@ -198,6 +198,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
     m.position.set(x, y, z)
+    m.userData.batch = true // merged into instanced draws once the scene is built
     scene.add(m)
     return m
   }
@@ -742,6 +743,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     crew.visible = crewArm.visible = false
   }
   const scannerMat = glow(LIME, 1)
+  scannerMat.userData.live = true // changes every frame: keep its box separate
   const scanner = box(0.12, 0.18, 0.05, scannerMat, 2.2, 1.12, GATE_Z + 1.45)
   scanner.rotation.y = 0.5
   const scanLight = new THREE.PointLight(LIME, 0, 3.5, 2)
@@ -954,7 +956,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const fireworks = new THREE.Points(
     fwGeo,
     new THREE.PointsMaterial({
-      size: mobile ? 1.3 : 1.0,
+      size: mobile ? 2.0 : 1.6,
       map: halo,
       vertexColors: true,
       transparent: true,
@@ -968,6 +970,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   fireworks.layers.enable(REFLECT_LAYER)
   scene.add(fireworks)
   const FW_COLORS = [LIME, WHITE, VIOLET, new THREE.Color('#ffd27a')]
+  const fwRecent: FireworkLight[] = Array.from({ length: 8 }, () => ({ x: 0, y: 0, z: 0, c: WHITE, t: -99 }))
+  let fwRecentNext = 0
   const fwSlot = () => {
     const i = fwNext
     fwNext = (fwNext + 1) % FW
@@ -976,7 +980,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const launchShell = () => {
     const i = fwSlot()
     const c = FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)]
-    fwPos.set([rnd(-26, 26), 3, rnd(-58, -46)], i * 3)
+    // fired from barges on the lake behind the venue, so the bursts light up the water
+    fwPos.set([rnd(-45, 45), 1, rnd(-128, -96)], i * 3)
     fwVel.set([rnd(-2, 2), rnd(26, 34), rnd(-1, 1)], i * 3)
     fwBase.set([c.r * 2.2, c.g * 2.2, c.b * 2.2], i * 3)
     fwLife[i] = fwMax[i] = rnd(1.1, 1.5) // bursts at the top of the climb
@@ -984,7 +989,10 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   }
   const burstAt = (o: number, c: THREE.Color) => {
     const n = mobile ? 70 : 130
-    const speed = rnd(11, 16)
+    const speed = rnd(13, 19)
+    // remembered for the lake: each burst glows on the water below it for a few seconds
+    fwRecent[fwRecentNext] = { x: fwPos[o], y: fwPos[o + 1], z: fwPos[o + 2], c, t: fwClock }
+    fwRecentNext = (fwRecentNext + 1) % fwRecent.length
     for (let k = 0; k < n; k++) {
       const i = fwSlot()
       // even-ish sphere of directions
@@ -1000,9 +1008,11 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     }
   }
   let fwTimer = 0
+  let fwClock = 0
   let fwFinale = false
   let fwLive = true
   const updateFireworks = (dt: number, active: number) => {
+    fwClock += dt
     // a steady volley while the drone is up, and one big finale near the top of the climb
     if (active > 0.12) {
       fwTimer -= dt
@@ -1069,6 +1079,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
   /* ---------------------------------------------------------- simulation */
   let frameNo = 0
+  let actorsWereOn = true
   // adaptive resolution: if frames run slow for a while, render fewer pixels; recover when fast
   let slowFor = 0
   let fastFor = 0
@@ -1452,6 +1463,13 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
 
     /* crowd */
     const inArena = camPos.z < 12
+    // from the street the crowd is a far glimpse through the tunnel: plain silhouettes
+    // stand in for the animated people there (they cost a draw call per body part)
+    const actorsOn = camPos.z < 24
+    if (actorsOn !== actorsWereOn) {
+      actorsWereOn = actorsOn
+      for (const ca of crowdActors) ca.obj.visible = actorsOn
+    }
     frameNo++
     let a = 0
     let ph = 0
@@ -1459,7 +1477,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     for (let i = 0; i < N; i++) {
       const p = people[i]
       const bounce = Math.pow(Math.abs(Math.sin(beat * Math.PI + p.ph * 0.15)), 3) * p.jump * hype
-      if (p.actor) {
+      if (p.actor && actorsOn) {
         // a modelled person: animation from the clip, plus the same bounce on the beat
         p.actor.obj.position.y = bounce * 0.6
         if (inArena && (i + frameNo) % 2 === 0) p.actor.mixer.update(dt * 2)
@@ -1540,7 +1558,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     co2Geo.attributes.position.needsUpdate = true
     co2Geo.attributes.color.needsUpdate = true
     updateFireworks(dt, clamp01(input.drone ?? 0))
-    grounds.update(t, dt, clamp01(input.drone ?? 0))
+    grounds.update(t, dt, clamp01(input.drone ?? 0), fwRecent, fwClock)
 
     // resize BEFORE drawing: resizing a canvas clears it, and doing that after the
     // render showed a black frame on screen (the flicker)
@@ -1603,6 +1621,44 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     composer?.dispose()
     renderer.dispose()
     renderer.forceContextLoss()
+  }
+
+  // batch the static boxes: one instanced draw per look instead of one draw per box
+  // (glow() makes a fresh material each call, so identical-looking ones are grouped too)
+  {
+    blinderMats.forEach((m) => (m.userData.live = true))
+    const groups = new Map<string, THREE.Mesh[]>()
+    for (const o of scene.children) {
+      const m = o as THREE.Mesh
+      const mat = m.material as THREE.Material
+      if (!m.userData.batch || mat.userData.live) continue
+      const b = mat as THREE.MeshBasicMaterial
+      const key =
+        b.isMeshBasicMaterial && !b.map
+          ? `b|${b.color.r.toFixed(4)}|${b.color.g.toFixed(4)}|${b.color.b.toFixed(4)}|${b.toneMapped}|${b.transparent}|${b.side}`
+          : mat.uuid
+      const list = groups.get(key)
+      if (list) list.push(m)
+      else groups.set(key, [m])
+    }
+    const unit = new THREE.BoxGeometry(1, 1, 1)
+    const bm = new THREE.Matrix4()
+    const bs = new THREE.Matrix4()
+    for (const list of groups.values()) {
+      if (list.length < 2) continue
+      const mat = list[0].material as THREE.Material
+      const inst = new THREE.InstancedMesh(unit, mat, list.length)
+      list.forEach((m, i) => {
+        m.updateMatrix()
+        const p = (m.geometry as THREE.BoxGeometry).parameters
+        inst.setMatrixAt(i, bm.copy(m.matrix).multiply(bs.makeScale(p.width, p.height, p.depth)))
+        scene.remove(m)
+        m.geometry.dispose()
+        if (m.material !== mat) (m.material as THREE.Material).dispose()
+      })
+      inst.computeBoundingSphere()
+      scene.add(inst)
+    }
   }
 
   // compile every shader up front so the walk-in never hitches on first sight of the stage
