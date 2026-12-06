@@ -131,7 +131,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   scene.add(sky)
 
   /* --------------------------------------------------------------- ground */
-  const POOLS = 16
+  const POOLS = 20
   const groundMat = new THREE.ShaderMaterial({
     uniforms: {
       uPools: { value: Array.from({ length: POOLS }, () => new THREE.Vector4()) },
@@ -286,6 +286,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   for (let z = 60; z >= 27; z -= 6.5) {
     for (const sx of [-1, 1]) {
       if (sx > 0 && Math.abs(z - BOOTH_Z) < 3) continue
+      if (Math.abs(z - 47) < 1) continue // the arrival arch's LED screens stand here
       box(0.09, 7.4, 0.09, metal, sx * 5.6, 3.7, z)
       const b = new THREE.Mesh(bannerGeo, bannerMat)
       b.position.set(sx * 5.0, 4.7, z)
@@ -561,7 +562,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
           #include <colorspace_fragment>
         }`,
     })
-  type Head = { pos: THREE.Vector3; beam: THREE.Mesh; mat: THREE.ShaderMaterial; halo: THREE.Sprite; kind: 'truss' | 'floor' | 'sky'; i: number; dir: THREE.Vector3; aim: THREE.Vector3; radius: number }
+  type Head = { pos: THREE.Vector3; beam: THREE.Mesh; mat: THREE.ShaderMaterial; halo: THREE.Sprite; kind: 'truss' | 'floor' | 'sky' | 'arrive'; i: number; dir: THREE.Vector3; aim: THREE.Vector3; radius: number }
   const heads: Head[] = []
   const DOWN = new THREE.Vector3(0, -1, 0)
   const addHead = (kind: Head['kind'], pos: THREE.Vector3, i: number, radius: number, fogScale: number) => {
@@ -574,7 +575,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
     const h = new THREE.Sprite(haloMat)
     h.position.copy(pos)
     scene.add(h)
-    if (kind !== 'sky') box(0.42, 0.42, 0.42, matte, pos.x, pos.y + (kind === 'truss' ? 0.28 : -0.28), pos.z)
+    if (kind !== 'sky') box(0.42, 0.42, 0.42, matte, pos.x, pos.y + (kind === 'floor' ? -0.28 : 0.28), pos.z)
     heads.push({ pos, beam, mat, halo: h, kind, i, dir: new THREE.Vector3(0, -1, 0), aim: new THREE.Vector3(0, -1, 0), radius })
   }
   const TRUSS_N = mobile ? 8 : 12
@@ -582,6 +583,204 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const FLOOR_X = [-11, -6.6, -2.2, 2.2, 6.6, 11]
   FLOOR_X.forEach((x, i) => addHead('floor', v3(x, 2.1, -36.6), i, 0.07, 0.6))
   ;[-34, -12, 12, 34].forEach((x, i) => addHead('sky', v3(x, 0, -70), i, 0.06, 0.12))
+
+  /* ------------------------------------- arrival production (the walk in) */
+  // two truss arches over the walkway, each with a pair of moving heads whose beams cross
+  // over your head, LED screens either side of the first one, pixel chases along the
+  // headers and cold-spark fountains at the arches and the gate. Everything moves smoothly
+  // (no strobes), so the opening never flickers.
+  // a full arch where you start, then two towers by the gate (no header there: it would
+  // cross in front of the gate's logo)
+  const ARCH_Z = [47, 31]
+  const ARCH_X = 3.6
+  const ARCH_H = 7
+  const trussPts: number[] = []
+  /** an axis-aligned box truss from a to b: four chords, rungs and zig-zag diagonals */
+  const truss = (a: THREE.Vector3, b: THREE.Vector3, s = 0.42) => {
+    const dir = b.clone().sub(a)
+    const len = dir.length()
+    dir.normalize()
+    const u = Math.abs(dir.y) > 0.9 ? v3(1, 0, 0) : v3(0, 1, 0)
+    const w = dir.clone().cross(u).normalize()
+    const corners = [
+      [1, 1],
+      [-1, 1],
+      [-1, -1],
+      [1, -1],
+    ].map(([p, q]) => u.clone().multiplyScalar((p * s) / 2).addScaledVector(w, (q * s) / 2))
+    const n = Math.max(1, Math.round(len / s))
+    const at = (i: number, k: number) => a.clone().addScaledVector(dir, (len * i) / n).add(corners[k % 4])
+    const seg = (p: THREE.Vector3, q: THREE.Vector3) => trussPts.push(p.x, p.y, p.z, q.x, q.y, q.z)
+    for (let k = 0; k < 4; k++) {
+      // chords are solid tube (thin boxes), so they still read up close
+      const c0 = at(0, k)
+      const c1 = at(n, k)
+      const mid = c0.clone().add(c1).multiplyScalar(0.5)
+      const ext = c1.clone().sub(c0)
+      box(Math.max(0.045, Math.abs(ext.x)), Math.max(0.045, Math.abs(ext.y)), Math.max(0.045, Math.abs(ext.z)), trussSteel, mid.x, mid.y, mid.z)
+      for (let i = 0; i <= n; i++) {
+        seg(at(i, k), at(i, k + 1))
+        if (i < n) seg(at(i, k + (i % 2)), at(i + 1, k + 1 - (i % 2)))
+      }
+    }
+  }
+  const trussSteel = new THREE.MeshStandardMaterial({ color: 0x8a8f99, metalness: 0.7, roughness: 0.35 })
+  for (const z of ARCH_Z) {
+    for (const sx of [-1, 1]) {
+      truss(v3(sx * ARCH_X, 0, z), v3(sx * ARCH_X, ARCH_H - 0.21, z))
+      box(0.9, 0.05, 0.9, metal, sx * ARCH_X, 0.025, z) // base plate
+      box(0.6, 0.6, 0.6, matte, sx * ARCH_X, ARCH_H, z) // corner block
+    }
+  }
+  truss(v3(-ARCH_X + 0.3, ARCH_H, ARCH_Z[0]), v3(ARCH_X - 0.3, ARCH_H, ARCH_Z[0]))
+  const trussGeo = new THREE.BufferGeometry()
+  trussGeo.setAttribute('position', new THREE.Float32BufferAttribute(trussPts, 3))
+  scene.add(new THREE.LineSegments(trussGeo, new THREE.LineBasicMaterial({ color: 0x6d727c })))
+
+  // moving heads hung under the headers: left one lights the right of the path and vice
+  // versa, so the beams cross above head height and never sweep through the camera
+  const ARRIVE_FIRST = heads.length
+  for (const sx of [-1, 1]) addHead('arrive', v3(sx * 2.5, ARCH_H - 0.55, ARCH_Z[0]), heads.length - ARRIVE_FIRST, 0.085, 0.55)
+  // the gate towers carry theirs on top, lighting the path on their own side
+  for (const sx of [-1, 1]) addHead('arrive', v3(sx * ARCH_X, ARCH_H + 0.25, ARCH_Z[1]), heads.length - ARRIVE_FIRST, 0.085, 0.55)
+
+  // pixel chase along the front of each header
+  const PIX = 28
+  // (the header's two rows, then a vertical strip up the inner face of each gate tower)
+  const PIX_ROWS = 4
+  const pixels = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.09, 0.09), new THREE.MeshBasicMaterial({ toneMapped: false }), PIX * PIX_ROWS)
+  {
+    const m = new THREE.Matrix4()
+    let k = 0
+    for (const row of [ARCH_H + 0.12, ARCH_H - 0.12])
+      for (let i = 0; i < PIX; i++) {
+        m.makeTranslation(lerp(-ARCH_X + 0.45, ARCH_X - 0.45, i / (PIX - 1)), row, ARCH_Z[0] + 0.24)
+        pixels.setMatrixAt(k, m)
+        pixels.setColorAt(k++, LIME)
+      }
+    for (const sx of [-1, 1])
+      for (let i = 0; i < PIX; i++) {
+        m.makeTranslation(sx * (ARCH_X - 0.26), lerp(0.5, ARCH_H - 0.4, i / (PIX - 1)), ARCH_Z[1])
+        pixels.setMatrixAt(k, m)
+        pixels.setColorAt(k++, LIME)
+      }
+  }
+  scene.add(pixels)
+
+  // LED screens either side of the first arch: falling lime "rain" behind the original logo
+  const screenMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uLogo: { value: logoTex }, uFogD: { value: FOG_D } },
+    vertexShader: /* glsl */ `varying vec2 vUv; varying float vDepth;
+      void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */ `uniform float uTime; uniform sampler2D uLogo; uniform float uFogD;
+      varying vec2 vUv; varying float vDepth;
+      float h1(float x){ return fract(sin(x * 91.7) * 43758.5453); }
+      void main(){
+        vec2 grid = vec2(36.0, 64.0);
+        vec2 cell = floor(vUv * grid);
+        // rain: each column has a drop falling at its own speed, trailing a fading streak
+        float sp = 0.25 + 0.5 * h1(cell.x);
+        float head = fract(-uTime * sp * 0.35 + h1(cell.x + 7.0));
+        float d = fract(vUv.y - head);
+        float rain = smoothstep(0.35, 0.0, d) * step(0.35, h1(cell.x + 3.0));
+        // a slow sweep of light down the panel
+        float sweep = exp(-pow((fract(vUv.y + uTime * 0.12) - 0.5) * 6.0, 2.0)) * 0.35;
+        vec3 c = vec3(0.725, 0.953, 0.416) * (rain * 0.9 + sweep) + vec3(0.012, 0.014, 0.012);
+        // LED pixel pitch
+        vec2 f = fract(vUv * grid) - 0.5;
+        c *= smoothstep(0.5, 0.32, max(abs(f.x), abs(f.y)));
+        // the original logo, as-is, framed on its wordmark, centred across the panel
+        vec2 lp = (vUv - vec2(0.5, 0.56)) / vec2(0.84, 0.84 * 135.0 / 402.0 * 36.0 / 64.0 * 1.75) + 0.5;
+        if (lp.x > 0.0 && lp.x < 1.0 && lp.y > 0.0 && lp.y < 1.0) {
+          vec3 logo = texture2D(uLogo, vec2((51.0 + lp.x * 402.0) / 500.0, 1.0 - (314.0 - lp.y * 135.0) / 500.0)).rgb;
+          c = max(c * (1.0 - logo.r * 0.85), logo * 0.92);
+        }
+        float fo = exp(-uFogD * uFogD * vDepth * vDepth);
+        gl_FragColor = vec4(c * fo, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  })
+  for (const sx of [-1, 1]) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 3.1), screenMat)
+    s.position.set(sx * (ARCH_X + 1.2), 3.6, ARCH_Z[0] + 0.05)
+    s.rotation.y = -sx * 0.32 // angled toward the walkway
+    scene.add(s)
+    const frameBox = box(1.85, 3.2, 0.12, matte, sx * (ARCH_X + 1.2), 3.6, ARCH_Z[0] - 0.05)
+    frameBox.rotation.y = s.rotation.y
+    box(0.08, 2.0, 0.08, metal, sx * (ARCH_X + 1.2), 1.0, ARCH_Z[0] - 0.1) // stand
+  }
+
+  // cold-spark fountains: at both arches and either side of the gate
+  const SPARK_SRC = [v3(-3.0, 0.15, 47.7), v3(3.0, 0.15, 47.7), v3(-3.0, 0.15, 23.4), v3(3.0, 0.15, 23.4)]
+  for (const s of SPARK_SRC) box(0.34, 0.3, 0.34, matte, s.x, 0.15, s.z)
+  const SPARKS = mobile ? 280 : 720
+  const spPos = new Float32Array(SPARKS * 3)
+  const spVel = new Float32Array(SPARKS * 3)
+  const spCol = new Float32Array(SPARKS * 3)
+  const spLife = new Float32Array(SPARKS)
+  const spGeo = new THREE.BufferGeometry()
+  spGeo.setAttribute('position', new THREE.BufferAttribute(spPos, 3))
+  spGeo.setAttribute('color', new THREE.BufferAttribute(spCol, 3))
+  const sparks = new THREE.Points(
+    spGeo,
+    new THREE.PointsMaterial({ size: 0.09, map: halo, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+  )
+  sparks.frustumCulled = false
+  scene.add(sparks)
+  const sparkGlow = new THREE.SpriteMaterial({ map: halo, color: new THREE.Color(1, 0.78, 0.45).multiplyScalar(0.4), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true })
+  for (const s of SPARK_SRC) {
+    const g = new THREE.Sprite(sparkGlow)
+    g.position.set(s.x, 0.55, s.z)
+    g.scale.setScalar(0.9)
+    scene.add(g)
+  }
+  let spNext = 0
+  const pixCol = new THREE.Color()
+  const updateArrival = (t: number, dt: number) => {
+    screenMat.uniforms.uTime.value = t
+    // pixel chase: a soft wave of white rolling over lime, opposite ways on the two rows
+    let k = 0
+    for (let r = 0; r < PIX_ROWS; r++)
+        for (let i = 0; i < PIX; i++) {
+          const ph = (r % 2 ? -1 : 1) * i * 0.32 - t * 3.2 + (r >> 1)
+          const wave = Math.pow(0.5 + 0.5 * Math.cos(ph), 6)
+          pixels.setColorAt(k++, pixCol.copy(LIME).multiplyScalar(0.3 + 0.6 * wave).lerp(WHITE, wave * 0.45))
+        }
+    pixels.instanceColor!.needsUpdate = true
+    // sparks: a steady fountain from each source
+    const emit = Math.min(SPARKS, Math.floor(dt * SPARKS * 1.1)) + (Math.random() < (dt * SPARKS * 1.1) % 1 ? 1 : 0)
+    for (let e = 0; e < emit; e++) {
+      const i = spNext
+      spNext = (spNext + 1) % SPARKS
+      const src = SPARK_SRC[i % SPARK_SRC.length]
+      const o = i * 3
+      spPos[o] = src.x + rnd(-0.05, 0.05)
+      spPos[o + 1] = 0.32
+      spPos[o + 2] = src.z + rnd(-0.05, 0.05)
+      spVel[o] = rnd(-0.45, 0.45)
+      spVel[o + 1] = rnd(4.2, 6.2)
+      spVel[o + 2] = rnd(-0.45, 0.45)
+      spLife[i] = rnd(0.7, 1.05)
+    }
+    for (let i = 0; i < SPARKS; i++) {
+      const o = i * 3
+      if (spLife[i] <= 0) {
+        spCol[o] = spCol[o + 1] = spCol[o + 2] = 0
+        continue
+      }
+      spLife[i] -= dt
+      spVel[o + 1] -= 9.8 * dt
+      spPos[o] += spVel[o] * dt
+      spPos[o + 1] = Math.max(0.02, spPos[o + 1] + spVel[o + 1] * dt)
+      spPos[o + 2] += spVel[o + 2] * dt
+      const b = Math.min(1, spLife[i] * 2.2) * 1.6
+      spCol[o] = b
+      spCol[o + 1] = b * 0.8
+      spCol[o + 2] = b * 0.5
+    }
+    spGeo.attributes.position.needsUpdate = true
+    spGeo.attributes.color.needsUpdate = true
+  }
 
   /* --------------------------------------------------------------- lasers */
   // a soft core across the beam's width: hard-edged hairlines shimmer and blink between
@@ -1436,6 +1635,12 @@ varying float vLaserFade;`)
           tilt = 0.45 + 0.15 * Math.sin(beat * Math.PI)
         }
         h.aim.set(Math.sin(pan) * Math.sin(tilt), -Math.cos(tilt), Math.cos(pan) * Math.sin(tilt))
+      } else if (h.kind === 'arrive') {
+        // cross to the far side of the path, sweeping slowly along it
+        const side = h.pos.x > 0 ? -1 : 1
+        const sw = Math.sin(t * 0.55 + n * 1.3)
+        if (n < 2) h.aim.set(side * (0.62 + 0.12 * Math.sin(t * 0.8 + n)), -1, 0.32 * sw).normalize()
+        else h.aim.set(side * (0.25 + 0.06 * Math.sin(t * 0.8 + n)), -1, 0.5 + 0.2 * sw).normalize()
       } else if (h.kind === 'floor') {
         const sw = Math.sin((beat * Math.PI) / 8 + n * 0.9)
         h.aim.set(sw * 0.55, 1, 0.25 + 0.2 * Math.cos((beat * Math.PI) / 4 + n)).normalize()
@@ -1443,7 +1648,7 @@ varying float vLaserFade;`)
         h.aim.set(Math.sin(t * 0.17 + n * 1.7) * 0.45, 1, -0.15 + Math.cos(t * 0.13 + n) * 0.25).normalize()
       }
       // build: every beam pulls in to one point over the stage
-      if (build > 0 && h.kind !== 'sky') h.aim.lerp(vv.set(-h.pos.x * 0.04, h.kind === 'floor' ? 1 : -1, 0.2).normalize(), build).normalize()
+      if (build > 0 && h.kind !== 'sky' && h.kind !== 'arrive') h.aim.lerp(vv.set(-h.pos.x * 0.04, h.kind === 'floor' ? 1 : -1, 0.2).normalize(), build).normalize()
       h.dir.lerp(h.aim, Math.min(1, dt * (showOn ? 9 : 5))).normalize()
       h.beam.quaternion.setFromUnitVectors(DOWN, h.dir)
       let len = h.kind === 'sky' ? 220 : 46
@@ -1456,14 +1661,14 @@ varying float vLaserFade;`)
       const chasing = pattern === 2 && h.kind === 'truss'
       const chaseOn = chasing ? 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.cos((beat + n) * Math.PI), 2) : 1
       const intensity =
-        h.kind === 'sky' ? lerp(1.3, 0.55, reveal) : energy * (0.55 + 0.45 * pulse) * chaseOn + flash * 0.3
-      const color = h.kind === 'sky' || n % 2 ? WHITE : sectionColor
+        h.kind === 'arrive' ? 0.85 + 0.15 * Math.sin(t * 1.3 + n) : h.kind === 'sky' ? lerp(1.3, 0.55, reveal) : energy * (0.55 + 0.45 * pulse) * chaseOn + flash * 0.3
+      const color = h.kind === 'arrive' ? (n % 2 ? WHITE : LIME) : h.kind === 'sky' || n % 2 ? WHITE : sectionColor
       h.mat.uniforms.uColor.value.copy(color)
       h.mat.uniforms.uI.value = intensity
       ;(h.halo.material as THREE.SpriteMaterial).color.copy(color).multiplyScalar(1.3 * intensity)
-      h.halo.scale.setScalar(h.kind === 'sky' ? 0 : (h.kind === 'truss' ? 0.9 : 0.6) + intensity * 0.5)
+      h.halo.scale.setScalar(h.kind === 'sky' ? 0 : h.kind === 'arrive' ? 0.45 + intensity * 0.2 : (h.kind === 'floor' ? 0.6 : 0.9) + intensity * 0.5)
 
-      if (h.kind === 'truss' && pool < POOLS && h.dir.y < -0.05) {
+      if ((h.kind === 'truss' || h.kind === 'arrive') && pool < POOLS && h.dir.y < -0.05) {
         const tt = h.pos.y / -h.dir.y
         groundMat.uniforms.uPools.value[pool].set(h.pos.x + h.dir.x * tt, 0, h.pos.z + h.dir.z * tt, intensity)
         groundMat.uniforms.uPoolCol.value[pool].copy(color)
@@ -1606,6 +1811,7 @@ varying float vLaserFade;`)
     co2Geo.attributes.color.needsUpdate = true
     updateFireworks(dt, clamp01(input.drone ?? 0))
     grounds.update(t, dt, clamp01(input.drone ?? 0), fwRecent, fwClock)
+    updateArrival(t, dt)
 
     // resize BEFORE drawing: resizing a canvas clears it, and doing that after the
     // render showed a black frame on screen (the flicker)
