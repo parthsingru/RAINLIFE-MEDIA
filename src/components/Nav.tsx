@@ -15,6 +15,8 @@ import Logo from './Logo'
 export default function Nav({ ready, route }: { ready: boolean; route: Route }) {
   const [light, setLight] = useState(false)
   const [hidden, setHidden] = useState(false)
+  // past the top, the bar gets a backing so it never sits bare on the copy
+  const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
@@ -38,7 +40,10 @@ export default function Nav({ ready, route }: { ready: boolean; route: Route }) 
     const dir = ScrollTrigger.create({
       start: 0,
       end: 'max',
-      onUpdate: (self) => setHidden(self.direction === 1 && self.scroll() > 400),
+      onUpdate: (self) => {
+        setHidden(self.direction === 1 && self.scroll() > 400)
+        setScrolled(self.scroll() > 80)
+      },
     })
     return () => {
       triggers.forEach((t) => t.kill())
@@ -94,12 +99,18 @@ export default function Nav({ ready, route }: { ready: boolean; route: Route }) 
           hidden && !open ? '-translate-y-full' : 'translate-y-0'
         } ${ready ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
       >
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 -z-10 border-b backdrop-blur-md transition-opacity duration-500 ${
+            light ? 'border-ink/10 bg-paper/80' : 'border-paper/10 bg-ink/70'
+          } ${scrolled && !open ? 'opacity-100' : 'opacity-0'}`}
+        />
         <div className="container-x flex items-center justify-between py-5 md:py-6">
           <a href={pageHref('home')} onClick={go} aria-label="RAINLIFE MEDIA — home" data-cursor="hover" className="block">
             <Logo plate={light && !open} className="w-[132px] md:w-[164px]" />
           </a>
 
-          <nav aria-label="Primary" className="hidden items-center gap-9 md:flex">
+          <nav aria-label="Primary" className="hidden items-center gap-9 lg:flex">
             {PAGES.map((l) => (
               <a
                 key={l.id}
@@ -124,6 +135,8 @@ export default function Nav({ ready, route }: { ready: boolean; route: Route }) 
           </nav>
 
           <div className="flex items-center gap-3">
+            {/* the festival countdown docks here once you're past the hero (Countdown.tsx) */}
+            <span id="nav-slot" className="flex items-center empty:hidden" />
             <a
               href={INSTAGRAM_URL}
               target="_blank"
@@ -143,7 +156,7 @@ export default function Nav({ ready, route }: { ready: boolean; route: Route }) 
               aria-expanded={open}
               aria-controls="mobile-menu"
               aria-label={open ? 'Close menu' : 'Open menu'}
-              className="relative grid h-11 w-11 place-items-center md:hidden"
+              className="relative grid h-11 w-11 place-items-center lg:hidden"
             >
               <span
                 className={`absolute h-px w-6 bg-current transition-transform duration-500 ${open ? 'rotate-45' : '-translate-y-1'}`}
@@ -162,7 +175,7 @@ export default function Nav({ ready, route }: { ready: boolean; route: Route }) 
         role="dialog"
         aria-modal="true"
         aria-label="Menu"
-        className="invisible fixed inset-0 z-[90] flex flex-col justify-between bg-ink px-6 pb-10 pt-28 md:hidden"
+        className="invisible fixed inset-0 z-[90] flex flex-col justify-between bg-ink px-6 pb-10 pt-28 lg:hidden"
         style={{ clipPath: 'inset(0 0 100% 0)' }}
       >
         <nav aria-label="Mobile" className="flex flex-col gap-1">

@@ -198,3 +198,10 @@
 #hq section.bg-ink {
   background-color: transparent;
 }
+
+/* the HQ's rooms rail runs down the right edge on large screens: keep the copy clear of it */
+@media (min-width: 1024px) {
+  #hq section .container-x {
+    padding-right: max(clamp(1.25rem, 4vw, 3.5rem), 6rem);
+  }
+}

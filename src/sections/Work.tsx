@@ -158,7 +158,7 @@ export default function Work({ ready }: { ready: boolean }) {
       >
         <p
           data-work-ticker
-          className="display text-outline whitespace-nowrap text-[22vw] opacity-40 will-change-transform md:text-[16vw]"
+          className="display text-outline whitespace-nowrap text-[22vw] opacity-20 will-change-transform md:text-[16vw] md:opacity-25"
         >
           Work that moves people • Work that moves people •
         </p>

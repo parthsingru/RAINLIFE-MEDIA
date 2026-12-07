@@ -113,7 +113,7 @@ export default function Approach({ ready }: { ready: boolean }) {
               <span
                 data-step-num
                 aria-hidden="true"
-                className="display pointer-events-none absolute right-2 top-6 select-none text-[34vw] leading-none text-transparent md:-right-8 md:top-10 md:text-[22vw]"
+                className="display pointer-events-none absolute -right-8 top-10 hidden select-none text-[22vw] leading-none text-transparent"
                 style={{ WebkitTextStroke: '1px rgba(245,244,239,0.12)' }}
               >
                 {a.no}

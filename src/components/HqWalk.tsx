@@ -38,6 +38,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
     const reduced = prefersReducedMotion()
     const dim = el.querySelector<HTMLElement>('[data-hq-dim]')
     const bar = el.querySelector<HTMLElement>('[data-hq-bar]')
+    const rail = el.querySelector<HTMLElement>('[data-hq-rail]')
     const ctx = gsap.context(() => {
       const toK = gsap.quickTo(hq, 'k', { duration: reduced ? 0.01 : 1.0, ease: 'power3.out' })
       let pts: [number, number][] = []
@@ -117,6 +118,8 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           if (lens && !reduced) lens.style.filter = r > 0 ? `blur(${(r * blurMax).toFixed(2)}px) saturate(${(1 - 0.15 * r).toFixed(2)})` : ''
         }
         if (bar) bar.style.transform = `scaleY(${Math.min(1, k / 7.5)})`
+        // the rail bows out before the footer, which runs the full width
+        if (rail) rail.style.opacity = String(Math.min(1, Math.max(0, (7.45 - k) / 0.15)))
         const a = Math.min(7, Math.round(k))
         if (a !== last) {
           last = a
@@ -248,6 +251,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         {/* the rooms rail */}
           <nav
             aria-label="Rooms of the RAINLIFE MEDIA HQ"
+            data-hq-rail
             className="pointer-events-auto absolute right-[clamp(1rem,2.5vw,2.25rem)] top-1/2 z-20 hidden -translate-y-1/2 items-stretch gap-4 lg:flex"
           >
             <ol className="flex flex-col items-end gap-3">
@@ -262,7 +266,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
                     }`}
                     aria-current={i === active ? 'location' : undefined}
                   >
-                    <span className={`transition-opacity duration-500 ${i === active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>{r.name}</span>
+                    <span className="opacity-0 transition-opacity duration-500 group-hover:opacity-100 group-focus-visible:opacity-100">{r.name}</span>
                     <span className="tabular-nums">{String(i + 1).padStart(2, '0')}</span>
                   </button>
                 </li>
@@ -272,16 +276,6 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
               <div data-hq-bar className="absolute inset-0 origin-top bg-lime" style={{ transform: 'scaleY(0)' }} />
             </div>
           </nav>
-          {/* where you are, small, bottom left */}
-          <div className="absolute bottom-5 left-[clamp(1.25rem,4vw,3.5rem)] z-20 flex items-center gap-3 text-[0.62rem] uppercase tracking-[0.2em] text-paper/55 max-md:bottom-24">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-lime" />
-            <span>RAINLIFE MEDIA HQ</span>
-            <span className="text-paper/30">·</span>
-            <span className="text-paper/80">{ROOMS[active].name}</span>
-            <span className="tabular-nums text-paper/40">
-              {String(active + 1).padStart(2, '0')} / {String(ROOMS.length).padStart(2, '0')}
-            </span>
-          </div>
         </div>
       </div>
       <div aria-hidden="true" className="h-[200svh]" />

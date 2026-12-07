@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { centreOn } from '../lib/scroll'
 
 /**
- * Winter Yard Festival countdown: a small floating pill, bottom-left. It counts down to
+ * Winter Yard Festival countdown: a card bottom-left over the hero; past the hero it
+ * becomes a small "18d" pill docked in the header bar, so it never floats over the copy. It counts down to
  * 26 December (Nagpur time), says "on now" during the two festival days, and removes
  * itself once the festival is over. Clicking it scrolls to the festival teaser clip.
  * Only one number changes per second, written straight to the DOM (no React re-render).
@@ -26,6 +28,21 @@ export default function Countdown({ ready }: { ready: boolean }) {
     }
   })
   const cells = useRef<(HTMLSpanElement | null)[]>([])
+  const [compact, setCompact] = useState(() => window.scrollY > window.innerHeight * 0.5)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    const on = () => setCompact(window.scrollY > window.innerHeight * 0.5)
+    // the header's slot exists once the page has mounted
+    const id = requestAnimationFrame(() => {
+      setSlot(document.getElementById('nav-slot'))
+      on()
+    })
+    window.addEventListener('scroll', on, { passive: true })
+    return () => {
+      cancelAnimationFrame(id)
+      window.removeEventListener('scroll', on)
+    }
+  }, [])
 
   useEffect(() => {
     if (closed || phase === 'over') return
@@ -45,7 +62,7 @@ export default function Countdown({ ready }: { ready: boolean }) {
     tick()
     const id = window.setInterval(tick, 1000)
     return () => window.clearInterval(id)
-  }, [phase, closed])
+  }, [phase, closed, compact, slot])
 
   if (closed || phase === 'over') return null
 
@@ -62,12 +79,46 @@ export default function Countdown({ ready }: { ready: boolean }) {
     centreOn('winteryard')
   }
 
+  if (compact) {
+    if (!slot) return null
+    return createPortal(
+      <button
+        type="button"
+        onClick={go}
+        aria-label={phase === 'live' ? 'Winter Yard Festival is on now: watch the teaser' : 'Winter Yard Festival, 26 and 27 December: watch the teaser'}
+        title="Winter Yard Festival · 26 & 27 Dec"
+        data-cursor="Watch"
+        className={`group flex items-center gap-2 rounded-full border border-lime/40 bg-ink/80 px-3 py-1.5 text-paper transition-colors hover:border-lime ${ready ? '' : 'pointer-events-none opacity-0'}`}
+      >
+        <span className="relative grid h-2 w-2 place-items-center">
+          <span className="absolute h-2 w-2 animate-ping rounded-full bg-lime/60" />
+          <span className="h-1.5 w-1.5 rounded-full bg-lime" />
+        </span>
+        {phase === 'live' ? (
+          <span className="eyebrow text-[0.62rem] text-lime">On now</span>
+        ) : (
+          <span className="flex items-baseline gap-0.5 tabular-nums">
+            <span
+              ref={(el) => {
+                cells.current[0] = el
+              }}
+              className="display text-sm leading-none transition-colors group-hover:text-lime"
+            />
+            <span className="text-[0.6rem] text-paper/50">d</span>
+            <span className="eyebrow ml-2 hidden text-[0.58rem] text-paper/60 xl:inline">Winter Yard</span>
+          </span>
+        )}
+      </button>,
+      slot,
+    )
+  }
+
   return (
     <aside
       aria-label="Winter Yard Festival countdown"
       aria-hidden={!ready}
       inert={!ready}
-      className={`fixed bottom-20 left-4 z-[130] flex items-stretch overflow-hidden rounded-2xl border border-lime/30 bg-ink/90 text-paper shadow-[0_10px_40px_rgba(0,0,0,0.5),0_0_30px_rgba(185,243,106,0.12)] transition-[opacity,transform] duration-700 ease-[var(--ease-out-expo)] md:bottom-7 md:left-7 ${
+      className={`fixed bottom-20 left-4 z-[130] flex items-stretch overflow-hidden rounded-2xl border border-lime/30 bg-ink/90 text-paper shadow-[0_10px_40px_rgba(0,0,0,0.5),0_0_30px_rgba(185,243,106,0.12)] transition-[opacity,transform] duration-700 ease-[var(--ease-out-expo)] md:bottom-28 md:left-7 ${
         ready ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-6 opacity-0'
       }`}
     >
