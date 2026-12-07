@@ -18,16 +18,24 @@ export function initSmoothScroll() {
   }
 }
 
+/** an element's position in the page as laid out (the HQ's sections sit on transformed walls) */
+function layoutTop(el: HTMLElement) {
+  let y = 0
+  for (let n: HTMLElement | null = el; n; n = n.offsetParent as HTMLElement | null) y += n.offsetTop
+  return y
+}
+
 export function scrollToTarget(target: string | number) {
+  if (typeof target === 'string') {
+    const el = document.querySelector<HTMLElement>(target)
+    if (!el) return
+    target = layoutTop(el)
+  }
   if (lenis) {
     lenis.scrollTo(target, { offset: 0, duration: 1.4 })
     return
   }
-  if (typeof target === 'number') {
-    window.scrollTo({ top: target, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-    return
-  }
-  document.querySelector(target)?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+  window.scrollTo({ top: target, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
 }
 
 export function stopScroll() {
@@ -52,7 +60,7 @@ export function jumpToElement(id: string) {
   const el = document.getElementById(id)
   if (!el) return
   lenis?.resize()
-  const y = el.getBoundingClientRect().top + window.scrollY
+  const y = layoutTop(el)
   lenis?.scrollTo(y, { immediate: true, force: true })
   window.scrollTo(0, y)
 }
@@ -67,6 +75,5 @@ export function centreOn(id: string) {
   const el = document.getElementById(id)
   if (!el) return
   lenis?.resize() // just after a page change it may still hold the last page's height
-  const r = el.getBoundingClientRect()
-  scrollToTarget(window.scrollY + r.top - Math.max(96, (window.innerHeight - r.height) / 2))
+  scrollToTarget(layoutTop(el) - Math.max(96, (window.innerHeight - el.offsetHeight) / 2))
 }

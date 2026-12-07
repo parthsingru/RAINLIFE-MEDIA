@@ -41,6 +41,7 @@ export default function About({ ready }: { ready: boolean }) {
           end: '+=110%',
           scrub: 0.6,
           pin: true,
+          pinType: 'transform', // the section sits on a wall display (a transformed layer): pin inside it
           anticipatePin: 1,
         },
       })

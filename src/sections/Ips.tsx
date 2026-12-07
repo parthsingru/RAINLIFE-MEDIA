@@ -235,6 +235,7 @@ export default function Ips({ ready }: { ready: boolean }) {
           end: `+=${Math.round(TOTAL * 70)}%`,
           scrub: 0.8,
           pin: true,
+          pinType: "transform", // the section sits on a wall display (a transformed layer): pin inside it
           anticipatePin: 1,
           onUpdate: (self) => {
             const t = self.progress * TOTAL;

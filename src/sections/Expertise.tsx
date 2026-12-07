@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Plus } from 'lucide-react'
 import { SERVICES, type Service } from '../lib/site'
 import { gsap, ScrollTrigger, isTouch } from '../lib/gsap'
@@ -200,7 +201,9 @@ export default function Expertise({ ready }: { ready: boolean }) {
         </ul>
       </div>
 
-      {!touch && (
+      {/* on the body: the section itself is laid onto a wall in the HQ (a transformed layer) */}
+      {!touch &&
+        createPortal(
         <div
           ref={card}
           aria-hidden="true"
@@ -220,8 +223,9 @@ export default function Expertise({ ready }: { ready: boolean }) {
               <p className="mt-3 text-[0.7rem] uppercase tracking-[0.14em] text-mist">{s.tags.join(' · ')}</p>
             </div>
           ))}
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </section>
   )
 }

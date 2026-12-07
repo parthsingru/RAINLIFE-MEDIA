@@ -30,6 +30,7 @@ export default function Approach({ ready }: { ready: boolean }) {
           end: () => `+=${distance()}`,
           scrub: 0.8,
           pin: true,
+          pinType: 'transform', // the section sits on a wall display (a transformed layer): pin inside it
           anticipatePin: 1,
           invalidateOnRefresh: true,
         },
