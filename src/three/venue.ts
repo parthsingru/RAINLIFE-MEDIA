@@ -28,6 +28,7 @@ import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 import { buildSky } from './sky'
 import { buildGallery, GALLERY_CENTRE } from './gallery'
+import { aimArm, makeBand, makeHand, makeTicket, neutralShade } from './pass'
 
 export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number }
 export type Venue = {
@@ -1440,7 +1441,7 @@ varying float vLaserFade;`)
     dressStaffF(cast.staffF, LIME)
     crewFActor = makeActor(cast.staffF, 1.68)
     addLogoPatches(crewFActor, logoCrop, { y: 1.2, front: [0.06, 0.18], back: -0.035 })
-    crewFActor.obj.position.set(BX - 0.35, 0, BOOTH_Z - 0.3)
+    crewFActor.obj.position.set(BX - 0.55, 0, BOOTH_Z - 0.15)
     crewFActor.obj.rotation.y = -Math.PI / 2
     play(crewFActor, 'Idle', { offset: 0.8 })
     scene.add(crewFActor.obj)
@@ -1686,104 +1687,56 @@ varying float vLaserFade;`)
   /* --------------------------------------- your pass: ticket + wristband */
   // held in front of the camera (first person), so they live in camera space
   scene.add(camera)
-  const ticketTex = canvasTex(1024, 470, (g) => {
-    const W = 1024
-    const H = 470
-    g.fillStyle = '#000'
-    g.beginPath()
-    g.roundRect(0, 0, W, H, 28)
-    g.fill()
-    // lime spine + hairline border
-    g.fillStyle = '#B9F36A'
-    g.fillRect(0, 0, 22, H)
-    g.strokeStyle = 'rgba(185,243,106,0.55)'
-    g.lineWidth = 3
-    g.beginPath()
-    g.roundRect(8, 8, W - 16, H - 16, 22)
-    g.stroke()
-    drawLogo(g, 70, 54, 330)
-    g.fillStyle = 'rgba(245,244,239,0.55)'
-    g.font = `600 22px ${FONT}`
-    g.fillText('PRESENTS AN OPEN-AIR PRODUCTION', 72, 210)
-    g.fillStyle = '#B9F36A'
-    g.font = `800 92px ${FONT}`
-    g.fillText('ALL ACCESS', 66, 318)
-    g.fillStyle = 'rgba(245,244,239,0.8)'
-    g.font = `600 26px ${FONT}`
-    g.fillText('ADMIT ONE   ·   GATE A   ·   NO RE-ENTRY', 72, 380)
-    g.fillStyle = 'rgba(245,244,239,0.4)'
-    g.font = `500 20px ${FONT}`
-    g.fillText('Nº RLM-0001-0427', 72, 425)
-    // perforation + stub with barcode
-    g.strokeStyle = 'rgba(245,244,239,0.35)'
-    g.setLineDash([10, 10])
-    g.beginPath()
-    g.moveTo(770, 24)
-    g.lineTo(770, H - 24)
-    g.stroke()
-    g.setLineDash([])
-    let x = 812
-    let s = 7
-    while (x < 980) {
-      s = (s * 9301 + 49297) % 233280
-      const w = 2 + (s % 5)
-      g.fillStyle = 'rgba(245,244,239,0.85)'
-      g.fillRect(x, 70, w, 250)
-      x += w + 3 + ((s >> 3) % 4)
-    }
-    g.save()
-    g.translate(900, 410)
-    g.fillStyle = '#B9F36A'
-    g.font = `700 24px ${FONT}`
-    g.textAlign = 'center'
-    g.fillText('RAINLIFE MEDIA', 0, 0)
-    g.restore()
-  })
-  const ticket = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.17, 0.078),
-    new THREE.MeshBasicMaterial({ map: ticketTex, transparent: true, toneMapped: false, color: new THREE.Color(0.82, 0.82, 0.82), side: THREE.DoubleSide, fog: false }),
-  )
-  const bandTex = canvasTex(1024, 64, (g) => {
-    g.fillStyle = '#B9F36A'
-    g.fillRect(0, 0, 1024, 64)
-    g.fillStyle = '#0a0a0a'
-    g.font = `800 30px ${FONT}`
-    g.textBaseline = 'middle'
-    let x = 12
-    for (let i = 0; i < 4; i++) {
-      g.fillText('RAINLIFE MEDIA', x, 33)
-      x += g.measureText('RAINLIFE MEDIA').width + 18
-      g.fillText('•  ALL ACCESS  •', x, 33)
-      x += g.measureText('•  ALL ACCESS  •').width + 18
-    }
-  })
-  bandTex.wrapS = THREE.RepeatWrapping
-  const band = new THREE.Group()
-  {
-    const loop = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.034, 0.034, 0.021, 48, 1, true, 0, Math.PI * 2),
-      new THREE.MeshBasicMaterial({ map: bandTex, side: THREE.DoubleSide, toneMapped: false, color: new THREE.Color(0.8, 0.8, 0.8), fog: false }),
-    )
-    // the clasp / tag
-    const tag = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.026, 0.006), new THREE.MeshBasicMaterial({ color: 0x111111, fog: false }))
-    tag.position.set(0, 0, 0.036)
-    band.add(loop, tag)
-  }
-  ticket.visible = band.visible = false
-  ticket.renderOrder = band.renderOrder = 10
-  camera.add(ticket, band)
-  const pA = new THREE.Vector3()
-  const pB = new THREE.Vector3()
-  const qA = new THREE.Quaternion()
-  const qB = new THREE.Quaternion()
-  /** pose an item in camera space between a start and end pose */
-  const pose = (o: THREE.Object3D, k: number, from: number[], to: number[]) => {
-    pA.set(from[0], from[1], from[2])
-    pB.set(to[0], to[1], to[2])
-    qA.setFromEuler(e4.set(from[3], from[4], from[5]))
-    qB.setFromEuler(e4.set(to[3], to[4], to[5]))
-    o.position.lerpVectors(pA, pB, k)
-    o.quaternion.slerpQuaternions(qA, qB, k)
+  const shade = neutralShade(textures)
+  const ticket = makeTicket(drawLogo, FONT, textures)
+  const band = makeBand(drawLogo, FONT, textures, shade)
+  // the wristband is looped over the ticket: it travels with it
+  band.position.set(-0.035, -0.03, 0.004)
+  band.rotation.set(0.35, 0.2, 0.15)
+  band.scale.setScalar(0.92)
+  ticket.add(band)
+  const pov = makeHand(textures)
+  ticket.visible = pov.root.visible = false
+  for (const o of [ticket, pov.root]) o.traverse((c) => (c.renderOrder = 10))
+  camera.add(ticket, pov.root)
+  // her arm, swung out across the counter to hand the pass over
+  const herUpper = crewFActor?.obj.getObjectByName('UpperArmR')
+  const herRig = crewFActor
+    ? {
+        upper: herUpper,
+        // the wrist under that same arm (each body part can carry its own copy of the rig)
+        wrist: herUpper?.getObjectByName('WristR'),
+        chest: crewFActor.obj.getObjectByName('Chest'),
+      }
+    : null
+  // the idle clip may not move the chest: keep its rest pose, so the lean never accumulates
+  const herChestRest = herRig?.chest?.quaternion.clone()
+  /** how far her arm is out (0..1), where it aims, and where her hand is (world) */
+  let herK = 0
+  const herAim = new THREE.Vector3()
+  const herHand = new THREE.Vector3(2.6, 1.3, BOOTH_Z)
+  const herHandL = new THREE.Vector3()
+  const hq4b = new THREE.Quaternion()
+  const passP = new THREE.Vector3()
+  const camRight = new THREE.Vector3()
+  const toHer = new THREE.Vector3()
+  // first-person hand poses in camera space: [x, y, z, pitch, yaw, roll]
+  const H_REST = [0.24, -0.44, -0.26, 0.35, 0.25, 0]
+  const H_VIEW = [0.075, -0.06, -0.33, 0.1, 0.22, -0.06]
+  const H_AWAY = [0.2, -0.4, -0.3, 0.2, 0.3, 0]
+  const SHOULDER = new THREE.Vector3(0.44, -0.5, -0.1)
+  const hp4 = new THREE.Vector3()
+  const hq4 = new THREE.Quaternion()
+  const tq = new THREE.Quaternion()
+  const tv = new THREE.Vector3()
+  /** blend the hand toward a pose */
+  const toward = (pos: THREE.Vector3 | number[], rot: number[], k: number) => {
+    if (k <= 0) return
+    if (Array.isArray(pos)) tv.set(pos[0], pos[1], pos[2])
+    else tv.copy(pos)
+    hp4.lerp(tv, k)
+    tq.setFromEuler(e4.set(rot[3], rot[4], rot[5]))
+    hq4.slerp(tq, k)
   }
 
   /* ------------------------------------------------------------ fireworks */
@@ -2113,6 +2066,8 @@ varying float vLaserFade;`)
     stepPh += dt * Math.PI * 2 * (0.85 + 0.12 * Math.min(walkSpeed, 4))
     camPos.y += Math.sin(stepPh * 2) * 0.018 * walking * pace
     camPos.x += Math.sin(stepPh) * 0.02 * walking * pace
+    // step up to the counter while you're served
+    camPos.x += 0.45 * atWindow
     // idle breathing while you wait at the counter
     camPos.y += Math.sin(t * 1.6) * 0.006 * atWindow
     // gaze: up at the banners and gate, level in the tunnel, then the stage
@@ -2159,34 +2114,65 @@ varying float vLaserFade;`)
     camera.rotateZ(Math.sin(stepPh) * 0.003 * walking * pace + Math.sin(t * 0.4) * 0.025 * air)
     sky.position.copy(camPos)
 
-    /* your pass: handed through the window, held, scanned, put away */
+    /* your pass: she holds it out, your hand takes it, you read it; scanned at the gate */
     const hp = clamp01((intro - BOX_AT) / (BOX_END - BOX_AT))
-    const sway = (k: THREE.Object3D) => {
-      k.position.x += Math.sin(t * 1.3) * 0.003
-      k.position.y += Math.sin(t * 1.7) * 0.002 + (0.5 + 0.5 * Math.sin(stepPh * 2)) * 0.005 * walking * pace
-    }
-    // ticket: slides across the counter toward you, you lift it to read, then pocket it
-    ticket.visible = intro > BOX_AT + 0.02 && intro < SCAN_AT && intro < 1
-    if (ticket.visible) {
-      const k = sstep(0.12, 0.5, hp)
-      pose(ticket, k, [0.32, -0.34, -1.25, -1.35, 0.4, 0.1], [-0.035, -0.072, -0.36, -0.26, 0.08, 0.05])
-      const away = sstep(BOX_END + 0.02, BOX_END + 0.09, intro)
-      ticket.position.y -= away * 0.35
-      ticket.rotation.x -= away * 0.6
-      sway(ticket)
-    }
-    // wristband: follows the ticket, then raised to the scanner at the gate
-    band.visible = intro > BOX_AT + 0.08 && intro < SCAN_AT + 0.09 && intro < 1
-    if (band.visible) {
-      const k = sstep(0.45, 0.8, hp)
-      pose(band, k, [0.36, -0.36, -1.2, 0.2, 0, 0.2], [0.085, -0.098, -0.37, 0.95, 0.3, -0.35])
-      const lift = glance
-      band.position.x += lift * 0.03
-      band.position.y += lift * 0.06
-      band.rotation.x += lift * 0.3
-      const done = sstep(SCAN_AT + 0.03, SCAN_AT + 0.08, intro)
-      band.position.y -= done * 0.3
-      sway(band)
+    camera.updateMatrixWorld()
+    camRight.set(1, 0, 0).applyQuaternion(camera.quaternion)
+    // where the two hands meet: just over the counter, an arm's length from you
+    toHer.set(2.95 - camPos.x, 0, BOOTH_Z - 0.15 - camPos.z).normalize()
+    passP.copy(camPos).addScaledVector(toHer, 0.68)
+    passP.y = camPos.y - 0.24
+    herK = sstep(0.04, 0.24, hp) * (1 - sstep(0.5, 0.7, hp)) * (intro < 1 ? 1 : 0)
+    // she aims at the ticket's far end (her fingers), 15 cm left of where you take it
+    herAim.copy(passP).addScaledVector(camRight, -0.15)
+    const passOn = intro > BOX_AT + 0.01 && intro < SCAN_AT + 0.09 && intro < 1
+    const taken = hp >= 0.44
+    const reachIn = sstep(0.18, 0.42, hp) * (1 - (taken ? 1 : 0))
+    const viewK = sstep(0.46, 0.68, hp)
+    const away = sstep(BOX_END + 0.02, BOX_END + 0.09, intro)
+    const scanK = glance
+    const putAway = sstep(SCAN_AT + 0.03, SCAN_AT + 0.08, intro)
+    ticket.visible = passOn
+    pov.root.visible = passOn && hp > 0.12
+    if (passOn) {
+      // the hand: up from below, out to her, back to read, lowered, raised to the scanner
+      hp4.set(H_REST[0], H_REST[1], H_REST[2])
+      hq4.setFromEuler(e4.set(H_REST[3], H_REST[4], H_REST[5]))
+      const meet = camera.worldToLocal(tv.copy(passP)).clone()
+      toward(meet, [0, 0, 0, -0.12, 0.45, 0.1], taken ? 1 : reachIn)
+      toward(H_VIEW, H_VIEW, viewK)
+      toward(H_AWAY, H_AWAY, away)
+      if (scanK > 0) {
+        const sc = camera.worldToLocal(tv.copy(scannerAt)).clone()
+        sc.setLength(Math.min(sc.length(), 0.46))
+        sc.x -= 0.02
+        sc.y += 0.03
+        toward(sc, [0, 0, 0, -0.35, 0.5, 0.2], scanK)
+      }
+      toward(H_REST, H_REST, putAway)
+      // breathing, and the stride while walking
+      hp4.x += Math.sin(t * 1.3) * 0.003
+      hp4.y += Math.sin(t * 1.7) * 0.002 + (0.5 + 0.5 * Math.sin(stepPh * 2)) * 0.006 * walking * pace
+      pov.hand.position.copy(hp4)
+      pov.hand.quaternion.copy(hq4)
+      pov.reach(SHOULDER)
+      if (taken) {
+        // in your fingers: pinched by its right-hand end
+        if (ticket.parent !== pov.hand) pov.hand.add(ticket)
+        ticket.position.set(-0.07, -0.012, -0.03)
+        ticket.rotation.set(0, 0, 0)
+      } else {
+        // in hers: held out by the left-hand end, facing you
+        if (ticket.parent !== camera) camera.add(ticket)
+        herHandL.copy(herHand)
+        camera.worldToLocal(herHandL)
+        ticket.position.copy(herHandL)
+        ticket.position.x += 0.075
+        ticket.rotation.set(-0.05, 0.05 + (1 - herK) * 0.5, 0.04)
+        // until she lifts it, it lies on the counter in her hand: shrink it in from there
+        ticket.scale.setScalar(Math.max(0.001, sstep(0.0, 0.1, hp)))
+      }
+      if (taken) ticket.scale.setScalar(1)
     }
 
     /* walk-in: guests ahead, wristband scan */
@@ -2379,11 +2365,29 @@ varying float vLaserFade;`)
     for (const s of staffActors) if (onPlaza) s.mixer.update(dt)
     // she reaches across the counter while your ticket and band are handed over; he waves you
     // on once you have them
-    const handing = intro > BOX_AT + 0.01 && intro < BOX_AT + (BOX_END - BOX_AT) * 0.75
     const sendOff = intro > BOX_AT + (BOX_END - BOX_AT) * 0.6 && intro < BOX_END + 0.04
     if (crewFActor && onPlaza) {
-      play(crewFActor, handing ? 'Interact' : 'Idle', { fade: 0.35 })
+      play(crewFActor, 'Idle', { fade: 0.35 })
       crewFActor.mixer.update(dt)
+      if (herRig?.upper && herRig.wrist && herK > 0.001) {
+        crewFActor.obj.updateMatrixWorld(true)
+        // lean in over the counter, then swing the arm out to you
+        if (herRig.chest?.parent && herChestRest) {
+          herRig.chest.quaternion.copy(herChestRest)
+          herRig.chest.updateMatrixWorld(true)
+          herRig.chest.getWorldQuaternion(hq4)
+          tq.setFromAxisAngle(tv.set(0, 0, 1), 0.14 * herK)
+          herRig.chest.parent.getWorldQuaternion(hq4b).invert()
+          herRig.chest.quaternion.copy(hq4b.multiply(tq).multiply(hq4))
+          herRig.chest.updateMatrixWorld(true)
+        }
+        aimArm(herRig.upper, herRig.wrist, herAim, herK)
+      }
+      if (herRig?.wrist) {
+        herRig.wrist.getWorldPosition(herHand)
+        // her fingertips, a hand's length past the wrist toward you
+        herHand.addScaledVector(tv.subVectors(camPos, herHand).normalize(), 0.075)
+      }
     }
     if (crewActor && onPlaza) {
       play(crewActor, sendOff ? 'Wave' : 'Idle', { fade: 0.4 })
