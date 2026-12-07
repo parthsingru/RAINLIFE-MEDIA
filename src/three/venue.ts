@@ -21,7 +21,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { venueMeta } from '../lib/venue'
+import { venueLoad, venueMeta } from '../lib/venue'
 import { testFlags } from '../lib/testflags'
 import { addHeadphones, addLogoPatches, bakeBody, dressGuest, dressStaff, dressStaffF, loadCast, makeActor, play, type Actor, type CrowdBody } from './cast'
 import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
@@ -98,6 +98,7 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 600)
   // character models load while the rest of the venue is built
   const castPromise = loadCast(import.meta.env.BASE_URL)
+  venueLoad.p = Math.max(venueLoad.p, 0.3)
 
   // the ORIGINAL logo file (white wordmark on black). It is only displayed —
   // light-emitting, so its black background disappears — never redrawn.
@@ -1347,7 +1348,9 @@ varying float vLaserFade;`)
   /* ------------------------------------- character models (Quaternius, CC0) */
   // the nearest crowd rows, the guests walking in, door staff and box office crew become
   // real animated people; everyone further back stays a code-built silhouette
+  venueLoad.p = Math.max(venueLoad.p, 0.5)
   const cast = await castPromise
+  venueLoad.p = Math.max(venueLoad.p, 0.65)
   const guestActors: Actor[] = []
   const crowdActors: Actor[] = []
   const staffActors: Actor[] = []
@@ -1374,6 +1377,7 @@ varying float vLaserFade;`)
         baked.push(await bakeBody(crowdSrc[c], c % 2 ? 'Idle' : 'Idle_Neutral', 0.35, ratio, recolor))
         baked.push(await bakeBody(crowdSrc[c], 'Wave', 0.3, ratio, recolor))
       }
+      venueLoad.p = Math.max(venueLoad.p, 0.78)
       const counts = baked.map(() => 0)
       people.forEach((p, i) => {
         p.v = (i % crowdSrc.length) * 2 + (p.arms > 0 || p.phone ? 1 : 0)
@@ -2656,7 +2660,11 @@ varying float vLaserFade;`)
 
   // compile every shader up front so the walk-in never hitches on first sight of the stage
   resize(canvas.clientWidth || 1280, canvas.clientHeight || 720)
-  renderer.compile(scene, camera)
+  venueLoad.p = Math.max(venueLoad.p, 0.85)
+  // compiled off the main thread where the browser can (parallel shader compile), so the
+  // entry screen keeps animating while the GPU programs build
+  await renderer.compileAsync(scene, camera)
+  venueLoad.p = Math.max(venueLoad.p, 0.95)
   // and draw the arena once while still behind the loading cover (camera at the crowd,
   // facing the stage), so the crowd's buffers are on the GPU before the walk reaches them
   // instead of hitching the moment it switches on in the tunnel

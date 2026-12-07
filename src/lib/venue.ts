@@ -34,12 +34,16 @@ export const venueMeta = {
 // dev only: lets you scrub the walk-in from the console, e.g. __venue.intro = 0.4
 if (import.meta.env.DEV) Object.assign(window, { __venue: venueInput, __venueMeta: venueMeta })
 
+/** how far the 3D venue has got with loading, 0..1 (for the entry screen's counter) */
+export const venueLoad = { p: 0 }
+
 export type VenueStatus = 'pending' | 'ready' | 'failed'
 let status: VenueStatus = 'pending'
 const waiters = new Set<(s: VenueStatus) => void>()
 
 export function setVenueStatus(s: VenueStatus) {
   status = s
+  if (s === 'ready') venueLoad.p = 1
   waiters.forEach((w) => w(s))
   waiters.clear()
 }

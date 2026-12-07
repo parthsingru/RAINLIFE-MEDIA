@@ -68,6 +68,24 @@ export function probeSoundtrack(): Promise<boolean> {
 }
 
 /**
+ * Unlock the track inside a click when the walk-in will start a little later (the 3D is
+ * still loading): a silent play-and-pause lets playSoundtrack() start it without a click.
+ */
+export function primeSoundtrack() {
+  if (!audio) return
+  const a = audio
+  try {
+    ensureGraph()
+    setVol(0)
+    a.play()
+      .then(() => a.pause())
+      .catch(() => {})
+  } catch {
+    /* ignore: the walk-in then runs without music */
+  }
+}
+
+/**
  * Must be called from a click (browsers block audio otherwise). `leadIn` is how
  * many seconds after now the drop should hit. Resolves once audio is playing.
  */

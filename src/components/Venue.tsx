@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { isTouch, prefersReducedMotion } from '../lib/gsap'
 import { LOGO_SRC } from '../lib/site'
-import { setVenueStatus, venueInput, venueRun } from '../lib/venue'
+import { setVenueStatus, venueInput, venueLoad, venueRun } from '../lib/venue'
 
 /**
  * Full-bleed host for the 3D venue (src/three/venue.ts). three.js loads lazily;
@@ -30,6 +30,7 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
 
     import('../three/venue')
       .then(async ({ createVenue }) => {
+        venueLoad.p = Math.max(venueLoad.p, 0.2)
         const venue = await createVenue({ mobile, logoUrl: LOGO_SRC })
         if (!alive) {
           venue.dispose()

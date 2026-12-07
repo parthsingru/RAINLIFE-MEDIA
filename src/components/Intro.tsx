@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { gsap, osPrefersReducedMotion, prefersReducedMotion, setReducedMotion } from '../lib/gsap'
 import { startScroll, stopScroll } from '../lib/scroll'
-import { venueInput, venueMeta, venueRun, whenVenue } from '../lib/venue'
-import { playSoundtrack, probeSoundtrack, scanBeep } from '../lib/soundtrack'
-import { Christmas3D, EntrySnow, LogoChristmas } from './Christmas'
+import { venueInput, venueLoad, venueMeta, venueRun, whenVenue } from '../lib/venue'
+import { playSoundtrack, primeSoundtrack, probeSoundtrack, scanBeep } from '../lib/soundtrack'
 import Logo from './Logo'
 import { testFlags } from '../lib/testflags'
 
@@ -51,8 +50,11 @@ export default function Intro({ onDone }: { onDone: () => void }) {
   const skipFn = useRef<() => void>(() => {})
   const enterFn = useRef<(sound: boolean) => void>(() => {})
   const done = useRef(false)
-  /** 'loading' → 'gate' (Enter buttons) → 'playing' */
-  const [phase, setPhase] = useState<'loading' | 'gate' | 'playing'>('loading')
+  /**
+   * 'loading' (Enter already works) → 'waiting' (Enter pressed, the 3D still loading: it
+   * starts by itself the moment it's ready) or 'gate' (loaded) → 'playing'
+   */
+  const [phase, setPhase] = useState<'loading' | 'waiting' | 'gate' | 'playing'>('loading')
   const [hasSound, setHasSound] = useState(false)
   /** the 3D show is taking a while (slow phone connection): say so, keep waiting */
   const [slow, setSlow] = useState(false)
@@ -94,11 +96,19 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     // the cover hides the venue until Enter: don't spend the GPU drawing it
     venueRun.paused = true
 
-    const loader = gsap.fromTo(
-      q('[data-load-bar]'),
-      { scaleX: 0 },
-      { scaleX: 1, duration: 1.6, ease: 'power1.inOut', repeat: -1, yoyo: true },
-    )
+    // loading counter: follows the venue's real progress, eased so it never jumps
+    const shown = { p: 0 }
+    const pct = q('[data-load-pct]')
+    const bar = q('[data-load-bar]')
+    const tick = () => {
+      const goal = Math.max(venueLoad.p, Math.min(0.18, shown.p + 0.002))
+      shown.p += (goal - shown.p) * 0.08
+      const v = Math.min(100, Math.round(shown.p * 100))
+      pct.forEach((e) => (e.textContent = String(v).padStart(2, '0')))
+      gsap.set(bar, { scaleX: shown.p })
+    }
+    gsap.ticker.add(tick)
+    const loader = { kill: () => gsap.ticker.remove(tick) }
     skipFn.current = () => {
       Object.assign(venueInput, { intro: 1, drone: 0, home: 1 })
       hide()
@@ -197,14 +207,38 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     }
 
     // the walk-in waits at the door for a click — that click is also what lets
-    // the browser start the soundtrack
+    // the browser start the soundtrack. Enter works straight away: pressed before the
+    // 3D has finished loading, the walk-in starts by itself the moment it's ready
     const sound = probeSoundtrack()
+    let soundOk = false
+    void sound.then((ok) => {
+      soundOk = ok
+      if (!killed) setHasSound(ok)
+    })
+    let loaded = false
+    let pending: boolean | null = null
+    const begin = (withSound: boolean) => {
+      setPhase('playing')
+      venueRun.paused = false
+      // start walking at once; the music joins in parallel (it re-syncs itself to the
+      // walk if the first notes take a moment), so Enter never feels stuck
+      if (withSound && soundOk) void playSoundtrack(leadIn())
+      if (killed || done.current) return
+      tl.current = walkIn()
+    }
+    enterFn.current = (withSound) => {
+      enterFn.current = () => {}
+      if (loaded) return begin(withSound)
+      pending = withSound
+      if (withSound) primeSoundtrack()
+      setPhase('waiting')
+    }
     // on a slow connection (a phone on mobile data) the 3D can take a while to arrive:
     // keep waiting for it and say so, rather than dropping to the logo-only fallback.
     // Only a real WebGL failure, or a very long wait, skips the walk-in.
     const slowId = window.setTimeout(() => !killed && setSlow(true), 7000)
     const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 60000))
-    Promise.race([whenVenue(), timeout]).then(async (status) => {
+    Promise.race([whenVenue(), timeout]).then((status) => {
       window.clearTimeout(slowId)
       if (killed || done.current) return
       if (status !== 'ready') {
@@ -213,22 +247,11 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         tl.current = logoOnly()
         return
       }
-      // give the track a moment to report in, but never hold the door for it
-      const ok = await Promise.race([sound, new Promise<boolean>((r) => setTimeout(() => r(false), 1500))])
-      if (killed || done.current) return
-      loader.kill()
-      setHasSound(ok)
-      setPhase('gate')
-      enterFn.current = async (withSound) => {
-        enterFn.current = () => {}
-        setPhase('playing')
-        venueRun.paused = false
-        // start walking at once; the music joins in parallel (it re-syncs itself to the
-        // walk if the first notes take a moment), so Enter never feels stuck
-        if (withSound) void playSoundtrack(leadIn())
-        if (killed || done.current) return
-        tl.current = walkIn()
-      }
+      loaded = true
+      // let the counter reach 100 before it goes
+      window.setTimeout(() => loader.kill(), 900)
+      if (pending !== null) begin(pending)
+      else setPhase('gate')
     })
 
     return () => {
@@ -256,58 +279,70 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       <div data-flash className="pointer-events-none absolute inset-0 bg-paper opacity-0" />
 
       {/* cover: shown while the venue loads (and for the no-WebGL fallback) */}
-      <div data-cover className="grain absolute inset-0 grid place-items-center bg-ink">
-        <div className="relative flex flex-col items-center">
-          <div data-logo>
-            {/* dressed for Christmas: cap, snowman, lights and a flurry around the wordmark */}
-            <LogoChristmas>
-              <Logo className="w-[min(64vw,380px)]" alt="RAINLIFE MEDIA" />
-            </LogoChristmas>
-          </div>
-          <div data-load className="mt-16 flex min-h-24 flex-col items-center gap-3">
-            {phase === 'loading' ? (
-              <>
-                <p className="eyebrow text-mist">{slow ? 'Loading the 3D show…' : 'Setting the stage'}</p>
-                <span className="relative block h-px w-40 overflow-hidden bg-paper/15">
-                  <span data-load-bar className="absolute inset-0 origin-left bg-lime" />
-                </span>
-                {slow && (
-                  <p className="max-w-[16rem] text-center text-xs leading-relaxed text-paper/45">
-                    Worth the wait on a slow connection. Or tap Skip intro.
-                  </p>
-                )}
-              </>
-            ) : (
+      <div data-cover className="grain absolute inset-0 z-[5] overflow-hidden bg-ink">
+        {/* stage light leaking in: two slow soft beams and a low glow, no hard edges */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+          <div className="intro-beam absolute -top-[20%] left-[18%] h-[140%] w-[34vmax] origin-top -rotate-[18deg] bg-[linear-gradient(to_bottom,rgba(185,243,106,0.16),rgba(185,243,106,0.03)_55%,transparent_80%)] blur-3xl" />
+          <div className="intro-beam intro-beam-b absolute -top-[20%] right-[14%] h-[140%] w-[30vmax] origin-top rotate-[16deg] bg-[linear-gradient(to_bottom,rgba(123,92,255,0.15),rgba(123,92,255,0.03)_55%,transparent_80%)] blur-3xl" />
+          <div className="intro-glow absolute bottom-[-30vmax] left-1/2 h-[60vmax] w-[90vmax] -translate-x-1/2 rounded-[50%] bg-[radial-gradient(closest-side,rgba(185,243,106,0.12),transparent)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.65))]" />
+        </div>
+
+        {/* corner marks, like a camera viewfinder */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-5 md:inset-10">
+          {['left-0 top-0 border-l border-t', 'right-0 top-0 border-r border-t', 'bottom-0 left-0 border-b border-l', 'bottom-0 right-0 border-b border-r'].map((c) => (
+            <span key={c} className={`absolute h-6 w-6 border-paper/25 md:h-9 md:w-9 ${c}`} />
+          ))}
+        </div>
+        <p className="eyebrow absolute left-8 top-8 flex items-center gap-2.5 text-paper/55 md:left-16 md:top-14">
+          <span className="inline-block h-1.5 w-1.5 rounded-full bg-lime" /> Live · Open-air production
+        </p>
+
+        <div className="relative grid h-full place-items-center">
+          <div className="flex flex-col items-center">
+            <div data-logo className="intro-logo">
+              <Logo className="w-[min(70vw,420px)]" alt="RAINLIFE MEDIA" />
+            </div>
+            <p className="intro-rise eyebrow mt-7 text-center text-paper/50 [animation-delay:0.5s]">We make ideas move people</p>
+
+            <div data-load className="intro-rise mt-14 flex min-h-28 flex-col items-center gap-4 [animation-delay:0.8s]">
               <div className={`flex flex-col items-center gap-4 transition-opacity duration-500 ${phase === 'playing' ? 'opacity-0' : 'opacity-100'}`}>
-                <p className="eyebrow text-mist">You're on the guest list</p>
                 <button
                   type="button"
                   autoFocus
-                  disabled={phase !== 'gate'}
+                  disabled={phase === 'waiting' || phase === 'playing'}
                   onClick={() => enterFn.current(hasSound)}
-                  className="group flex items-center gap-3 rounded-full border border-lime/60 bg-lime/10 px-7 py-3.5 text-sm font-medium uppercase tracking-[0.18em] text-paper transition-colors hover:bg-lime hover:text-ink"
+                  className="group relative flex items-center gap-3 overflow-hidden rounded-full border border-lime/60 bg-lime/10 px-8 py-3.5 text-sm font-medium uppercase tracking-[0.18em] text-paper transition-colors hover:bg-lime hover:text-ink disabled:cursor-wait"
                   data-cursor="hover"
                 >
                   <span className="relative flex h-2 w-2">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime opacity-70" />
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-lime group-hover:bg-ink" />
                   </span>
-                  {hasSound ? 'Enter with sound' : 'Enter the show'}
+                  {phase === 'waiting' ? (
+                    <span>
+                      Opening the doors <span data-load-pct className="tabular-nums">00</span>%
+                    </span>
+                  ) : hasSound ? (
+                    'Enter with sound'
+                  ) : (
+                    'Enter the show'
+                  )}
                 </button>
-                {hasSound && (
+                {hasSound && phase !== 'waiting' && (
                   <button
                     type="button"
-                    disabled={phase !== 'gate'}
+                    disabled={phase === 'playing'}
                     onClick={() => enterFn.current(false)}
                     className="eyebrow text-paper/50 transition-colors hover:text-lime"
                   >
                     Enter without sound
                   </button>
                 )}
-                {osPrefersReducedMotion() && (
+                {osPrefersReducedMotion() && phase !== 'waiting' && (
                   <button
                     type="button"
-                    disabled={phase !== 'gate'}
+                    disabled={phase === 'playing'}
                     onClick={() => setReducedMotion(true)}
                     className="eyebrow text-paper/40 transition-colors hover:text-lime"
                   >
@@ -315,13 +350,27 @@ export default function Intro({ onDone }: { onDone: () => void }) {
                   </button>
                 )}
               </div>
-            )}
+            </div>
           </div>
         </div>
-        {/* snow only on this entry screen */}
-        <EntrySnow />
-        {/* 3D Christmas motion graphics over the screen, pinned to the logo */}
-        <Christmas3D />
+
+        {/* loading readout along the bottom */}
+        <div
+          className={`absolute inset-x-8 bottom-8 flex items-end gap-5 transition-opacity duration-700 md:inset-x-16 md:bottom-12 ${phase === 'loading' || phase === 'waiting' ? 'opacity-100' : 'opacity-0'}`}
+          aria-hidden="true"
+        >
+          <p className="display text-3xl tabular-nums text-paper md:text-5xl">
+            <span data-load-pct>00</span>
+            <span className="text-lime">%</span>
+          </p>
+          <div className="mb-2 flex-1 md:mb-3">
+            <p className="eyebrow mb-2 text-paper/45">{slow ? 'Loading the 3D show — worth the wait' : 'Setting the stage'}</p>
+            <span className="relative block h-px w-full overflow-hidden bg-paper/15">
+              <span data-load-bar className="absolute inset-0 origin-left scale-x-0 bg-lime" />
+            </span>
+          </div>
+          <span className="w-24 md:w-40" />
+        </div>
       </div>
 
       {/* letterbox + viewfinder HUD */}
