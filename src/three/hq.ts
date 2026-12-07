@@ -37,6 +37,8 @@ export type Hq = {
   frame(t: number, dt: number, k: number, pointer: { x: number; y: number }): void
   /** wall display j's corners (TL, TR, BR, BL) on the canvas, in CSS px; false when not in front */
   quad(j: number, out: number[]): boolean
+  /** where the camera stands, in the building's coordinates (for the page's floor map) */
+  cam: THREE.Vector3
   resize(w: number, h: number): void
   dispose(): void
 }
@@ -1403,5 +1405,5 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     renderer.dispose()
   }
 
-  return { canvas, frame, quad, resize, dispose }
+  return { canvas, frame, quad, resize, dispose, cam: camera.position }
 }

@@ -19,6 +19,11 @@ import { HQ_ROOM_LIST } from '../lib/hqRooms'
  */
 const ROOMS = HQ_ROOM_LIST
 const hq = { k: 0 }
+/** the camera's spot in the building (x across, z along: plaza +12 … brand room −126) */
+const cam = { x: 0, z: 14, live: false }
+/** the floor map: the plaza then seven rooms, drawn to scale along the walk */
+const PLAN = [12, 18, 18, 18, 18, 18, 18, 18]
+const PLAN_LEN = PLAN.reduce((a, b) => a + b, 0)
 /** the sections are on the walls (the scene is up) */
 const walls = { on: false }
 
@@ -146,6 +151,21 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       const lens = host.current
       const blurMax = isTouch() || window.innerWidth < 768 ? 2.5 : 5
       let last = -1
+      const map = el.querySelector<HTMLElement>('[data-hq-map]')
+      const dot = el.querySelector<HTMLElement>('[data-hq-dot]')
+      const label = el.querySelector<HTMLElement>('[data-hq-here]')
+      const cells = Array.from(el.querySelectorAll<HTMLElement>('[data-hq-cell]'))
+      const strip = el.querySelector<HTMLElement>('[data-hq-strip]')
+      let mapW = 0
+      let mapH = 0
+      const sizeMap = () => {
+        mapW = strip?.clientWidth ?? 0
+        mapH = strip?.clientHeight ?? 0
+      }
+      sizeMap()
+      const mapRo = strip ? new ResizeObserver(sizeMap) : null
+      if (strip) mapRo!.observe(strip)
+      let here = -1
       const tick = () => {
         const k = hq.k
         venueInput.hq = Math.min(k, 0.4)
@@ -176,6 +196,21 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         if (bar) bar.style.transform = `scaleY(${Math.min(1, k / 7.5)})`
         // the rail bows out before the footer, which runs the full width
         if (rail) rail.style.opacity = String(Math.min(1, Math.max(0, (7.45 - k) / 0.15)))
+        if (map) {
+          map.style.opacity = rail?.style.opacity ?? '1'
+          // before the 3D office is up, a rough spot from the walk's progress
+          const z = cam.live ? cam.z : k < 0.3 ? 14 - (k / 0.3) * 18 : -(Math.min(7.5, k) * 18 - 9)
+          const x = cam.live ? cam.x : 0
+          const cell = z > 0 ? 0 : Math.min(7, Math.floor(-z / 18) + 1)
+          const px = Math.min(1, Math.max(0, (12 - z) / PLAN_LEN))
+          const py = Math.min(1, Math.max(0, (x + 8) / 16))
+          if (dot) dot.style.transform = `translate(${(px * mapW).toFixed(1)}px, ${(py * mapH).toFixed(1)}px)`
+          if (cell !== here) {
+            here = cell
+            cells.forEach((c, n) => (c.dataset.on = String(n === cell)))
+            if (label) label.textContent = ROOMS[cell].name
+          }
+        }
         const a = Math.min(7, Math.round(k))
         if (a !== last) {
           last = a
@@ -183,7 +218,10 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         }
       }
       gsap.ticker.add(tick)
-      return () => gsap.ticker.remove(tick)
+      return () => {
+        gsap.ticker.remove(tick)
+        mapRo?.disconnect()
+      }
     }, el)
     return () => ctx.revert()
   }, [ready])
@@ -293,6 +331,9 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
             // dev only: window.__hqK = 3.8 pins the camera anywhere on the walk, for checking views
             const dk = import.meta.env.DEV ? (window as unknown as { __hqK?: number }).__hqK : undefined
             scene.frame(time, dt, dk ?? hq.k, pointer)
+            cam.x = scene.cam.x
+            cam.z = scene.cam.z
+            cam.live = true
             warp()
             if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
           }
@@ -314,6 +355,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           if (!mobile) window.addEventListener('pointermove', onMove, { passive: true })
           dispose = () => {
             walls.on = false
+            cam.live = false
             ScrollTrigger.removeEventListener('refreshInit', onRefreshInit)
             ScrollTrigger.removeEventListener('refresh', onRefreshed)
             flat()
@@ -399,6 +441,42 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
             </ol>
             <div className="relative w-px bg-paper/15">
               <div data-hq-bar className="absolute inset-0 origin-top bg-lime" style={{ transform: 'scaleY(0)' }} />
+            </div>
+          </nav>
+          {/* the floor map: the building from above, to scale; the dot is you, a room takes you there */}
+          <nav
+            aria-label="Floor map of the RAINLIFE MEDIA HQ"
+            data-hq-map
+            className="pointer-events-auto absolute bottom-[4.75rem] left-4 z-20 w-[min(40vw,15rem)] md:bottom-[clamp(1.25rem,4.5vh,2.5rem)] md:left-[clamp(1rem,2.5vw,2.25rem)]"
+          >
+            <p className="mb-1.5 flex items-center gap-2 text-[0.6rem] uppercase tracking-[0.18em] text-paper/45 md:mb-2">
+              <span className="hidden md:inline">You are in</span>
+              <span data-hq-here className="text-lime">
+                {ROOMS[0].name}
+              </span>
+            </p>
+            <div data-hq-strip className="relative flex h-6 gap-[2px] md:h-8">
+              {ROOMS.map((r, i) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  data-hq-cell
+                  data-on={i === 0}
+                  onClick={() => scrollToTarget(`#${r.id}`)}
+                  data-cursor="hover"
+                  title={r.name}
+                  aria-label={`Go to the ${r.name.toLowerCase()}`}
+                  style={{ flex: PLAN[i] }}
+                  className={`h-full border border-paper/20 bg-ink/55 backdrop-blur-sm transition-colors duration-500 hover:border-lime/70 data-[on=true]:border-lime/80 data-[on=true]:bg-lime/15 ${
+                    i === 0 ? 'rounded-l-md border-dashed' : i === ROOMS.length - 1 ? 'rounded-r-md' : ''
+                  }`}
+                />
+              ))}
+              <span
+                data-hq-dot
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-[5px] -top-[5px] h-2.5 w-2.5 rounded-full bg-lime shadow-[0_0_12px_rgba(185,243,106,0.9)]"
+              />
             </div>
           </nav>
         </div>
