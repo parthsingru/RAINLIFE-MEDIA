@@ -112,28 +112,8 @@ function radial(size = 256, inner = 'rgba(255,255,255,1)') {
   return c
 }
 
-export async function createHq({ mobile, base }: { mobile: boolean; base: string }): Promise<Hq> {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5))
-  renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 0.95
-  renderer.outputColorSpace = THREE.SRGBColorSpace
-  const canvas = renderer.domElement
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy())
-
-  const scene = new THREE.Scene()
-  const BG = new THREE.Color('#04050a')
-  scene.background = BG
-  scene.fog = new THREE.FogExp2(BG.getHex(), mobile ? 0.04 : 0.032)
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-  scene.environment = env
-  scene.environmentIntensity = 0.13
-  pmrem.dispose()
-  scene.add(new THREE.HemisphereLight('#9fb4ff', '#0a0a10', 0.15))
-
-  const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 120)
-
+/** the HQ's images: the original logo, the IP logos and the two posters */
+export async function loadHqAssets(base: string) {
   try {
     await document.fonts?.ready
   } catch {
@@ -149,6 +129,17 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const holiPoster = rest[IPS.length]
   const wyPoster = rest[IPS.length + 1]
 
+  return { logoImg, ipLogos, holiPoster, wyPoster }
+}
+export type HqAssets = Awaited<ReturnType<typeof loadHqAssets>>
+
+/**
+ * Builds the HQ into `parent` (its own coordinates: the facade at z = 0 facing +z, the
+ * rooms running down −z). `rooms` = how many rooms behind the plaza to furnish: the walk
+ * builds all seven; the festival grounds show the same building with just its lobby.
+ */
+export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms = 7 }: { aniso: number; mobile: boolean; assets: HqAssets; rooms?: number }) {
+  const { logoImg, ipLogos, holiPoster, wyPoster } = assets
   /* ---------------------------------------------------- shared bits */
   const textures: THREE.Texture[] = []
   const dynamic: { tick: (t: number, dt: number) => void }[] = []
@@ -207,7 +198,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   /* static meshes are merged per material at the end (one draw each) */
   const statics = new THREE.Group()
   const dyn = new THREE.Group()
-  scene.add(statics, dyn)
+  parent.add(statics, dyn)
 
   const place = (m: THREE.Object3D, p: V3, ry = 0, parent: THREE.Object3D = statics) => {
     m.position.set(...p)
@@ -555,8 +546,9 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     c.rotation.x = Math.PI / 2
     box(0.3, h, D, M.wall, [-W - 0.15, h / 2, m])
     box(0.3, h, D, M.wall, [W + 0.15, h / 2, m])
-    if (i < 7) wallZ(b, h, true)
-    else wallZ(b, h, false, M.wallLight)
+    if (i < rooms) wallZ(b, h, true)
+    else wallZ(b, h, false, i === 7 ? M.wallLight : M.wall)
+    box(W * 2 + 0.6, 0.3, D + 0.3, M.dark, [0, h + 0.15, m]) // the roof (seen from the drone)
     // ceiling: two long light lines and a recessed accent cove along each wall
     for (const x of [-3, 3]) box(0.14, 0.05, D - 2, M.strip, [x, h - 0.03, m])
     for (const s of [-1, 1]) {
@@ -606,7 +598,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   }
 
   /* ================================================================ 1 lobby (About) */
-  {
+  if (rooms >= 1) {
     const i = 1
     room(i, LIME)
     const t = zTop(i)
@@ -646,7 +638,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   }
 
   /* ================================================================ 2 studio (Expertise) */
-  {
+  if (rooms >= 2) {
     const i = 2
     room(i, CYAN)
     const t = zTop(i)
@@ -675,7 +667,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   }
 
   /* ================================================================ 3 screening room (Work) */
-  {
+  if (rooms >= 3) {
     const i = 3
     room(i, VIOLET)
     const t = zTop(i)
@@ -750,7 +742,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   }
 
   /* ================================================================ 4 IP hall (IPs) */
-  {
+  if (rooms >= 4) {
     const i = 4
     room(i, PINK)
     const t = zTop(i)
@@ -775,7 +767,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   }
 
   /* ================================================================ 5 events room (Events) */
-  {
+  if (rooms >= 5) {
     const i = 5
     room(i, WARM)
     const t = zTop(i)
@@ -858,7 +850,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   }
 
   /* ================================================================ 6 workshop (Approach) */
-  {
+  if (rooms >= 6) {
     const i = 6
     room(i, CYAN)
     const t = zTop(i)
@@ -929,7 +921,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   }
 
   /* ================================================================ 7 brand room (Contact) */
-  {
+  if (rooms >= 7) {
     const i = 7
     room(i, LIME)
     const t = zTop(i)
@@ -952,26 +944,29 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     }
   }
 
+  if (rooms >= 7) {
   /* ---------------------------------------------------- dust in the light */
-  const DUST = mobile ? 500 : 1400
-  const dPos = new Float32Array(DUST * 3)
-  const r0 = rng(5)
-  for (let n = 0; n < DUST; n++) {
-    dPos[n * 3] = (r0() - 0.5) * W * 2
-    dPos[n * 3 + 1] = r0() * 5
-    dPos[n * 3 + 2] = 10 - r0() * (7 * D + 10)
+    const DUST = mobile ? 500 : 1400
+    const dPos = new Float32Array(DUST * 3)
+    const r0 = rng(5)
+    for (let n = 0; n < DUST; n++) {
+      dPos[n * 3] = (r0() - 0.5) * W * 2
+      dPos[n * 3 + 1] = r0() * 5
+      dPos[n * 3 + 2] = 10 - r0() * (7 * D + 10)
+    }
+    const dGeo = new THREE.BufferGeometry()
+    dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3))
+    const dust = new THREE.Points(
+      dGeo,
+      new THREE.PointsMaterial({ size: 0.05, map: glowTex, color: '#cfd8ff', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }),
+    )
+    dust.frustumCulled = false
+    dyn.add(dust)
+    dynamic.push({ tick: (tt) => ((dust.position.y = Math.sin(tt * 0.1) * 0.3), (dust.position.x = Math.sin(tt * 0.07) * 0.4)) })
   }
-  const dGeo = new THREE.BufferGeometry()
-  dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3))
-  const dust = new THREE.Points(
-    dGeo,
-    new THREE.PointsMaterial({ size: 0.05, map: glowTex, color: '#cfd8ff', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }),
-  )
-  dust.frustumCulled = false
-  dyn.add(dust)
-  dynamic.push({ tick: (tt) => ((dust.position.y = Math.sin(tt * 0.1) * 0.3), (dust.position.x = Math.sin(tt * 0.07) * 0.4)) })
 
   /* ---------------------------------------------------- merge statics */
+  const merged_: THREE.Mesh[] = []
   {
     statics.updateMatrixWorld(true)
     const groups = new Map<THREE.Material, THREE.BufferGeometry[]>()
@@ -997,14 +992,15 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       m.matrix.decompose(m.position, m.quaternion, m.scale)
       dyn.add(m)
     }
-    scene.remove(statics)
+    parent.remove(statics)
     for (const [mat, list] of groups) {
       const merged = mergeGeometries(list)
       list.forEach((g) => g.dispose())
       if (!merged) continue
       const mesh = new THREE.Mesh(merged, mat)
       mesh.matrixAutoUpdate = false
-      scene.add(mesh)
+      parent.add(mesh)
+      merged_.push(mesh)
     }
   }
 
@@ -1021,16 +1017,16 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       { p: [-s * 4.5, 3, zMid(i) - 3], c: '#ffe9cf', i: 40 },
     ])
   }
-  const pool = Array.from({ length: 6 }, () => {
+  const pool = Array.from({ length: rooms > 0 ? 6 : 3 }, () => {
     const l = new THREE.PointLight('#ffffff', 0, 22, 1.8)
-    scene.add(l)
+    parent.add(l)
     return l
   })
   const setLights = (k: number) => {
     const a = Math.min(7, Math.max(0, Math.floor(k)))
     const b = Math.min(7, a + 1)
     const f = Math.min(1, Math.max(0, (k - a - 0.5) / 0.5)) // switch over while walking through the door
-    ;[a, b].forEach((r, j) => {
+    ;(rooms > 0 ? [a, b] : [0]).forEach((r, j) => {
       const w = j ? f : 1 - f
       ROOM_LIGHTS[r].forEach((L, n) => {
         const l = pool[j * 3 + n]
@@ -1040,6 +1036,52 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       })
     })
   }
+
+  const update = (t: number, dt: number) => {
+    holoMats.forEach((m) => (m.uniforms.uTime.value = t))
+    dynamic.forEach((d) => d.tick(t, dt))
+  }
+  const dispose = () => {
+    const gone = new Set<THREE.Material>()
+    const kill = (o: THREE.Object3D) => {
+      const m = o as THREE.Mesh
+      m.geometry?.dispose()
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined
+      ;(Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => gone.has(x) || (gone.add(x), x.dispose()))
+    }
+    dyn.traverse(kill)
+    merged_.forEach(kill)
+    parent.remove(dyn, ...merged_, ...pool)
+    textures.forEach((t) => t.dispose())
+  }
+  return { setLights, update, dispose }
+}
+
+export async function createHq({ mobile, base }: { mobile: boolean; base: string }): Promise<Hq> {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5))
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 0.95
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  const canvas = renderer.domElement
+  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+
+  const scene = new THREE.Scene()
+  const BG = new THREE.Color('#04050a')
+  scene.background = BG
+  scene.fog = new THREE.FogExp2(BG.getHex(), mobile ? 0.04 : 0.032)
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+  scene.environment = env
+  scene.environmentIntensity = 0.13
+  pmrem.dispose()
+  scene.add(new THREE.HemisphereLight('#9fb4ff', '#0a0a10', 0.15))
+
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 120)
+
+  const assets = await loadHqAssets(base)
+  const hq = buildHq(scene, { aniso, mobile, assets })
+  const { setLights } = hq
 
   /* ---------------------------------------------------- camera path */
   const K = keys()
@@ -1082,8 +1124,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     cl.y += pointer.y * 0.45
     camera.lookAt(cl)
     setLights(kk)
-    holoMats.forEach((m) => (m.uniforms.uTime.value = t))
-    dynamic.forEach((d) => d.tick(t, dt))
+    hq.update(t, dt)
     if (composer) composer.render()
     else renderer.render(scene, camera)
   }
@@ -1105,7 +1146,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose())
       else mat?.dispose()
     })
-    textures.forEach((t) => t.dispose())
+    hq.dispose()
     env.dispose()
     composer?.dispose()
     renderer.dispose()

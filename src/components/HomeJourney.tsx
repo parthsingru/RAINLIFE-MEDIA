@@ -64,7 +64,7 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
                   ] as [number, number][])
                 : []),
               // after the gallery the drone climbs, then dives to the HQ in the last screen
-              [self.end - window.innerHeight, 0.985],
+              [self.end - window.innerHeight, 1], // landed on the HQ's first frame as it fades in
               [self.end, 1],
             ]
           : [

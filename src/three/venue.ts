@@ -28,7 +28,7 @@ import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 import { buildSky } from './sky'
 import { buildGallery, GALLERY_CENTRE } from './gallery'
-import { buildOffice } from './office'
+import { buildHq, loadHqAssets } from './hq'
 import { buildSurroundings } from './surroundings'
 
 export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number }
@@ -1738,9 +1738,9 @@ varying float vLaserFade;`)
     [0.71, v3(-17, 5.5, -25), v3(3, 6.5, -39)], // side-stage, the flame line: impact
     [0.84, v3(-19, 10, -4), GALLERY_CENTRE.clone()], // up to the flown screens: gallery
     [0.93, v3(18, 13, -5), GALLERY_CENTRE.clone()], // circling them
-    [0.96, v3(14, 27, 24), v3(40, 5, -14)], // up over the whole grounds, turning to the HQ
+    [0.96, v3(14, 27, 24), v3(56, 4, -2)], // up over the whole grounds, turning to the HQ
     [0.985, v3(34, 12, 10), v3(63, 5.2, 1)], // diving toward its glass front
-    [1, v3(46, 4.8, 2.6), v3(63, 5.6, 2)], // the drone dives to the RAINLIFE MEDIA building: into the HQ
+    [1, v3(48, 3.4, 2), v3(62, 5, 2)], // the drone lands on the HQ walk's first frame, exactly
   ]
   const jPosCurve = new THREE.CatmullRomCurve3(JOURNEY.map((k) => k[1]), false, 'centripetal')
   const jLookCurve = new THREE.CatmullRomCurve3(JOURNEY.map((k) => k[2]), false, 'centripetal')
@@ -2021,7 +2021,14 @@ varying float vLaserFade;`)
 
   /* ------------------------------------- festival grounds (car park, food...) */
   const grounds = buildGrounds(scene, { mobile, halo, textures })
-  const officeBldg = buildOffice(scene, { drawLogo, font: FONT, textures, mobile })
+  // the RAINLIFE MEDIA HQ beside the grounds: the very building the site walks into after
+  // "Step inside" (src/three/hq.ts), its glass front facing the show, its lobby lit inside
+  const hqGroup = new THREE.Group()
+  hqGroup.position.set(62, 0.02, 2)
+  hqGroup.rotation.y = -Math.PI / 2 // its front (+z) faces the venue (−x); the rooms run away (+x)
+  scene.add(hqGroup)
+  const hqBldg = buildHq(hqGroup, { aniso: 8, mobile, assets: await loadHqAssets(import.meta.env.BASE_URL), rooms: 1 })
+  hqBldg.setLights(0.6)
   const around = buildSurroundings(scene, { mobile, halo })
 
   /* ------------------------------------------------------- post (desktop) */
@@ -2261,8 +2268,8 @@ varying float vLaserFade;`)
       // the same slow drift as the drone, fading out as you leave the sky, then a gentle float
       const hi = 1 - sstep(0, 0.2, scroll)
       jPos.x += Math.sin(t * 0.25) * 1.2 * hi
-      jPos.y += Math.sin(t * 0.5) * 0.12 * (1 - hi)
       const settle = 1 - sstep(0.965, 1, scroll) // the dive lands exactly on the HQ's first frame
+      jPos.y += Math.sin(t * 0.5) * 0.12 * (1 - hi) * settle
       jLook.x += pointer.x * 1.6 * settle
       jLook.y += pointer.y * 0.8 * settle
       camPos.lerp(jPos, home)
@@ -2640,6 +2647,7 @@ varying float vLaserFade;`)
     // after the drone shot the volley over the page's opening aerial is sparser
     updateFireworks(dt, air, droneIn > 0 ? 1 : 2.4)
     grounds.update(t, dt, air, fwRecent, fwClock)
+    hqBldg.update(t, dt)
     if (testFlags.extras) updateArrival(t, dt)
 
     // resize BEFORE drawing: resizing a canvas clears it, and doing that after the
@@ -2711,7 +2719,7 @@ varying float vLaserFade;`)
     })
     textures.forEach((t) => t.dispose())
     grounds.dispose()
-    officeBldg.dispose()
+    hqBldg.dispose()
     around.dispose()
     skyFx.dispose()
     gallery.dispose()

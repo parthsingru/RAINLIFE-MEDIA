@@ -89,7 +89,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       ScrollTrigger.create({
         trigger: el,
         start: 'top top',
-        end: () => `+=${window.innerHeight}`,
+        end: () => `+=${window.innerHeight * 0.6}`,
         onUpdate: (self) => layers.forEach((l) => (l.style.opacity = String(self.progress))),
         onRefresh: (self) => layers.forEach((l) => (l.style.opacity = String(self.progress))),
       })

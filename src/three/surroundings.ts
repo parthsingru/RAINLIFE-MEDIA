@@ -1,8 +1,7 @@
 /**
  * The ground that was empty: behind the stage (between it and the lake) and to its right
- * (between the crowd and the office). A tree line, a lakeside boardwalk with warm lamps,
- * the production compound backstage (trucks, cabins, a generator) and a small park with
- * lamps on the walk over to the office.
+ * (between the crowd and the HQ). A tree line, a lakeside boardwalk with warm lamps,
+ * and the production compound backstage (trucks, cabins, a generator).
  *
  * Built like the grounds: low-poly shapes with moonlight baked into vertex colours,
  * merged into one draw; lamp heads are one additive points draw (they feed the bloom).
@@ -10,7 +9,7 @@
  * round glows that never flash.
  *
  * World layout (metres, as venue.ts): stage at z = -41 (x ±16), crowd x ±19,
- * lake shore at about z = -74, office glass at x = 62.
+ * lake shore at about z = -74, HQ glass front at x = 62.
  */
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -91,27 +90,17 @@ export function buildSurroundings(scene: THREE.Scene, { mobile, halo }: Opts) {
     if (r() < 0.7) tree(x, z, h)
     else round(x, z, h * 0.8)
   }
-  // a softer band along the far right edge, framing the office grounds
+  // a softer band along the far right edge, framing the HQ
   const SIDE = mobile ? 30 : 60
   for (let i = 0; i < SIDE; i++) {
     const x = 84 + r() * 18
     const z = -60 + r() * 90
     tree(x, z, 7 + r() * 6)
   }
-  // the small park between the crowd and the office: scattered round trees
-  const PARK = mobile ? 14 : 26
-  for (let i = 0; i < PARK; i++) {
-    const x = 26 + r() * 22
-    const z = -2 + r() * 26
-    if (x > 40 && z > 6 && z < 16) continue // the lawn round the lime ring
-    round(x, z, 4 + r() * 3)
-  }
-
   /* ------------------------------------------------------- the boardwalk */
   const lamps: number[] = []
   const lampCol: number[] = []
   const WARM = new THREE.Color('#ffc27a')
-  const LIME = new THREE.Color('#B9F36A')
   const lamp = (x: number, y: number, z: number, c = WARM, k = 1) => {
     lamps.push(x, y, z)
     lampCol.push(c.r * k, c.g * k, c.b * k)
@@ -171,26 +160,6 @@ export function buildSurroundings(scene: THREE.Scene, { mobile, halo }: Opts) {
   tower(40, -38)
   // a fence between the compound and the crowd, solid panels (no thin mesh to shimmer)
   for (let z = -46; z < -18; z += 3) box(0.1, 2, 2.9, '#24262c', 21.5, 1, z)
-
-  /* ----------------------------------------------------- the park + path */
-  // lamps along the walk from the crowd to the office, and benches
-  for (let i = 0; i < 7; i++) {
-    const t = i / 6
-    const x = 24 + t * 34
-    const z = 4 + Math.sin(t * Math.PI) * 6
-    post(x, z - 1.6, 3.4)
-    if (i % 2 === 1) {
-      box(1.6, 0.1, 0.5, '#4a3424', x + 1.4, 0.48, z - 1.9)
-      box(1.6, 0.45, 0.08, '#4a3424', x + 1.4, 0.72, z - 2.15)
-    }
-  }
-  // a low lime-lit RAINLIFE planter ring on the lawn (just light, no lettering)
-  const RING = 18
-  for (let i = 0; i < RING; i++) {
-    const a = (i / RING) * Math.PI * 2
-    lamp(45 + Math.cos(a) * 3.2, 0.35, 11 + Math.sin(a) * 3.2, LIME, 0.55)
-  }
-  add(new THREE.CylinderGeometry(3.4, 3.6, 0.5, 24, 1, true), '#2a2b30', 45, 0.25, 11)
 
   /* ------------------------------------------------------------- meshes */
   const solid = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }))
