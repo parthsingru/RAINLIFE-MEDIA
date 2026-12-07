@@ -91,6 +91,9 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       // light, not a cut (done before the festival grounds' layer scrolls away)
       const layers = Array.from(el.querySelectorAll<HTMLElement>('[data-hq-layer]'))
       let shown = -1
+      let focus = -1
+      const lens = host.current
+      const blurMax = isTouch() || window.innerWidth < 768 ? 2.5 : 5
       let last = -1
       const tick = () => {
         const k = hq.k
@@ -101,10 +104,18 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           shown = o
           layers.forEach((l) => (l.style.opacity = String(o)))
         }
-        // darker while a section is read, lighter walking between rooms
+        // one picture, two depths: while a section is read the room falls back into soft
+        // focus and shade behind the copy; walking through a door it pulls sharp again.
+        // (The plaza walk-in, before the first copy, stays sharp.)
         const f = k - Math.floor(k)
         const door = k < 7 ? Math.sin(Math.PI * Math.min(1, Math.max(0, (f - 0.55) / 0.45))) : 0
-        if (dim) dim.style.opacity = String(0.3 - 0.18 * door)
+        const reading = (1 - door) * Math.min(1, Math.max(0, (k - 0.25) / 0.35))
+        const r = Math.round(reading * 20) / 20
+        if (r !== focus) {
+          focus = r
+          if (dim) dim.style.opacity = String(0.1 + 0.26 * r)
+          if (lens && !reduced) lens.style.filter = r > 0 ? `blur(${(r * blurMax).toFixed(2)}px) saturate(${(1 - 0.15 * r).toFixed(2)})` : ''
+        }
         if (bar) bar.style.transform = `scaleY(${Math.min(1, k / 7.5)})`
         const a = Math.min(7, Math.round(k))
         if (a !== last) {
@@ -216,7 +227,8 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
     // pulled up two screens over the end of the show: the last of them is the crossfade
     <div ref={root} id="hq" className="relative -mt-[200svh]">
       <div data-hq-layer className="pointer-events-none sticky top-0 z-0 -mb-[100svh] h-[100svh] overflow-hidden" style={{ opacity: 0 }}>
-        <div ref={host} className="absolute inset-0" aria-hidden="true">
+        {/* a touch oversized, so the soft focus never shows a dark rim at the edges */}
+        <div ref={host} className="absolute -inset-[2%] will-change-[filter]" aria-hidden="true">
           {failed && (
             <div
               className="absolute inset-0"
@@ -228,7 +240,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           )}
         </div>
         <div className="absolute inset-0 bg-[radial-gradient(120%_85%_at_50%_45%,transparent_40%,rgba(8,8,8,0.85)_100%)]" />
-        <div data-hq-dim className="absolute inset-0 bg-ink opacity-40" />
+        <div data-hq-dim className="absolute inset-0 bg-ink opacity-10" />
       </div>
       {/* the rail and the room counter, above the sections */}
       <div data-hq-layer className="pointer-events-none sticky top-0 z-30 h-0" style={{ opacity: 0 }}>
