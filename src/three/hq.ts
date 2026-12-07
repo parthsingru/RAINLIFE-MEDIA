@@ -29,6 +29,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { Reflector } from 'three/addons/objects/Reflector.js'
 import { APPROACH, EVENTS, IPS, SERVICES, WORK_CATEGORIES, ipImage } from '../lib/site'
 import { HQ_ROOM_LIST } from '../lib/hqRooms'
 
@@ -239,8 +240,30 @@ export function buildHq(
   const std = (color: string, roughness = 0.6, metalness = 0.1, extra: THREE.MeshStandardMaterialParameters = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra })
   const emit = (color: string, k = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), toneMapped: false })
+  // warm walnut: broad, soft grain (nothing fine enough to shimmer at a distance)
+  const woodTex = tex(512, 512, (g, w, h) => {
+    g.fillStyle = '#5b3520'
+    g.fillRect(0, 0, w, h)
+    const r = rng(41)
+    g.filter = 'blur(3px)'
+    for (let y = -10; y < h + 10; y += 6 + r() * 10) {
+      const l = 0.75 + r() * 0.5
+      g.strokeStyle = `rgba(${Math.round(110 * l)},${Math.round(66 * l)},${Math.round(38 * l)},0.55)`
+      g.lineWidth = 3 + r() * 7
+      g.beginPath()
+      for (let x = -10; x <= w + 10; x += 16) g.lineTo(x, y + Math.sin(x * 0.012 + y * 0.05) * 5 + Math.sin(x * 0.04 + y) * 1.5)
+      g.stroke()
+    }
+    g.filter = 'none'
+  })
+  woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping
+  woodTex.repeat.set(1.5, 1)
+  const phys = (p: THREE.MeshPhysicalMaterialParameters) => new THREE.MeshPhysicalMaterial(p)
+  // upholstery: a soft sheen at the edges, as woven fabric catches the light
+  const fabric = (color: string, sheenColor: string) => phys({ color, roughness: 0.92, metalness: 0, sheen: 1, sheenRoughness: 0.5, sheenColor })
   const M = {
-    floor: std('#08090c', 0.3, 0.5),
+    // polished floor: a clear lacquer over dark resin, so the room's lights glint in it
+    floor: phys({ color: '#0b0c10', roughness: 0.45, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.12 }),
     floorPlaza: std('#101218', 0.38, 0.35),
     wall: std('#2c2e36', 0.75, 0.05),
     wallLight: std('#d8d6cf', 0.55, 0.02),
@@ -249,10 +272,11 @@ export function buildHq(
     metal: std('#3a3c44', 0.3, 0.9),
     dark: std('#0a0a0d', 0.45, 0.4),
     white: std('#e9e7e1', 0.28, 0.05),
-    walnut: std('#3b2619', 0.5),
+    walnut: phys({ map: woodTex, color: '#ffffff', roughness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
     felt: std('#23262f', 0.95),
-    fabric: std('#2a2d38', 0.9),
-    fabricLime: std('#2f3a20', 0.9),
+    fabric: fabric('#2c2f3b', '#9aa0bd'),
+    fabricWarm: fabric('#3b3029', '#c9b49a'),
+    fabricLime: fabric('#2f3a20', '#9cc26a'),
     leaf: std('#1f5a32', 0.55, 0.0, { side: THREE.DoubleSide }),
     leaf2: std('#2c7040', 0.55, 0.0, { side: THREE.DoubleSide }),
     pot: std('#c9c3b6', 0.7),
@@ -746,7 +770,7 @@ export function buildHq(
     // reception: a faceted dark stone desk with a warm glow at its foot, the logo wall behind
     box(1.15, 1.08, 4.4, stoneDark, [s * 3.7, 0.54, t - 9.6])
     box(1.3, 0.06, 4.6, std('#1a1b1f', 0.25, 0.3), [s * 3.7, 1.11, t - 9.6])
-    const facet = box(0.08, 1.0, 4.3, stone, [s * 3.08, 0.52, t - 9.6])
+    const facet = box(0.08, 1.0, 4.3, M.walnut, [s * 3.08, 0.52, t - 9.6]) // the visitor's side: warm walnut
     facet.rotation.z = s * 0.12
     box(0.04, 0.04, 4.2, M.strip, [s * 3.02, 0.03, t - 9.6])
     wash('#ffd9a8', 4.6, 1.2, [s * 3.0, 0.4, t - 9.6], -s * Math.PI / 2, 0.22)
@@ -757,8 +781,8 @@ export function buildHq(
     sign(["Creativity isn't just what we do.", "It's how we think."], 4.4, [s * (W - 0.27), 2.35, t - 9.6], -s * Math.PI / 2, { size: 92, weight: 600, align: 'center', sub: 'Who we are' }, 1)
     for (const dz of [-1, 1]) cyl(0.05, 0.05, 1.6, M.strip, [s * 6.2, h - 0.8, t - 9.6 + dz * 1.4], 12) // pendants over the desk
     // a lounge by the glass: a long low sofa, a stone coffee table, a wall screen
-    sofa([s * 6.9, 0, t - 3.6], -s * Math.PI / 2, 3.4, M.fabric)
-    sofa([s * 5.4, 0, t - 1.4], Math.PI, 2.0, M.fabric)
+    sofa([s * 6.9, 0, t - 3.6], -s * Math.PI / 2, 3.4, M.fabricWarm)
+    sofa([s * 5.4, 0, t - 1.4], Math.PI, 2.0, M.fabricWarm)
     box(1.3, 0.38, 1.3, stoneDark, [s * 5.2, 0.19, t - 3.6])
     {
       const screenArt = tex(1024, 576, (g2, w, hh) => {
@@ -1276,6 +1300,62 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const assets = await loadHqAssets(base)
   const hq = buildHq(scene, { aniso, mobile, assets, displays: true })
 
+  /* ---------------------------------------------------- the polished floor */
+  // desktop: the rooms' lights, displays and furniture show softly in the lacquered floor.
+  // One mirror under all seven rooms, laid just over the floors and added on top of them;
+  // the reflection is blurred along the view and fades at grazing distance, so it reads as
+  // a sheen, never as a hard mirror (and nothing in it can sparkle).
+  let mirror: Reflector | null = null
+  if (!mobile) {
+    mirror = new Reflector(new THREE.PlaneGeometry(W * 2 - 0.1, 7 * D), {
+      textureWidth: 960,
+      textureHeight: 540,
+      clipBias: 0.003,
+      multisample: 0,
+      shader: {
+        name: 'HqFloor',
+        uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uK: { value: 0.24 }, uFog: { value: 0.032 } },
+        vertexShader: /* glsl */ `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW; varying float vDepth;
+          void main(){
+            vUv = textureMatrix * vec4(position, 1.0);
+            vW = (modelMatrix * vec4(position, 1.0)).xyz;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vDepth = -mv.z;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: /* glsl */ `uniform sampler2D tDiffuse; uniform float uK; uniform float uFog;
+          varying vec4 vUv; varying vec3 vW; varying float vDepth;
+          void main(){
+            vec3 c = vec3(0.0);
+            float wsum = 0.0;
+            for (int i = -4; i <= 4; i++) {
+              float o = float(i);
+              float wt = exp(-o * o / 8.0);
+              vec4 uv = vUv;
+              uv.y += o * 0.007 * uv.w;
+              uv.x += o * 0.0015 * uv.w;
+              c += texture2DProj(tDiffuse, uv).rgb * wt;
+              wsum += wt;
+            }
+            c /= wsum;
+            vec3 v = normalize(cameraPosition - vW);
+            float fres = 0.35 + 0.65 * pow(1.0 - abs(v.y), 3.0);
+            float fog = exp(-uFog * uFog * vDepth * vDepth);
+            gl_FragColor = vec4(c * uK * fres * fog, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      },
+    })
+    const mm = mirror.material as THREE.ShaderMaterial
+    mm.transparent = true
+    mm.depthWrite = false
+    mm.blending = THREE.AdditiveBlending
+    mirror.rotation.x = -Math.PI / 2
+    mirror.position.set(0, 0.03, zTop(1) - (7 * D) / 2)
+    scene.add(mirror)
+  }
+
   /* ---------------------------------------------------- the wall displays */
   // a dark glass backing with a soft lime rim; the page's section is laid over its face
   const backMat = new THREE.MeshStandardMaterial({ color: '#050608', roughness: 0.95, metalness: 0 })
@@ -1396,6 +1476,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       else mat?.dispose()
     })
     hq.dispose()
+    mirror?.dispose()
     unitPlane.dispose()
     unitBox.dispose()
     backMat.dispose()
