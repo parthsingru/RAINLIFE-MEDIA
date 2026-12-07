@@ -84,6 +84,31 @@ function keys(): Key[] {
   return k
 }
 
+/**
+ * The walk's camera at `k` (0 = the drone's last frame of the building … 7.5 = the brand
+ * room), in the building's own coordinates. Shared by the HQ walk and the festival
+ * grounds, whose camera follows it into the plaza so the hand-over is seamless.
+ */
+let curves: { K: Key[]; p: THREE.CatmullRomCurve3; l: THREE.CatmullRomCurve3 } | null = null
+export function hqPose(k: number, pos: THREE.Vector3, look: THREE.Vector3) {
+  if (!curves) {
+    const K = keys()
+    curves = {
+      K,
+      p: new THREE.CatmullRomCurve3(K.map((x) => new THREE.Vector3(...x[1])), false, 'centripetal'),
+      l: new THREE.CatmullRomCurve3(K.map((x) => new THREE.Vector3(...x[2])), false, 'centripetal'),
+    }
+  }
+  const { K, p, l } = curves
+  let i = 0
+  while (i < K.length - 2 && k > K[i + 1][0]) i++
+  const u = Math.min(1, Math.max(0, (k - K[i][0]) / (K[i + 1][0] - K[i][0])))
+  const e = u * u * (3 - 2 * u)
+  const f = (i + e) / (K.length - 1)
+  p.getPoint(f, pos)
+  l.getPoint(f, look)
+}
+
 /* ------------------------------------------------------------- textures */
 function rng(seed: number) {
   let s = seed >>> 0
@@ -1086,20 +1111,8 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const { setLights } = hq
 
   /* ---------------------------------------------------- camera path */
-  const K = keys()
-  const pCurve = new THREE.CatmullRomCurve3(K.map((k) => new THREE.Vector3(...k[1])), false, 'centripetal')
-  const lCurve = new THREE.CatmullRomCurve3(K.map((k) => new THREE.Vector3(...k[2])), false, 'centripetal')
   const cp = new THREE.Vector3()
   const cl = new THREE.Vector3()
-  const pose = (k: number) => {
-    let i = 0
-    while (i < K.length - 2 && k > K[i + 1][0]) i++
-    const u = Math.min(1, Math.max(0, (k - K[i][0]) / (K[i + 1][0] - K[i][0])))
-    const e = u * u * (3 - 2 * u)
-    const p = (i + e) / (K.length - 1)
-    pCurve.getPoint(p, cp)
-    lCurve.getPoint(p, cl)
-  }
 
   /* ---------------------------------------------------- post */
   let composer: EffectComposer | null = null
@@ -1112,18 +1125,23 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     composer.addPass(new OutputPass())
   }
 
+  // build the programs for the target the scene is really drawn into (the bloom buffer)
+  renderer.setRenderTarget(composer ? composer.readBuffer : null)
   await renderer.compileAsync(scene, camera)
+  renderer.setRenderTarget(null)
 
   const sway = new THREE.Vector3()
   const frame = (t: number, dt: number, k: number, pointer: { x: number; y: number }) => {
     if (import.meta.env.DEV) Object.assign(window, { __hq: { frame, scene, camera } }) // dev-only inspection hook
     void dt
     const kk = Math.min(7.5, Math.max(0, k))
-    pose(kk)
-    sway.set(Math.sin(t * 0.5) * 0.03, Math.sin(t * 0.8) * 0.025, 0)
+    hqPose(kk, cp, cl)
+    // still at first, exactly where the festival grounds' camera hands over; alive after
+    const live = Math.min(1, Math.max(0, (kk - 0.2) / 0.4))
+    sway.set(Math.sin(t * 0.5) * 0.03, Math.sin(t * 0.8) * 0.025, 0).multiplyScalar(live)
     camera.position.copy(cp).add(sway)
-    cl.x += pointer.x * 0.8
-    cl.y += pointer.y * 0.45
+    cl.x += pointer.x * 0.8 * live
+    cl.y += pointer.y * 0.45 * live
     camera.lookAt(cl)
     setLights(kk)
     hq.update(t, dt)
@@ -1136,7 +1154,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     composer?.setSize(w, h)
     bloom?.resolution.set(w / 2, h / 2)
     camera.aspect = w / h
-    camera.fov = camera.aspect < 0.8 ? 70 : camera.aspect < 1.2 ? 62 : 54
+    camera.fov = camera.aspect < 0.8 ? 68 : camera.aspect < 1.2 ? 60 : 52 // = the festival grounds'
     camera.updateProjectionMatrix()
   }
 

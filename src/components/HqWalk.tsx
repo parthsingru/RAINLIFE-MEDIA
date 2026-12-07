@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { gsap, isTouch, prefersReducedMotion, ScrollTrigger } from '../lib/gsap'
 import { scrollToTarget } from '../lib/scroll'
-import { whenVenue } from '../lib/venue'
+import { venueInput, whenVenue } from '../lib/venue'
 
 /**
  * The RAINLIFE MEDIA HQ walk: from "Step inside" to the end of the site, the sections
@@ -47,8 +47,11 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       }
       const measure = (self: ScrollTrigger) => {
         const vh = window.innerHeight
-        const p: [number, number][] = [[top(ROOMS[0].id) - vh, 0]]
+        // from the drone's last frame, one continuous walk: across the plaza (still drawn by
+        // the festival grounds, then handed to the HQ scene mid-step), in through the doors
+        const p: [number, number][] = [[el.getBoundingClientRect().top + window.scrollY, 0]]
         const push = (y: number, v: number) => p.push([Math.max(y, p[p.length - 1][0] + 1), v])
+        push(top(ROOMS[0].id) - vh * 0.3, 0.3)
         ROOMS.forEach((r, i) => {
           if (i > 0) push(top(r.id), i)
           if (i < ROOMS.length - 1) {
@@ -84,18 +87,20 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           apply(self.scroll())
         },
       })
-      // the drone's dive into the building crossfades into the HQ's first frame
+      // the hand-over: both scenes stand at the same camera here, so it's a change of
+      // light, not a cut (done before the festival grounds' layer scrolls away)
       const layers = Array.from(el.querySelectorAll<HTMLElement>('[data-hq-layer]'))
-      ScrollTrigger.create({
-        trigger: el,
-        start: 'top top',
-        end: () => `+=${window.innerHeight * 0.6}`,
-        onUpdate: (self) => layers.forEach((l) => (l.style.opacity = String(self.progress))),
-        onRefresh: (self) => layers.forEach((l) => (l.style.opacity = String(self.progress))),
-      })
+      let shown = -1
       let last = -1
       const tick = () => {
         const k = hq.k
+        venueInput.hq = Math.min(k, 0.4)
+        const x = Math.min(1, Math.max(0, (k - 0.08) / 0.08))
+        const o = Math.round(x * x * (3 - 2 * x) * 1000) / 1000
+        if (o !== shown) {
+          shown = o
+          layers.forEach((l) => (l.style.opacity = String(o)))
+        }
         // darker while a section is read, lighter walking between rooms
         const f = k - Math.floor(k)
         const door = k < 7 ? Math.sin(Math.PI * Math.min(1, Math.max(0, (f - 0.55) / 0.45))) : 0

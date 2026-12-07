@@ -15,7 +15,7 @@ import Venue from './Venue'
  *   manifesto 1–3      0.32 → 0.76  crowd · DJ + LED rig · flames
  *   gallery            0.84 → 0.93  flown screens rise out of the crowd, camera circles
  *   the dive           0.93 → 1     up over the grounds, then down to the RAINLIFE MEDIA
- *                                   building, crossfading into the HQ walk (HqWalk)
+ *                                   building, then walks on into its plaza along the HQ walk's own path (HqWalk)
  *
  * Shades on the layer keep the copy readable and follow the same journey values.
  */

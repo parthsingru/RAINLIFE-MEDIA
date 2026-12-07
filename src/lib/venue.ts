@@ -3,7 +3,8 @@
  * drive it: the intro walk-in (intro 0→1) and the hero scroll (scroll 0→1).
  * Plain mutable object read every frame — no React re-renders involved.
  */
-export const venueInput = { intro: 1, scroll: 0, drone: 0, home: 1 }
+export const venueInput = { intro: 1, scroll: 0, drone: 0, home: 1, hq: 0 }
+// hq: the HQ walk's camera value while it is still the festival grounds that draw it (the plaza)
 // drone: 0 = in the crowd, 1 = the aerial shot that closes the intro (with fireworks)
 // home: 1 once the intro has handed over: `scroll` then flies the home page journey,
 // which starts on the drone shot's last frame

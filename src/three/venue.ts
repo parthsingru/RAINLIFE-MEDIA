@@ -28,10 +28,10 @@ import { readBeat, SOUNDTRACK } from '../lib/soundtrack'
 import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 import { buildSky } from './sky'
 import { buildGallery, GALLERY_CENTRE } from './gallery'
-import { buildHq, loadHqAssets } from './hq'
+import { buildHq, hqPose, loadHqAssets } from './hq'
 import { buildSurroundings } from './surroundings'
 
-export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number }
+export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number; hq?: number }
 export type Venue = {
   canvas: HTMLCanvasElement
   frame(t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }): void
@@ -2029,8 +2029,12 @@ varying float vLaserFade;`)
   hqGroup.position.set(62, 0.02, 2)
   hqGroup.rotation.y = -Math.PI / 2 // its front (+z) faces the venue (−x); the rooms run away (+x)
   scene.add(hqGroup)
+  const hqP = new THREE.Vector3()
+  const hqL = new THREE.Vector3()
   const hqBldg = buildHq(hqGroup, { aniso: 8, mobile, assets: await hqAssetsPromise, rooms: 1, lights: 2 })
   hqBldg.setLights(0.6)
+  // (only now: the build merges its parts in the group's own space)
+  hqGroup.updateMatrixWorld(true)
   const around = buildSurroundings(scene, { mobile, halo })
 
   /* ------------------------------------------------------- post (desktop) */
@@ -2274,6 +2278,15 @@ varying float vLaserFade;`)
       jPos.y += Math.sin(t * 0.5) * 0.12 * (1 - hi) * settle
       jLook.x += pointer.x * 1.6 * settle
       jLook.y += pointer.y * 0.8 * settle
+      // past the dive, the walk into the HQ's plaza: the HQ walk's own camera path, so its
+      // scene can take over mid-step without a cut
+      const walkIn = Math.max(0, input.hq ?? 0)
+      const onPath = sstep(0.985, 1, scroll) // the dive's end IS the path's first frame
+      if (walkIn > 0 && onPath > 0) {
+        hqPose(walkIn, hqP, hqL)
+        jPos.lerp(hqGroup.localToWorld(hqP), onPath)
+        jLook.lerp(hqGroup.localToWorld(hqL), onPath)
+      }
       camPos.lerp(jPos, home)
       look.lerp(jLook, home)
     }
