@@ -1501,12 +1501,12 @@ varying float vLaserFade;`)
   // holds and dies away smoothly: no hard flash, never more than one volley every 2 s
   const FLAME_X = [-14.2, -11.4, -8.6, -5.8, 5.8, 8.6, 11.4, 14.2]
   const FLAME_Z = STAGE_Z + 4.7
-  const FLAME_H = 11
+  const FLAME_H = 5.2 // tops out near 7.5 m, well clear of the truss at 12.6 m
   for (const x of FLAME_X) {
     box(0.55, 0.38, 0.55, metal, x, 1.99, FLAME_Z)
     box(0.22, 0.12, 0.22, matte, x, 2.24, FLAME_Z) // nozzle
   }
-  const flameGeo = new THREE.PlaneGeometry(3.2, FLAME_H).translate(0, FLAME_H / 2, 0)
+  const flameGeo = new THREE.PlaneGeometry(2.2, FLAME_H).translate(0, FLAME_H / 2, 0)
   const flameTime = { value: 0 }
   const flames = FLAME_X.map((x, i) => {
     const mat = new THREE.ShaderMaterial({
@@ -1563,15 +1563,15 @@ varying float vLaserFade;`)
     const glowS = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: halo, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }),
     )
-    glowS.position.set(x, 4.2, FLAME_Z + 0.3)
-    glowS.scale.setScalar(8)
+    glowS.position.set(x, 3.6, FLAME_Z + 0.3)
+    glowS.scale.setScalar(6)
     scene.add(glowS)
     // the fire lighting up the haze above it
     const smoke = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: halo, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }),
     )
-    smoke.position.set(x, 11.5, FLAME_Z - 0.5)
-    smoke.scale.setScalar(14)
+    smoke.position.set(x, 7.8, FLAME_Z - 0.5)
+    smoke.scale.setScalar(9)
     scene.add(smoke)
     return { m, mat, glowS, smoke, at: -100, emit: 0 }
   })
@@ -1621,10 +1621,10 @@ varying float vLaserFade;`)
     const i = embNext
     embNext = (embNext + 1) % EMB
     embPos[i * 3] = x + (Math.random() - 0.5) * 0.6
-    embPos[i * 3 + 1] = 3 + Math.random() * 6
+    embPos[i * 3 + 1] = 3 + Math.random() * 3.5
     embPos[i * 3 + 2] = FLAME_Z + (Math.random() - 0.5) * 0.6
-    embVel[i * 3] = (Math.random() - 0.5) * 1.6
-    embVel[i * 3 + 1] = 3 + Math.random() * 4
+    embVel[i * 3] = (Math.random() - 0.5) * 1.2
+    embVel[i * 3 + 1] = 1.2 + Math.random() * 1.5
     embVel[i * 3 + 2] = (Math.random() - 0.5) * 1.6
     embMax[i] = 1.6 + Math.random() * 1.8
     embLife[i] = 1
