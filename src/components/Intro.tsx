@@ -224,7 +224,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     // keep waiting for it and say so, rather than dropping to the logo-only fallback.
     // Only a real WebGL failure, or a very long wait, skips the walk-in.
     const slowId = window.setTimeout(() => !killed && setSlow(true), 7000)
-    const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 60000))
+    // (a slow phone connection can take minutes: keep waiting rather than skip the show)
+    const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 300000))
     Promise.race([whenVenue(), timeout]).then((status) => {
       window.clearTimeout(slowId)
       if (killed || done.current) return
