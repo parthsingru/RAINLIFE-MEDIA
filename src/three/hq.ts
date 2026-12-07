@@ -644,7 +644,7 @@ export function buildHq(
     box(0.3, h, D, M.wall, [W + 0.15, h / 2, m])
     if (i < rooms) wallZ(b, h, true)
     else wallZ(b, h, false, i === 7 ? M.wallLight : M.wall)
-    box(W * 2 + 0.6, 0.3, D + 0.3, M.dark, [0, h + 0.15, m]) // the roof (seen from the drone)
+    box(W * 2 + 0.6, 0.3, D + 0.3, M.dark, [0, h + 0.18, m]) // the roof (seen from the drone), clear of the ceiling so the two never fight
     // ceiling: two long light lines and a recessed accent cove along each wall
     for (const x of [-3, 3]) box(0.14, 0.05, D - 2, M.strip, [x, h - 0.03, m])
     for (const s of [-1, 1]) {
