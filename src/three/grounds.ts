@@ -832,9 +832,13 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   const city: Inst[] = []
   const CITY = mobile ? 70 : 140
   const body = () => rgb(rnd(0.03, 0.05), rnd(0.035, 0.055), rnd(0.05, 0.075))
-  for (let i = 0; i < CITY; i++) {
-    const a = rnd(-1.25, 1.25)
-    const downtown = Math.exp(-(a * a) / 0.12)
+  // the main arc behind the stage, then a second stretch of the same city behind the HQ
+  // (east, past its back wall), with a smaller downtown of its own
+  const EAST = mobile ? 26 : 50
+  for (let i = 0; i < CITY + EAST; i++) {
+    const east = i >= CITY
+    const a = east ? rnd(1.3, 1.95) : rnd(-1.25, 1.25)
+    const downtown = east ? 0.6 * Math.exp(-((a - 1.6) * (a - 1.6)) / 0.02) : Math.exp(-(a * a) / 0.12)
     const d = rnd(270, 360) - downtown * 15
     const x = Math.sin(a) * d
     const z = -40 - Math.cos(a) * d
@@ -943,7 +947,8 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     return t
   })()
   const cityGlowMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, opacity: 0 })
-  const cityGlow = new THREE.Mesh(new THREE.CylinderGeometry(375, 375, 110, 48, 1, true, Math.PI - 1.35, 2.7), cityGlowMat)
+  // spans both stretches of skyline: the stage side and behind the HQ
+  const cityGlow = new THREE.Mesh(new THREE.CylinderGeometry(375, 375, 110, 64, 1, true, Math.PI - 2.0, 3.35), cityGlowMat)
   cityGlow.position.set(0, 50, -40)
   cityGlow.material.side = THREE.BackSide
   cityGlow.layers.enable(REFLECT_LAYER)

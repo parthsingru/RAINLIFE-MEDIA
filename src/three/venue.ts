@@ -127,8 +127,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       void main(){
         float h = vDir.y;
         vec3 c = mix(vec3(0.016, 0.017, 0.026), vec3(0.002, 0.002, 0.004), smoothstep(0.0, 0.55, h));
-        float behindStage = pow(max(0.0, -vDir.z), 5.0) * smoothstep(0.45, 0.0, h);
-        c += uGlow * behindStage;
+        // the dusk glow sits low over the city: behind the stage (-z) and behind the HQ (+x)
+        float dusk = max(pow(max(0.0, -vDir.z), 5.0), 0.85 * pow(max(0.0, vDir.x), 5.0));
+        c += uGlow * dusk * smoothstep(0.45, 0.0, h);
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
