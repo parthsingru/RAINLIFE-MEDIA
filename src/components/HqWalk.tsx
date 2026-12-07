@@ -4,13 +4,17 @@ import { scrollToTarget } from '../lib/scroll'
 import { venueInput, whenVenue } from '../lib/venue'
 
 /**
- * The RAINLIFE MEDIA HQ walk: from "Step inside" to the end of the site, the sections
- * scroll over a sticky 3D office (src/three/hq.ts), one room per section. Scrolling into a
- * section brings you to its room's door; reading it drifts you in; the gap before the
- * next section walks you through the next door. A rail on the right names the rooms.
+ * The RAINLIFE MEDIA HQ walk: from "Step inside" to the end of the site, every section is
+ * shown on a wall display inside a sticky 3D office (src/three/hq.ts), one per room. The
+ * page's own section is mapped onto its display each frame (a perspective transform from
+ * the screen to the display's corners), so it stays live: it scrolls, links work, pinned
+ * scenes play, all on the wall. Reading a section you stand square on to its wall; the
+ * gap before the next one walks you through the next door. A rail on the right names the
+ * rooms.
  *
- * The scene loads lazily as you approach it and only draws while it is on screen.
- * Reduced motion: the camera jumps room to room instead of walking. No WebGL: a gradient.
+ * The scene loads lazily as you approach it and only draws while it is on screen; until
+ * it does (or without WebGL) the sections read over it as plain pages, with a gradient.
+ * Reduced motion: the camera jumps wall to wall instead of walking.
  */
 const ROOMS = [
   { id: 'step-inside', name: 'Entrance' },
@@ -23,6 +27,57 @@ const ROOMS = [
   { id: 'contact', name: 'Brand room' },
 ]
 const hq = { k: 0 }
+/** the sections are on the walls (the scene is up) */
+const walls = { on: false }
+
+const smooth = (x: number) => {
+  const c = Math.min(1, Math.max(0, x))
+  return c * c * (3 - 2 * c)
+}
+/** how much of section j shows on its wall at camera value k */
+const shownAt = (k: number, j: number) => {
+  const a = j === 0 ? 0.3 : j // where it is read
+  // in once you are in its room (through the glass front / the door), out once you turn away
+  const fin = j === 0 ? smooth((k - 0.16) / 0.11) : smooth((k - (a - 0.12)) / 0.1)
+  const fout = j === ROOMS.length - 1 ? 1 : 1 - smooth((k - (a + 0.57)) / 0.18)
+  return fin * fout
+}
+/** the layout position of an element, transforms ignored */
+const layoutTop = (n: HTMLElement | null) => {
+  let y = 0
+  for (; n; n = n.offsetParent as HTMLElement | null) y += n.offsetTop
+  return y
+}
+/** CSS matrix3d taking an element laid out at (L, T) on a vw×vh screen onto the quad (TL, TR, BR, BL) */
+function screenToQuad(q: number[], vw: number, vh: number, L: number, T: number) {
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = q
+  // the unit square onto the quad (Heckbert)
+  const sx = x0 - x1 + x2 - x3
+  const sy = y0 - y1 + y2 - y3
+  const dx1 = x1 - x2
+  const dx2 = x3 - x2
+  const dy1 = y1 - y2
+  const dy2 = y3 - y2
+  const den = dx1 * dy2 - dx2 * dy1 || 1e-9
+  const g = (sx * dy2 - dx2 * sy) / den
+  const h = (dx1 * sy - sx * dy1) / den
+  const a = x1 - x0 + g * x1
+  const b = x3 - x0 + h * x3
+  const d = y1 - y0 + g * y1
+  const e = y3 - y0 + h * y3
+  // local (x, y) → screen (x + L, y + T) → square → quad, less the layout offset
+  const w0 = (g * L) / vw + (h * T) / vh + 1
+  const m11 = (a - L * g) / vw
+  const m12 = (b - L * h) / vh
+  const m13 = (a * L) / vw + (b * T) / vh + x0 - L * w0
+  const m21 = (d - T * g) / vw
+  const m22 = (e - T * h) / vh
+  const m23 = (d * L) / vw + (e * T) / vh + y0 - T * w0
+  const m31 = g / vw
+  const m32 = h / vh
+  const f = (n: number) => (n / w0).toFixed(7)
+  return `matrix3d(${f(m11)},${f(m21)},0,${f(m31)},${f(m12)},${f(m22)},0,${f(m32)},0,0,1,0,${f(m13)},${f(m23)},0,1)`
+}
 
 export default function HqWalk({ ready, children }: { ready: boolean; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null)
@@ -57,8 +112,10 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           if (i > 0) push(top(r.id), i)
           if (i < ROOMS.length - 1) {
             const next = top(ROOMS[i + 1].id)
-            push(next - vh, i + 0.45)
-            push(next - vh * 0.1, i + 0.98)
+            // at least half a screen at the wall, even for a short section
+            const read = Math.max(next - vh, top(r.id) + vh * 0.5)
+            push(read, i + 0.45)
+            push(Math.max(next - vh * 0.1, read + vh * 0.25), i + 0.98)
           }
         })
         push(self.end, 7.5)
@@ -75,7 +132,8 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       }
       const apply = (y: number) => {
         const k = kAt(y)
-        toK(reduced ? Math.round(k) : k)
+        // reduced motion: straight to each wall (Step inside is read at 0.3)
+        toK(reduced ? (k < 0.15 ? 0 : k < 0.7 ? 0.3 : Math.round(k)) : k)
       }
       ScrollTrigger.create({
         trigger: el,
@@ -92,7 +150,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       // light, not a cut (done before the festival grounds' layer scrolls away)
       const layers = Array.from(el.querySelectorAll<HTMLElement>('[data-hq-layer]'))
       let shown = -1
-      let focus = -1
+      let focus = -2
       const lens = host.current
       const blurMax = isTouch() || window.innerWidth < 768 ? 2.5 : 5
       let last = -1
@@ -111,11 +169,17 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         const f = k - Math.floor(k)
         const door = k < 7 ? Math.sin(Math.PI * Math.min(1, Math.max(0, (f - 0.55) / 0.45))) : 0
         const reading = (1 - door) * Math.min(1, Math.max(0, (k - 0.25) / 0.35))
-        const r = Math.round(reading * 20) / 20
+        // with the sections on the walls, the room stays sharp: it is what you read
+        const r = walls.on ? -1 : Math.round(reading * 20) / 20
         if (r !== focus) {
           focus = r
-          if (dim) dim.style.opacity = String(0.1 + 0.26 * r)
-          if (lens && !reduced) lens.style.filter = r > 0 ? `blur(${(r * blurMax).toFixed(2)}px) saturate(${(1 - 0.15 * r).toFixed(2)})` : ''
+          if (r < 0) {
+            if (dim) dim.style.opacity = '0.06'
+            if (lens) lens.style.filter = ''
+          } else {
+            if (dim) dim.style.opacity = String(0.1 + 0.26 * r)
+            if (lens && !reduced) lens.style.filter = r > 0 ? `blur(${(r * blurMax).toFixed(2)}px) saturate(${(1 - 0.15 * r).toFixed(2)})` : ''
+          }
         }
         if (bar) bar.style.transform = `scaleY(${Math.min(1, k / 7.5)})`
         // the rail bows out before the footer, which runs the full width
@@ -161,6 +225,67 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           el.appendChild(canvas)
           const resize = () => scene.resize(el.clientWidth || 1, el.clientHeight || 1)
           resize()
+
+          /* the sections onto their walls */
+          const sections = ROOMS.map((r) => document.getElementById(r.id))
+          const tops: number[] = []
+          const heights: number[] = []
+          const state: number[] = []
+          const quad: number[] = new Array(8).fill(0)
+          const measureSections = () =>
+            sections.forEach((n, j) => {
+              tops[j] = layoutTop(n)
+              heights[j] = n?.offsetHeight ?? 0
+            })
+          const flat = () => {
+            sections.forEach((n, j) => {
+              if (!n) return
+              n.style.transform = n.style.transformOrigin = n.style.clipPath = n.style.opacity = n.style.visibility = n.style.willChange = ''
+              state[j] = -1
+            })
+          }
+          const hide = (n: HTMLElement, j: number) => {
+            if (state[j] === 0) return
+            state[j] = 0
+            n.style.visibility = 'hidden'
+            n.style.opacity = '0'
+          }
+          const warp = () => {
+            const box = el.getBoundingClientRect()
+            const vw = window.innerWidth
+            const vh = window.innerHeight
+            const sy = window.scrollY
+            sections.forEach((n, j) => {
+              if (!n) return
+              const T = tops[j] - sy
+              const o = shownAt(hq.k, j)
+              if (o <= 0.001 || T >= vh || T + heights[j] <= 0 || !scene.quad(j, quad)) return hide(n, j)
+              for (let c = 0; c < 4; c++) {
+                quad[c * 2] += box.left
+                quad[c * 2 + 1] += box.top
+              }
+              if (state[j] !== 1) {
+                state[j] = 1
+                n.style.visibility = ''
+                n.style.transformOrigin = '0 0'
+                n.style.willChange = 'transform'
+              }
+              n.style.opacity = o > 0.999 ? '' : o.toFixed(3)
+              n.style.transform = screenToQuad(quad, vw, vh, 0, T)
+              // only the part on screen is on the wall
+              n.style.clipPath = `inset(${Math.max(0, -T).toFixed(1)}px 0 ${Math.max(0, T + heights[j] - vh).toFixed(1)}px 0)`
+            })
+          }
+          // ScrollTrigger measures the page as laid out: flat while it does, back on the walls after
+          const onRefreshInit = () => flat()
+          const onRefreshed = () => {
+            measureSections()
+            if (walls.on) warp()
+          }
+          ScrollTrigger.addEventListener('refreshInit', onRefreshInit)
+          ScrollTrigger.addEventListener('refresh', onRefreshed)
+          measureSections()
+          walls.on = true
           const ro = new ResizeObserver(resize)
           ro.observe(el)
           let raf = 0
@@ -174,6 +299,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
             pointer.x += (target.x - pointer.x) * 0.05
             pointer.y += (target.y - pointer.y) * 0.05
             scene.frame(time, dt, hq.k, pointer)
+            warp()
             if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
           }
           const play = () => {
@@ -182,6 +308,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
             if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
           }
           scene.frame(0, 1 / 60, hq.k, pointer)
+          warp()
           requestAnimationFrame(() => (canvas.style.opacity = '1'))
           const io = new IntersectionObserver(([e]) => {
             onScreen = e.isIntersecting
@@ -192,6 +319,10 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           document.addEventListener('visibilitychange', onVis)
           if (!mobile) window.addEventListener('pointermove', onMove, { passive: true })
           dispose = () => {
+            walls.on = false
+            ScrollTrigger.removeEventListener('refreshInit', onRefreshInit)
+            ScrollTrigger.removeEventListener('refresh', onRefreshed)
+            flat()
             cancelAnimationFrame(raf)
             io.disconnect()
             ro.disconnect()

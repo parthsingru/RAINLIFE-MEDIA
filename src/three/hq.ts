@@ -13,9 +13,9 @@
  *   6  workshop         Approach        glass boards with the five steps, the idea core
  *   7  brand room       Contact         the original logo on a light wall, a portal ring
  *
- * The camera value k (0 … 7.5) comes from the page scroll: k = n stands at the door of
- * room n looking at its feature wall; fractions drift into the room, then walk on through
- * the next door. Every word on the walls comes from the site's own content (lib/site.ts),
+ * The camera value k (0 … 7.5) comes from the page scroll: k = n stands square on to the
+ * wall display of room n, where the page's section is shown (HQ_WALLS); fractions drift
+ * along it, then walk on through the next door. Every word on the walls comes from the site's own content (lib/site.ts),
  * the logos and posters are the original files; project screens stay labelled placeholders.
  *
  * Gentle on the eyes: holograms move with slow, soft bands (no flicker, no fine scanlines),
@@ -34,6 +34,8 @@ import { APPROACH, EVENTS, IPS, SERVICES, WORK_CATEGORIES, ipImage } from '../li
 export type Hq = {
   canvas: HTMLCanvasElement
   frame(t: number, dt: number, k: number, pointer: { x: number; y: number }): void
+  /** wall display j's corners (TL, TR, BR, BL) on the canvas, in CSS px; false when not in front */
+  quad(j: number, out: number[]): boolean
   resize(w: number, h: number): void
   dispose(): void
 }
@@ -56,30 +58,66 @@ const zBot = (i: number) => -i * D
 const SIDE = (i: number) => (i % 2 === 1 ? 1 : -1) // which wall carries the room's feature
 const HEIGHT = [0, 7, 5.2, 6.2, 6, 5.2, 5.2, 7]
 
+/* ------------------------------------------------------------- wall displays */
+/**
+ * Every section of the walk is shown on a wall display inside the HQ, one per section
+ * (Step inside and About share the lobby). `q` is the wall's side (+x or −x), `z` the
+ * display's centre along the room. The page's own section is mapped onto it (HqWalk).
+ */
+export const HQ_WALLS: { q: 1 | -1; z: number }[] = [
+  { q: -1, z: zTop(1) - 4.5 }, // Step inside: the lobby, by the entrance
+  { q: -1, z: zTop(1) - 13.5 }, // About: further down the lobby
+  { q: 1, z: zMid(2) }, // Expertise: the studio's felt wall
+  { q: 1, z: zMid(3) }, // Work: the screening room's LED wall
+  { q: 1, z: zMid(4) }, // IPs
+  { q: -1, z: zMid(5) }, // Events: over the calendar wall
+  { q: -1, z: zMid(6) }, // Approach: where the step boards stood
+  { q: -1, z: zMid(7) }, // Contact: the brand room
+]
+const WALL_X = W - 0.36 // the display's face (its backing sits just behind)
+/** the displays share the screen's shape, so the page maps onto them undistorted */
+export function hqWallSize(aspect: number) {
+  let h = 4.3
+  let w = h * aspect
+  if (w > 8.2) {
+    w = 8.2
+    h = w / aspect
+  }
+  return { w, h, y: 0.5 + h / 2 }
+}
+/** the field of view for a screen shape (= the festival grounds') */
+export const hqFov = (aspect: number) => (aspect < 0.8 ? 68 : aspect < 1.2 ? 60 : 52)
+/** the reading pose for wall j: square on to it, the display filling most of the screen */
+function wallPose(j: number, aspect: number, drift: boolean): [V3, V3] {
+  const P = HQ_WALLS[j]
+  const { h, y } = hqWallSize(aspect)
+  // how much of the screen it fills: on a phone a little more, so the copy stays readable
+  const fill = aspect < 0.8 ? 0.82 : 0.74
+  const d = h / (fill * 2 * Math.tan((hqFov(aspect) * Math.PI) / 360))
+  const x = P.q * WALL_X
+  return [
+    [x - P.q * d * (drift ? 0.97 : 1), y, P.z + (drift ? -0.4 : 0.45)],
+    [x, y, P.z],
+  ]
+}
+/** room furniture standing between a reading pose and its display is left out */
+const CLEAR = (v: THREE.Vector3) =>
+  v.y < 5.2 && HQ_WALLS.some((P) => Math.abs(v.z - P.z) < 4.4 && v.x * P.q > 1.6 && v.x * P.q < W - 0.3)
+
 /* ------------------------------------------------------------- camera keys */
 type Key = [number, V3, V3]
-function keys(): Key[] {
+function keys(aspect: number): Key[] {
   const k: Key[] = [
     [0, [0, 3.4, 14], [0, 5.0, 0]], // framed like the drone's last shot of the building
-    [0.7, [0, 1.72, 4.5], [0, 2.4, -6]],
+    [0.15, [0, 1.8, 3.2], [0, 2.2, -6]], // through the glass front
   ]
+  const pose = (j: number, at: number, drift: boolean) => k.push([at, ...wallPose(j, aspect, drift)])
+  pose(0, 0.3, false)
+  pose(0, 0.45, true)
   for (let i = 1; i <= 7; i++) {
-    const s = SIDE(i)
-    const t = zTop(i)
-    if (i === 7) {
-      k.push([7, [0, 1.75, t - 2.4], [0, 3.1, zBot(7)]])
-      k.push([7.5, [0, 1.7, t - 7.5], [0, 3.3, zBot(7)]])
-      break
-    }
-    if (i === 3) {
-      // the screening room: down the aisle beside the seats
-      k.push([i, [-s * 1.2, 2.0, t - 1.4], [s * 6, 2.7, t - D * 0.55]])
-      k.push([i + 0.45, [-s * 1.3, 1.9, t - D * 0.4], [s * 7, 2.8, t - D * 0.6]])
-    } else {
-      k.push([i, [-s * 4.2, 1.8, t - 1.2], [s * 4.5, 2.3, t - D * 0.62]])
-      k.push([i + 0.45, [-s * 2.4, 1.75, t - D * 0.42], [s * 6, 2.2, t - D * 0.8]])
-    }
-    k.push([i + 0.8, [0, 1.72, zBot(i) + 1.6], [0, 2.0, zBot(i) - 7]])
+    pose(i, i, false)
+    pose(i, i === 7 ? 7.5 : i + 0.45, true)
+    if (i < 7) k.push([i + 0.8, [0, 1.72, zBot(i) + 1.6], [0, 2.0, zBot(i) - 7]]) // on through the next door
   }
   return k
 }
@@ -87,13 +125,16 @@ function keys(): Key[] {
 /**
  * The walk's camera at `k` (0 = the drone's last frame of the building … 7.5 = the brand
  * room), in the building's own coordinates. Shared by the HQ walk and the festival
- * grounds, whose camera follows it into the plaza so the hand-over is seamless.
+ * grounds, whose camera follows it into the plaza so the hand-over is seamless. The
+ * reading poses depend on the screen's shape, so the path is rebuilt when it changes.
  */
-let curves: { K: Key[]; p: THREE.CatmullRomCurve3; l: THREE.CatmullRomCurve3 } | null = null
+let curves: { a: number; K: Key[]; p: THREE.CatmullRomCurve3; l: THREE.CatmullRomCurve3 } | null = null
 export function hqPose(k: number, pos: THREE.Vector3, look: THREE.Vector3) {
-  if (!curves) {
-    const K = keys()
+  const a = Math.round((window.innerWidth / Math.max(1, window.innerHeight)) * 1000) / 1000
+  if (!curves || curves.a !== a) {
+    const K = keys(a)
     curves = {
+      a,
       K,
       p: new THREE.CatmullRomCurve3(K.map((x) => new THREE.Vector3(...x[1])), false, 'centripetal'),
       l: new THREE.CatmullRomCurve3(K.map((x) => new THREE.Vector3(...x[2])), false, 'centripetal'),
@@ -163,7 +204,10 @@ export type HqAssets = Awaited<ReturnType<typeof loadHqAssets>>
  * rooms running down −z). `rooms` = how many rooms behind the plaza to furnish: the walk
  * builds all seven; the festival grounds show the same building with just its lobby.
  */
-export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms = 7, lights }: { aniso: number; mobile: boolean; assets: HqAssets; rooms?: number; lights?: number }) {
+export function buildHq(
+  parent: THREE.Object3D,
+  { aniso, mobile, assets, rooms = 7, lights, displays = false }: { aniso: number; mobile: boolean; assets: HqAssets; rooms?: number; lights?: number; displays?: boolean },
+) {
   const { logoImg, ipLogos, holiPoster, wyPoster } = assets
   /* ---------------------------------------------------- shared bits */
   const textures: THREE.Texture[] = []
@@ -692,10 +736,9 @@ export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms =
     framed(null, 1.1, 1.4, [-s * (W - 0.12), 2.35, t - 6.6], s * Math.PI / 2)
     framed(null, 1.5, 1.9, [-s * (W - 0.12), 2.6, t - 9.0], s * Math.PI / 2)
     framed(null, 2.4, 1.5, [-s * (W - 0.12), 2.45, t - 12.6], s * Math.PI / 2)
-    // lounge
-    sofa([-s * 5.6, 0, t - 15.2], s * Math.PI / 2, 2.8, M.fabricLime)
-    rbox(1.2, 0.36, 0.7, 0.08, M.walnut, [-s * 4.2, 0.18, t - 15.2], 0)
-    sofa([-s * 3.6, 0, t - 13.2], Math.PI, 1.9)
+    // lounge (on the reception side: the far wall carries the displays)
+    sofa([s * 5.8, 0, t - 15.6], -s * Math.PI / 2, 2.8, M.fabricLime)
+    rbox(1.2, 0.36, 0.7, 0.08, M.walnut, [s * 4.4, 0.18, t - 15.6], 0)
     plant([s * 6.6, 0, t - 1.5], 1.4)
     plant([-s * 6.8, 0, t - 1.5], 1.2)
     plant([-s * 6.8, 0, t - 16.8], 1.5)
@@ -825,8 +868,8 @@ export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms =
       wash(ip.tones[0], 4, 4, [s * (W - 0.3), 2.6, z], -s * Math.PI / 2, 0.16)
     })
     // the posters we have, framed big on the opposite wall
-    framed(holiPoster ? imgTex(holiPoster, 0, 0, 0, 0, 900) : null, 2.0, 2.0 * (holiPoster ? holiPoster.naturalHeight / holiPoster.naturalWidth : 1.3), [-s * (W - 0.12), 2.9, t - 6], s * Math.PI / 2)
-    framed(wyPoster ? imgTex(wyPoster, 0, 0, 0, 0, 900) : null, 1.8, 1.8 * (wyPoster ? wyPoster.naturalHeight / wyPoster.naturalWidth : 1.4), [-s * (W - 0.12), 2.9, t - 12.5], s * Math.PI / 2)
+    framed(holiPoster ? imgTex(holiPoster, 0, 0, 0, 0, 900) : null, 2.0, 2.0 * (holiPoster ? holiPoster.naturalHeight / holiPoster.naturalWidth : 1.3), [-s * (W - 0.12), 2.9, t - 2.6], s * Math.PI / 2)
+    framed(wyPoster ? imgTex(wyPoster, 0, 0, 0, 0, 900) : null, 1.8, 1.8 * (wyPoster ? wyPoster.naturalHeight / wyPoster.naturalWidth : 1.4), [-s * (W - 0.12), 2.9, t - 15.6], s * Math.PI / 2)
     plant([-s * 6.8, 0, t - 9.3], 1.3)
     sofa([-s * 5.4, 0, t - 16.4], s * Math.PI / 2, 2.4)
   }
@@ -1036,10 +1079,15 @@ export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms =
     statics.updateMatrixWorld(true)
     const groups = new Map<THREE.Material, THREE.BufferGeometry[]>()
     const keep: THREE.Mesh[] = []
+    const drop: THREE.Mesh[] = []
     statics.traverse((o) => {
       const m = o as THREE.Mesh
       if (!m.isMesh) return
       const mat = m.material as THREE.Material
+      if (displays) {
+        m.geometry.computeBoundingBox()
+        if (CLEAR(m.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(m.matrixWorld))) return void drop.push(m)
+      }
       if (mat.transparent || m.userData.keep) return void keep.push(m)
       let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()
       g.applyMatrix4(m.matrixWorld)
@@ -1049,6 +1097,14 @@ export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms =
       ;(groups.get(mat) ?? groups.set(mat, []).get(mat)!).push(g)
       m.geometry.dispose()
     })
+    for (const m of drop) {
+      m.removeFromParent()
+      m.geometry.dispose()
+    }
+    if (displays) {
+      dyn.updateMatrixWorld(true)
+      for (const o of [...dyn.children]) if (CLEAR(o.getWorldPosition(new THREE.Vector3()))) o.removeFromParent()
+    }
     for (const m of keep) {
       m.updateMatrixWorld(true)
       const w = m.matrixWorld.clone()
@@ -1147,7 +1203,44 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 120)
 
   const assets = await loadHqAssets(base)
-  const hq = buildHq(scene, { aniso, mobile, assets })
+  const hq = buildHq(scene, { aniso, mobile, assets, displays: true })
+
+  /* ---------------------------------------------------- the wall displays */
+  // a dark glass backing with a soft lime rim; the page's section is laid over its face
+  const backMat = new THREE.MeshStandardMaterial({ color: '#050608', roughness: 0.95, metalness: 0 })
+  const rimMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(LIME).multiplyScalar(0.55), toneMapped: false })
+  const unitPlane = new THREE.PlaneGeometry(1, 1)
+  const unitBox = new THREE.BoxGeometry(1, 1, 1)
+  const displays = HQ_WALLS.map((P) => {
+    const g = new THREE.Group()
+    g.position.set(P.q * (W - 0.33), 0, P.z)
+    g.rotation.y = -P.q * Math.PI / 2
+    const back = new THREE.Mesh(unitPlane, backMat)
+    const rims = [0, 1, 2, 3].map(() => new THREE.Mesh(unitBox, rimMat))
+    g.add(back, ...rims)
+    scene.add(g)
+    return { back, rims }
+  })
+  let wall = hqWallSize(16 / 9)
+  const layoutDisplays = (aspect: number) => {
+    wall = hqWallSize(aspect)
+    const { w, h, y } = wall
+    const m = 0.16 // the visible bezel round the page
+    for (const { back, rims } of displays) {
+      back.scale.set(w + m * 2, h + m * 2, 1)
+      back.position.set(0, y, 0)
+      const [top, bot, l, r] = rims
+      top.scale.set(w + m * 2, 0.05, 0.03)
+      top.position.set(0, y + h / 2 + m, 0.015)
+      bot.scale.copy(top.scale)
+      bot.position.set(0, y - h / 2 - m, 0.015)
+      l.scale.set(0.05, h + m * 2, 0.03)
+      l.position.set(-(w / 2 + m), y, 0.015)
+      r.scale.copy(l.scale)
+      r.position.set(w / 2 + m, y, 0.015)
+    }
+  }
+  layoutDisplays(16 / 9)
   const { setLights } = hq
 
   /* ---------------------------------------------------- camera path */
@@ -1171,6 +1264,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   renderer.setRenderTarget(null)
 
   const sway = new THREE.Vector3()
+  const fwd = new THREE.Vector3()
   const frame = (t: number, dt: number, k: number, pointer: { x: number; y: number }) => {
     if (import.meta.env.DEV) Object.assign(window, { __hq: { frame, scene, camera } }) // dev-only inspection hook
     void dt
@@ -1180,8 +1274,11 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     const live = Math.min(1, Math.max(0, (kk - 0.2) / 0.4))
     sway.set(Math.sin(t * 0.5) * 0.03, Math.sin(t * 0.8) * 0.025, 0).multiplyScalar(live)
     camera.position.copy(cp).add(sway)
-    cl.x += pointer.x * 0.8 * live
-    cl.y += pointer.y * 0.45 * live
+    // the pointer turns the head a touch (sideways to the way you face)
+    fwd.subVectors(cl, cp).setY(0).normalize()
+    cl.x += -fwd.z * pointer.x * 0.35 * live
+    cl.z += fwd.x * pointer.x * 0.35 * live
+    cl.y += pointer.y * 0.2 * live
     camera.lookAt(cl)
     setLights(kk)
     hq.update(t, dt)
@@ -1194,8 +1291,29 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     composer?.setSize(w, h)
     bloom?.resolution.set(w / 2, h / 2)
     camera.aspect = w / h
-    camera.fov = camera.aspect < 0.8 ? 68 : camera.aspect < 1.2 ? 60 : 52 // = the festival grounds'
+    camera.fov = hqFov(camera.aspect) // = the festival grounds'
     camera.updateProjectionMatrix()
+    layoutDisplays(window.innerWidth / Math.max(1, window.innerHeight))
+    css.w = w
+    css.h = h
+  }
+  const css = { w: 1, h: 1 }
+
+  const v = new THREE.Vector3()
+  const quad = (j: number, out: number[]) => {
+    const P = HQ_WALLS[j]
+    const { w, h, y } = wall
+    const x = P.q * WALL_X
+    const zs = [P.z - (P.q * w) / 2, P.z + (P.q * w) / 2, P.z + (P.q * w) / 2, P.z - (P.q * w) / 2]
+    const ys = [y + h / 2, y + h / 2, y - h / 2, y - h / 2]
+    for (let n = 0; n < 4; n++) {
+      v.set(x, ys[n], zs[n]).applyMatrix4(camera.matrixWorldInverse)
+      if (v.z > -0.25) return false
+      v.applyMatrix4(camera.projectionMatrix)
+      out[n * 2] = ((v.x + 1) / 2) * css.w
+      out[n * 2 + 1] = ((1 - v.y) / 2) * css.h
+    }
+    return true
   }
 
   const dispose = () => {
@@ -1207,10 +1325,14 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       else mat?.dispose()
     })
     hq.dispose()
+    unitPlane.dispose()
+    unitBox.dispose()
+    backMat.dispose()
+    rimMat.dispose()
     env.dispose()
     composer?.dispose()
     renderer.dispose()
   }
 
-  return { canvas, frame, resize, dispose }
+  return { canvas, frame, quad, resize, dispose }
 }
