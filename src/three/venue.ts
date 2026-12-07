@@ -2500,8 +2500,9 @@ varying float vLaserFade;`)
         vv.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
         q4.setFromUnitVectors(UP, vv)
         const on = laserAmt > 0.02 ? 1 : 0
-        // long enough to fly over the crowd, short enough to stop before the gate
-        vs.set(on, 52 * on, on)
+        // long enough to fly over the crowd, short enough to stop before the gate; a beam
+        // that meets one of the gallery's flown screens ends on its face instead of passing through
+        vs.set(on, on ? gallery.blockAt(src, vv, 52) : 0, on)
         m4.compose(src, q4, vs)
         lasers.setMatrixAt(idx, m4)
         tmpC.copy(s === 2 ? WHITE : LIME).multiplyScalar(laserAmt * (0.9 + 0.8 * pulse) * 1.6)

@@ -120,6 +120,9 @@ export function buildGallery(scene: THREE.Scene) {
   const faceGeo = new THREE.PlaneGeometry(W, H)
   disposables.push(frameGeo, frameMat, edgeGeo, edgeMat, faceGeo)
 
+  const frames: THREE.Mesh[] = []
+  const ray = new THREE.Raycaster()
+  const hits: THREE.Intersection[] = []
   const screens = GALLERY.map((slot, i) => {
     const pivot = new THREE.Group() // its place on the ring
     const body = new THREE.Group() // its own fly-in motion
@@ -130,6 +133,7 @@ export function buildGallery(scene: THREE.Scene) {
     pivot.rotation.y = a // facing outward
     const frame = new THREE.Mesh(frameGeo, frameMat)
     frame.position.z = -0.1
+    frames.push(frame)
     const ph = placeholder(slot, i)
     disposables.push(ph)
     const faceMat = new THREE.MeshBasicMaterial({ map: ph, transparent: true, toneMapped: true })
@@ -175,6 +179,18 @@ export function buildGallery(scene: THREE.Scene) {
         sc.faceMat.opacity = fade
       })
       edgeMatOpacity(show)
+      root.updateMatrixWorld(true) // lasers test against this frame's positions
+    },
+    /** how far a beam from origin along dir (unit) travels before it meets a screen */
+    blockAt(origin: THREE.Vector3, dir: THREE.Vector3, far: number) {
+      if (!root.visible) return far
+      ray.set(origin, dir)
+      ray.far = far
+      hits.length = 0
+      for (const f of frames) if (f.parent!.scale.x > 0.01) f.raycast(ray, hits)
+      let d = far
+      for (const h of hits) d = Math.min(d, h.distance)
+      return d
     },
     dispose() {
       stops.forEach((s) => s())
