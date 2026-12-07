@@ -61,6 +61,21 @@ const zMid = (i: number) => zTop(i) - D / 2
 const zBot = (i: number) => -i * D
 const SIDE = (i: number) => (i % 2 === 1 ? 1 : -1) // which wall carries the room's feature
 const HEIGHT = [0, 7, 5.2, 6.2, 6, 5.2, 5.2, 7]
+/** the roof terrace over the brand room: its deck level, and the stair well up to it */
+const ROOF_Y = HEIGHT[7] + 0.33
+const DECK_Y = ROOF_Y + 0.12
+const STAIR = { x: 6.6, w: 1.9, z0: zTop(7) - 2, z1: zTop(7) - 14 } // runs up toward −z
+const WELL = { x0: 5.3, x1: 7.85, z0: STAIR.z1, z1: zTop(7) - 9 } // the opening over its top half
+/** a rectangle less a hole, as up to four rectangles [x0, x1, z0, z1] (z0 < z1) */
+function rectLess(x0: number, x1: number, z0: number, z1: number, h: { x0: number; x1: number; z0: number; z1: number } | null) {
+  if (!h) return [[x0, x1, z0, z1]]
+  return [
+    [x0, h.x0, z0, z1],
+    [h.x1, x1, z0, z1],
+    [h.x0, h.x1, z0, h.z0],
+    [h.x0, h.x1, h.z1, z1],
+  ].filter(([a, b, c, d]) => b - a > 0.01 && d - c > 0.01)
+}
 
 /* ------------------------------------------------------------- wall displays */
 /**
@@ -123,12 +138,20 @@ function keys(aspect: number): Key[] {
     pose(i, i === 7 ? 7.5 : i + 0.45, true)
     if (i < 7) k.push([i + 0.8, [0, 1.72, zBot(i) + 1.6], [0, 2.0, zBot(i) - 7]]) // on through the next door
   }
+  // the finale: across the brand room to the stair, up through the well onto the roof,
+  // turning round to look back over the building to the show and the city at dusk
+  const sx = STAIR.x
+  k.push([7.82, [sx - 1.2, 1.75, STAIR.z0 + 1.2], [sx, 3.4, STAIR.z0 - 8]])
+  k.push([8.15, [sx, DECK_Y * 0.42 + 1.7, STAIR.z0 - 5], [sx, DECK_Y + 2.6, STAIR.z1 - 1]])
+  k.push([8.45, [sx - 0.2, DECK_Y + 1.68, STAIR.z1 - 1.6], [sx - 3, DECK_Y + 1.8, STAIR.z1 - 4]])
+  k.push([8.72, [3.2, DECK_Y + 1.7, STAIR.z1 - 2.2], [0, DECK_Y + 1.2, zTop(7) + 12]])
+  k.push([9, [1.4, DECK_Y + 2.1, STAIR.z1 + 0.4], [-4, DECK_Y - 0.6, zTop(7) + 50]])
   return k
 }
 
 /**
  * The walk's camera at `k` (0 = the drone's last frame of the building … 7.5 = the brand
- * room), in the building's own coordinates. Shared by the HQ walk and the festival
+ * room, 9 = the view from the roof terrace), in the building's own coordinates. Shared by the HQ walk and the festival
  * grounds, whose camera follows it into the plaza so the hand-over is seamless. The
  * reading poses depend on the screen's shape, so the path is rebuilt when it changes.
  */
@@ -269,6 +292,7 @@ export function buildHq(
     wallLight: std('#d8d6cf', 0.55, 0.02),
     panel: std('#363943', 0.45, 0.35),
     ceil: std('#121318', 0.9),
+    roof: std('#0d0e11', 0.95, 0.02), // a matte membrane, seen from the drone and the terrace
     metal: std('#3a3c44', 0.3, 0.9),
     dark: std('#0a0a0d', 0.45, 0.4),
     white: std('#e9e7e1', 0.28, 0.05),
@@ -638,13 +662,31 @@ export function buildHq(
     const b = zBot(i)
     const m = zMid(i)
     plane(W * 2, D, M.floor, [0, 0, m], 0).rotation.x = -Math.PI / 2
-    const c = plane(W * 2, D, M.ceil, [0, h, m], 0)
-    c.rotation.x = Math.PI / 2
+    // the brand room's ceiling and roof are open over the stair up to the roof terrace
+    const well = i === 7 && rooms >= 7 ? WELL : null
+    for (const [x0, x1, z0, z1] of rectLess(-W, W, b, t, well)) {
+      const c = plane(x1 - x0, z1 - z0, M.ceil, [(x0 + x1) / 2, h, (z0 + z1) / 2], 0)
+      c.rotation.x = Math.PI / 2
+    }
     box(0.3, h, D, M.wall, [-W - 0.15, h / 2, m])
     box(0.3, h, D, M.wall, [W + 0.15, h / 2, m])
     if (i < rooms) wallZ(b, h, true)
     else wallZ(b, h, false, i === 7 ? M.wallLight : M.wall)
-    box(W * 2 + 0.6, 0.3, D + 0.3, M.dark, [0, h + 0.18, m]) // the roof (seen from the drone), clear of the ceiling so the two never fight
+    // the roof (seen from the drone), clear of the ceiling so the two never fight
+    for (const [x0, x1, z0, z1] of rectLess(-W - 0.3, W + 0.3, b - 0.15, t + 0.15, well))
+      box(x1 - x0, 0.3, z1 - z0, M.roof, [(x0 + x1) / 2, h + 0.18, (z0 + z1) / 2])
+    if (well) {
+      // the well's lining: a deep dark collar with a warm light line round its rim
+      const { x0, x1, z0, z1 } = well
+      for (const [w, d, x, z] of [
+        [x1 - x0, 0.06, (x0 + x1) / 2, z0],
+        [x1 - x0, 0.06, (x0 + x1) / 2, z1],
+        [0.06, z1 - z0, x0, (z0 + z1) / 2],
+      ] as const) {
+        box(w, 0.36, d, M.dark, [x, h + 0.15, z])
+        box(Math.max(w, 0.08), 0.05, Math.max(d, 0.08), M.strip, [x, h - 0.04, z])
+      }
+    }
     // ceiling: two long light lines and a recessed accent cove along each wall
     for (const x of [-3, 3]) box(0.14, 0.05, D - 2, M.strip, [x, h - 0.03, m])
     for (const s of [-1, 1]) {
@@ -1127,11 +1169,105 @@ export function buildHq(
     wash(LIME, 16, 10, [0, 3.7, b + 0.35], 0, 0.14)
     dynamic.push({ tick: (tt) => ((portal.rotation.z = tt * 0.05), (portal2.rotation.z = -tt * 0.03)) })
     for (const s of [-1, 1]) {
-      framed(null, 1.5, 2.0, [s * (W - 0.12), 2.6, t - 5], -s * Math.PI / 2)
-      framed(null, 1.5, 2.0, [s * (W - 0.12), 2.6, t - 10], -s * Math.PI / 2)
+      if (s < 0) {
+        // (the +x wall carries the stair instead)
+        framed(null, 1.5, 2.0, [s * (W - 0.12), 2.6, t - 5], -s * Math.PI / 2)
+        framed(null, 1.5, 2.0, [s * (W - 0.12), 2.6, t - 10], -s * Math.PI / 2)
+      }
       plant([s * 6.6, 0, b + 1.6], 1.6)
       rbox(2.6, 0.45, 0.6, 0.08, M.walnut, [s * 4.6, 0.22, t - 7.5], Math.PI / 2)
     }
+    // the stair to the roof: floating walnut treads along the +x wall, a dark stringer and
+    // a glass balustrade on the open side, a warm light under each tread
+    const STEPS = 22
+    const run = (STAIR.z0 - STAIR.z1) / STEPS
+    const rise = DECK_Y / STEPS
+    for (let n = 0; n < STEPS; n++) {
+      const z = STAIR.z0 - (n + 0.5) * run
+      const y = (n + 1) * rise
+      box(STAIR.w, 0.07, run + 0.05, M.walnut, [STAIR.x, y - 0.035, z])
+      box(STAIR.w - 0.3, 0.03, 0.04, M.strip, [STAIR.x, y - 0.085, z + run / 2 - 0.05])
+    }
+    {
+      const len = Math.hypot(STAIR.z0 - STAIR.z1, DECK_Y)
+      const g = new THREE.Group()
+      g.position.set(STAIR.x - STAIR.w / 2 - 0.04, DECK_Y / 2, (STAIR.z0 + STAIR.z1) / 2)
+      g.rotation.x = Math.atan2(DECK_Y, STAIR.z0 - STAIR.z1)
+      box(0.08, 0.42, len, blackMetal, [0, 0, 0], 0, g)
+      box(0.03, 1.0, len - 0.6, M.frost, [0, 0.72, 0], 0, g)
+      box(0.07, 0.07, len - 0.6, M.metal, [0, 1.25, 0], 0, g)
+      statics.add(g)
+    }
+    wash('#ffe2bf', 12, 5, [W - 0.1, 2.5, (STAIR.z0 + STAIR.z1) / 2], -Math.PI / 2, 0.12)
+  }
+
+  /* ================================================================ roof terrace */
+  // over the brand room, up the stair: a walnut deck behind a glass parapet, a lounge,
+  // planted trees and warm festoon lights, looking back over the building to the show
+  if (rooms >= 7) {
+    const t = zTop(7)
+    const b = zBot(7)
+    const deckTex = woodTex.clone()
+    deckTex.repeat.set(3, 3)
+    deckTex.needsUpdate = true
+    textures.push(deckTex)
+    const deck = phys({ map: deckTex, color: '#d8c8b8', roughness: 0.72, clearcoat: 0.12, clearcoatRoughness: 0.5 })
+    for (const [x0, x1, z0, z1] of rectLess(-W - 0.3, W + 0.3, b - 0.15, t + 0.15, WELL))
+      box(x1 - x0, 0.12, z1 - z0, deck, [(x0 + x1) / 2, ROOF_Y + 0.06, (z0 + z1) / 2])
+    // clear glass, barely there: close up it must not read as a pale wall across the view
+    const parapetGlass = phys({ color: '#8fa3b5', roughness: 0.08, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide })
+    /** a glass parapet on a stone curb with a metal rail */
+    const parapet = (x0: number, x1: number, z0: number, z1: number) => {
+      const w = Math.max(0.12, x1 - x0)
+      const d = Math.max(0.12, z1 - z0)
+      const x = (x0 + x1) / 2
+      const z = (z0 + z1) / 2
+      box(w, 0.22, d, stoneDark, [x, DECK_Y + 0.11, z])
+      box(Math.max(0.03, w - 0.09), 0.95, Math.max(0.03, d - 0.09), parapetGlass, [x, DECK_Y + 0.7, z])
+      box(w, 0.07, d, M.metal, [x, DECK_Y + 1.2, z])
+    }
+    parapet(-W - 0.2, W + 0.2, t + 0.04, t + 0.16) // the front, over the lower roofs
+    parapet(-W - 0.2, W + 0.2, b - 0.16, b - 0.04)
+    parapet(-W - 0.2, -W - 0.08, b - 0.04, t + 0.04)
+    parapet(W + 0.08, W + 0.2, b - 0.04, t + 0.04)
+    // round the stair well: open only toward the landing
+    parapet(WELL.x0 - 0.12, WELL.x0, WELL.z0, WELL.z1)
+    parapet(WELL.x0 - 0.12, WELL.x1, WELL.z1, WELL.z1 + 0.12)
+    // a lounge facing the view
+    sofa([-3.4, DECK_Y, -119.4], 0, 3.2, M.fabricWarm)
+    sofa([-6.6, DECK_Y, -116.6], Math.PI / 2, 2.2, M.fabricWarm)
+    rbox(1.6, 0.36, 0.9, 0.06, stoneDark, [-3.4, DECK_Y + 0.18, -117.6])
+    // planted trees in stone planters
+    for (const [x, z] of [
+      [-7.0, t - 1.4],
+      [5.4, t - 1.2],
+      [-7.0, b + 1.4],
+      [2.4, b + 1.4],
+    ]) {
+      box(1.3, 0.8, 1.3, stoneDark, [x, DECK_Y + 0.4, z])
+      box(1.18, 0.04, 1.18, std('#17120d', 0.95), [x, DECK_Y + 0.79, z])
+      tree([x, DECK_Y + 0.8, z], 1.15)
+    }
+    // the original logo on a dark plate by the front parapet, facing the deck
+    rbox(2.9, 1.05, 0.08, 0.05, M.dark, [-4.6, DECK_Y + 1.85, t - 0.6], Math.PI)
+    if (logoT) shown(logoT, 2.5, (2.5 * 135) / 402, [-4.6, DECK_Y + 1.85, t - 0.66], Math.PI, 1.2)
+    // festoon lights: slim posts along both sides, warm bulbs sagging between them
+    const bulbs: number[] = []
+    const rows = [t - 1.5, t - 5.5, t - 9.5] // none right over the last view, where a bulb would fill the screen
+    for (const z of rows) {
+      for (const sx of [-1, 1]) box(0.1, 3.1, 0.1, blackMetal, [sx * (W - 0.05), DECK_Y + 1.55, z])
+      for (let n = 0; n <= 20; n++) {
+        const u = n / 20
+        bulbs.push((u * 2 - 1) * (W - 0.05), DECK_Y + 3.05 - 0.55 * (1 - (u * 2 - 1) ** 2), z)
+      }
+    }
+    const bGeo = new THREE.BufferGeometry()
+    bGeo.setAttribute('position', new THREE.Float32BufferAttribute(bulbs, 3))
+    const festoon = new THREE.Points(
+      bGeo,
+      new THREE.PointsMaterial({ size: 0.2, map: glowTex, color: new THREE.Color('#ffc98a').multiplyScalar(1.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    )
+    dyn.add(festoon)
   }
 
   /* ---------------------------------------------------- name plates */
@@ -1233,6 +1369,12 @@ export function buildHq(
       { p: [-s * 4.5, 3, zMid(i) - 3], c: '#ffe9cf', i: 40 },
     ])
   }
+  // the roof terrace: the festoons' warm light, a softer fill, a little lime by the stair
+  ROOM_LIGHTS.push([
+    { p: [-1, DECK_Y + 3.4, -116], c: '#ffd9a8', i: 70 },
+    { p: [-5, DECK_Y + 2.6, -110.5], c: '#ffe6c4', i: 35 },
+    { p: [6, DECK_Y + 2.2, -124], c: LIME, i: 10 },
+  ])
   // every point light costs every lit material in the scene, so a host scene can ask for fewer
   const pool = Array.from({ length: lights ?? (rooms > 0 ? 6 : 3) }, () => {
     const l = new THREE.PointLight('#ffffff', 0, 22, 1.8)
@@ -1240,9 +1382,11 @@ export function buildHq(
     return l
   })
   const setLights = (k: number) => {
-    const a = Math.min(7, Math.max(0, Math.floor(k)))
-    const b = Math.min(7, a + 1)
-    const f = Math.min(1, Math.max(0, (k - a - 0.5) / 0.5)) // switch over while walking through the door
+    const top = rooms >= 7 ? 8 : 7
+    const a = Math.min(top, Math.max(0, Math.floor(k)))
+    const b = Math.min(top, a + 1)
+    // switch over while walking through the door (up to the roof: once you are on the stair)
+    const f = a === 7 ? Math.min(1, Math.max(0, (k - 8.0) / 0.4)) : Math.min(1, Math.max(0, (k - a - 0.5) / 0.5))
     ;(rooms > 0 ? [a, b] : [0]).forEach((r, j) => {
       const w = j ? f : 1 - f
       ROOM_LIGHTS[r].forEach((L, n) => {
@@ -1275,6 +1419,308 @@ export function buildHq(
   return { setLights, update, dispose }
 }
 
+/* ------------------------------------------------------------- the view from the roof */
+/**
+ * What the roof terrace looks out on (the walk's own scene has nothing outside the
+ * building): a dusk sky with stars and the moon, the city ringing the horizon with lit
+ * windows, and the show off in front of the building, its wheel turning, the LED wall
+ * glowing, soft beams swaying. Everything moves slowly and nothing is fine enough to
+ * shimmer; none of it is drawn until you climb the stair.
+ */
+function buildRoofView(scene: THREE.Scene, mobile: boolean) {
+  const root = new THREE.Group()
+  root.visible = false
+  scene.add(root)
+  const kill: { dispose(): void }[] = []
+  const C = new THREE.Vector3(0, 0, zTop(7) - 9) // the terrace
+
+  // the sky: warm dusk low down, strongest toward the show (+z), deep blue overhead
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: { uK: { value: 0 } },
+    vertexShader: /* glsl */ `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `uniform float uK; varying vec3 vDir;
+      void main(){
+        float h = vDir.y;
+        vec3 top = vec3(0.006, 0.008, 0.02);
+        vec3 mid = vec3(0.05, 0.035, 0.08);
+        vec3 low = vec3(0.34, 0.15, 0.07);
+        float toShow = 0.55 + 0.45 * max(0.0, vDir.z);
+        vec3 c = mix(mid, top, smoothstep(0.05, 0.5, h));
+        c = mix(c, low * toShow, smoothstep(0.2, 0.0, h) * 0.9);
+        c = mix(c, vec3(0.02, 0.02, 0.03), smoothstep(-0.02, -0.12, h));
+        gl_FragColor = vec4(c * uK, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), skyMat)
+  sky.position.copy(C)
+  sky.renderOrder = -2
+  root.add(sky)
+  kill.push(sky.geometry, skyMat)
+
+  const glow = new THREE.CanvasTexture(radial(128))
+  kill.push(glow)
+  const r = rng(77)
+  // stars, fixed (no twinkle)
+  const STARS = mobile ? 300 : 700
+  const sp: number[] = []
+  for (let i = 0; i < STARS; i++) {
+    const a = r() * Math.PI * 2
+    const y = 0.12 + r() * 0.88
+    const rr = Math.sqrt(1 - y * y)
+    sp.push(C.x + Math.cos(a) * rr * 1300, y * 1300, C.z + Math.sin(a) * rr * 1300)
+  }
+  const starGeo = new THREE.BufferGeometry()
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3))
+  const starMat = new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, map: glow, color: '#dfe6ff', transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })
+  root.add(new THREE.Points(starGeo, starMat))
+  kill.push(starGeo, starMat)
+  // the moon, high over the city to the left of the show
+  const moonMat = new THREE.SpriteMaterial({ map: glow, color: new THREE.Color('#fff4dc').multiplyScalar(1.4), fog: false, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
+  const moon = new THREE.Sprite(moonMat)
+  moon.position.set(C.x - 520, 430, C.z + 900)
+  moon.scale.setScalar(70)
+  root.add(moon)
+  kill.push(moonMat)
+
+  // the ground beyond the building
+  const groundMat = new THREE.MeshBasicMaterial({ color: '#06070a', fog: false })
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), groundMat)
+  ground.rotation.x = -Math.PI / 2
+  ground.position.set(0, -0.06, C.z)
+  root.add(ground)
+  kill.push(ground.geometry, groundMat)
+
+  // the city all round, its windows lit (painted in the shader, blended out far away)
+  const N = mobile ? 120 : 240
+  const cityGeo = new THREE.BoxGeometry(1, 1, 1)
+  cityGeo.translate(0, 0.5, 0)
+  const cityMat = new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false })
+  cityMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLoc; varying vec3 vScl; varying vec3 vNrm; varying vec2 vSeed;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vLoc = position; vNrm = normal;
+        vScl = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vSeed = instanceMatrix[3].xz;`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vLoc; varying vec3 vScl; varying vec3 vNrm; varying vec2 vSeed;
+        float h21(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          float side = step(abs(vNrm.y), 0.5);
+          float u = abs(vNrm.x) > 0.5 ? (vLoc.z + 0.5) * vScl.z : (vLoc.x + 0.5) * vScl.x;
+          float v = vLoc.y * vScl.y;
+          vec2 g = vec2(u / 2.6, v / 3.3);
+          vec2 id = floor(g);
+          vec2 f = fract(g);
+          vec2 sd = floor(vSeed) + vNrm.xz * 17.0;
+          float ratio = 0.16 + 0.3 * h21(sd);
+          float lit = step(h21(id + sd * 0.13), ratio) * step(0.15, h21(vec2(id.y, sd.x)));
+          float win = step(0.2, f.x) * step(f.x, 0.8) * step(0.22, f.y) * step(f.y, 0.78);
+          float px = max(fwidth(g.x), fwidth(g.y));
+          float m = mix(ratio * 0.33, win * lit, 1.0 - smoothstep(0.3, 0.8, px)) * side * step(1.0, v) * step(v, vScl.y - 0.8);
+          vec3 wc = mix(vec3(1.0, 0.7, 0.38), vec3(0.72, 0.84, 1.0), step(0.72, h21(id.yx + sd)));
+          outgoingLight += wc * (0.45 + 0.55 * h21(id * 1.7 + sd)) * m * 0.55;
+        }
+        #include <opaque_fragment>`,
+      )
+  }
+  const city = new THREE.InstancedMesh(cityGeo, cityMat, N)
+  const m4 = new THREE.Matrix4()
+  const q = new THREE.Quaternion()
+  const sc = new THREE.Vector3()
+  const ps = new THREE.Vector3()
+  const col = new THREE.Color()
+  for (let i = 0; i < N; i++) {
+    const a = ((i + r()) / N) * Math.PI * 2
+    // a downtown off to the right of the show, lower districts elsewhere
+    const dt = Math.exp(-((a - 0.55) ** 2) / 0.05)
+    const d = 420 + r() * 220 - dt * 60
+    const h = 10 + r() * 22 + dt * (20 + r() * 60) + (i % 11 === 0 ? 16 : 0)
+    ps.set(C.x + Math.sin(a) * d, 0, C.z + Math.cos(a) * d)
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), a)
+    sc.set(10 + r() * 14, h, 10 + r() * 12)
+    m4.compose(ps, q, sc)
+    city.setMatrixAt(i, m4)
+    city.setColorAt(i, col.setRGB(0.03 + r() * 0.02, 0.035 + r() * 0.02, 0.055 + r() * 0.025))
+  }
+  city.frustumCulled = false
+  root.add(city)
+  kill.push(cityGeo, cityMat)
+  // the warm haze over the city, all round
+  const hazeTex = (() => {
+    const c = document.createElement('canvas')
+    c.width = 4
+    c.height = 128
+    const g = c.getContext('2d')!
+    const gr = g.createLinearGradient(0, 128, 0, 0)
+    gr.addColorStop(0, 'rgba(255,150,80,0.5)')
+    gr.addColorStop(0.4, 'rgba(200,110,120,0.18)')
+    gr.addColorStop(1, 'rgba(80,60,140,0)')
+    g.fillStyle = gr
+    g.fillRect(0, 0, 4, 128)
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    return t
+  })()
+  const hazeMat = new THREE.MeshBasicMaterial({ map: hazeTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, side: THREE.BackSide })
+  const haze = new THREE.Mesh(new THREE.CylinderGeometry(660, 660, 160, 96, 1, true), hazeMat)
+  haze.position.set(C.x, 70, C.z)
+  root.add(haze)
+  kill.push(hazeTex, hazeMat, haze.geometry)
+
+  // the show, out in front of the building
+  // (off to one side, so the building's own tall front doesn't hide the stage)
+  const S = new THREE.Vector3(-40, 0, 230)
+  // a warm glow over the crowd
+  const crowdMat = new THREE.MeshBasicMaterial({ map: glow, color: new THREE.Color('#ffb070').multiplyScalar(0.55), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false })
+  const crowd = new THREE.Mesh(new THREE.PlaneGeometry(220, 140), crowdMat)
+  crowd.rotation.x = -Math.PI / 2
+  crowd.position.set(S.x, 0.2, S.z - 10)
+  root.add(crowd)
+  kill.push(crowd.geometry, crowdMat)
+  // the Ferris wheel: soft rings, spokes and cars on a turning disc
+  const wheelTex = (() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 512
+    const g = c.getContext('2d')!
+    g.translate(256, 256)
+    g.lineCap = 'round'
+    g.strokeStyle = '#ffcf6a'
+    g.lineWidth = 12
+    g.beginPath()
+    g.arc(0, 0, 228, 0, Math.PI * 2)
+    g.stroke()
+    g.strokeStyle = '#b9f36a'
+    g.lineWidth = 7
+    g.beginPath()
+    g.arc(0, 0, 150, 0, Math.PI * 2)
+    g.stroke()
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2
+      g.strokeStyle = i % 2 ? '#ff6fae' : '#b9f36a'
+      g.lineWidth = 6
+      g.beginPath()
+      g.moveTo(Math.cos(a) * 26, Math.sin(a) * 26)
+      g.lineTo(Math.cos(a) * 226, Math.sin(a) * 226)
+      g.stroke()
+      g.fillStyle = i % 3 === 0 ? '#ffffff' : i % 2 ? '#ff6fae' : '#ffcf6a'
+      g.beginPath()
+      g.arc(Math.cos(a) * 236, Math.sin(a) * 236, 13, 0, Math.PI * 2)
+      g.fill()
+    }
+    g.fillStyle = '#ffffff'
+    g.beginPath()
+    g.arc(0, 0, 22, 0, Math.PI * 2)
+    g.fill()
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    return t
+  })()
+  const wheelMat = new THREE.MeshBasicMaterial({ map: wheelTex, color: new THREE.Color(1.3, 1.3, 1.3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, side: THREE.DoubleSide })
+  const wheel = new THREE.Mesh(new THREE.PlaneGeometry(46, 46), wheelMat)
+  wheel.position.set(S.x + 92, 27, S.z + 8)
+  root.add(wheel)
+  kill.push(wheelTex, wheelMat, wheel.geometry)
+  // the stage: a dark truss frame round a glowing LED wall that drifts through the colours
+  const trussMat = new THREE.MeshBasicMaterial({ color: '#0b0c10', fog: false })
+  const stage = new THREE.Group()
+  stage.position.set(S.x - 26, 0, S.z + 22)
+  root.add(stage)
+  const trussGeo = new THREE.BoxGeometry(1, 1, 1)
+  for (const [w, h, x, y] of [
+    [44, 2.2, 0, 23.5],
+    [2.2, 24, -21, 12],
+    [2.2, 24, 21, 12],
+    [40, 6, 0, 3],
+  ]) {
+    const piece = new THREE.Mesh(trussGeo, trussMat)
+    piece.position.set(x, y, 0)
+    piece.scale.set(w, h, 2)
+    stage.add(piece)
+  }
+  const ledMat = new THREE.ShaderMaterial({
+    fog: false,
+    uniforms: { uT: { value: 0 } },
+    vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `uniform float uT; varying vec2 vUv;
+      void main(){
+        vec3 a = vec3(0.72, 0.95, 0.42);
+        vec3 b = vec3(0.48, 0.36, 1.0);
+        vec3 c = vec3(0.31, 0.82, 1.0);
+        float s = 0.5 + 0.5 * sin(vUv.x * 3.0 + uT * 0.35);
+        float s2 = 0.5 + 0.5 * sin(vUv.y * 2.0 - uT * 0.22 + 1.7);
+        vec3 col = mix(mix(a, b, s), c, s2 * 0.5);
+        gl_FragColor = vec4(col * 1.25, 1.0);
+      }`,
+  })
+  const led = new THREE.Mesh(new THREE.PlaneGeometry(38, 16), ledMat)
+  led.position.set(0, 14.2, 0.6)
+  led.rotation.y = Math.PI
+  stage.add(led)
+  kill.push(trussGeo, trussMat, ledMat, led.geometry)
+  // soft beams from the stage roof, swaying slowly
+  const beamMat = (c: string) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: { c: { value: new THREE.Color(c) } },
+      vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `uniform vec3 c; varying vec2 vUv; void main(){ float a = pow(vUv.y, 2.2) * 0.22; gl_FragColor = vec4(c * a, a); }`,
+    })
+  const beamGeo = new THREE.ConeGeometry(9, 110, 24, 1, true)
+  beamGeo.translate(0, -55, 0) // apex at the origin, opening upward once flipped
+  beamGeo.rotateX(Math.PI)
+  kill.push(beamGeo)
+  const beams = ['#b9f36a', '#ffffff', '#7b5cff', '#b9f36a', '#4fd1ff'].map((c, i) => {
+    const m = beamMat(c)
+    kill.push(m)
+    const b = new THREE.Mesh(beamGeo, m)
+    b.position.set(-16 + i * 8, 24.5, 0)
+    stage.add(b)
+    return b
+  })
+
+  return {
+    get visible() {
+      return root.visible
+    },
+    set visible(v: boolean) {
+      root.visible = v
+    },
+    update(t: number, k: number) {
+      if (!root.visible) return
+      skyMat.uniforms.uK.value = k
+      wheel.rotation.z = -t * 0.06
+      ledMat.uniforms.uT.value = t
+      beams.forEach((b, i) => {
+        b.rotation.z = Math.sin(t * 0.22 + i * 1.3) * 0.32
+        b.rotation.x = -0.12 + Math.sin(t * 0.17 + i) * 0.1
+      })
+    },
+    dispose() {
+      scene.remove(root)
+      kill.forEach((d) => d.dispose())
+    },
+  }
+}
+
 export async function createHq({ mobile, base }: { mobile: boolean; base: string }): Promise<Hq> {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5))
@@ -1287,7 +1733,9 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const scene = new THREE.Scene()
   const BG = new THREE.Color('#04050a')
   scene.background = BG
-  scene.fog = new THREE.FogExp2(BG.getHex(), mobile ? 0.04 : 0.032)
+  const fogIn = mobile ? 0.04 : 0.032
+  const fog = new THREE.FogExp2(BG.getHex(), fogIn)
+  scene.fog = fog
   const pmrem = new THREE.PMREMGenerator(renderer)
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
   scene.environment = env
@@ -1299,6 +1747,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
 
   const assets = await loadHqAssets(base)
   const hq = buildHq(scene, { aniso, mobile, assets, displays: true })
+  const world = buildRoofView(scene, mobile)
 
   /* ---------------------------------------------------- the polished floor */
   // desktop: the rooms' lights, displays and furniture show softly in the lacquered floor.
@@ -1419,8 +1868,19 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const frame = (t: number, dt: number, k: number, pointer: { x: number; y: number }) => {
     if (import.meta.env.DEV) Object.assign(window, { __hq: { frame, scene, camera } }) // dev-only inspection hook
     void dt
-    const kk = Math.min(7.5, Math.max(0, k))
+    const kk = Math.min(9, Math.max(0, k))
     hqPose(kk, cp, cl)
+    // up on the roof the world opens out: the sky, the city and the show far off; inside,
+    // the rooms keep their close haze and the camera its short range
+    const out = Math.min(1, Math.max(0, (kk - 7.95) / 0.5))
+    world.visible = out > 0
+    fog.density = fogIn + (0.0012 - fogIn) * out * out * (3 - 2 * out)
+    const far = out > 0 ? 2000 : 120
+    if (camera.far !== far) {
+      camera.far = far
+      camera.updateProjectionMatrix()
+    }
+    world.update(t, out)
     // still at first, exactly where the festival grounds' camera hands over; alive after
     const live = Math.min(1, Math.max(0, (kk - 0.2) / 0.4))
     sway.set(Math.sin(t * 0.5) * 0.03, Math.sin(t * 0.8) * 0.025, 0).multiplyScalar(live)
@@ -1476,6 +1936,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       else mat?.dispose()
     })
     hq.dispose()
+    world.dispose()
     mirror?.dispose()
     unitPlane.dispose()
     unitBox.dispose()

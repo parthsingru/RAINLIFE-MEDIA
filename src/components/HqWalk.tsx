@@ -11,7 +11,8 @@ import { HQ_ROOM_LIST } from '../lib/hqRooms'
  * the screen to the display's corners), so it stays live: it scrolls, links work, pinned
  * scenes play, all on the wall. Reading a section you stand square on to its wall; the
  * gap before the next one walks you through the next door. A rail on the right names the
- * rooms.
+ * rooms, a floor map bottom left shows where you are; after the last room a stair takes
+ * you up onto the roof terrace, looking back over the show and the city, before the footer.
  *
  * The scene loads lazily as you approach it and only draws while it is on screen; until
  * it does (or without WebGL) the sections read over it as plain pages, with a gradient.
@@ -36,7 +37,8 @@ const shownAt = (k: number, j: number) => {
   const a = j === 0 ? 0.3 : j // where it is read
   // in once you are in its room (through the glass front / the door), out once you turn away
   const fin = j === 0 ? smooth((k - 0.16) / 0.11) : smooth((k - (a - 0.12)) / 0.1)
-  const fout = j === ROOMS.length - 1 ? 1 : 1 - smooth((k - (a + 0.57)) / 0.18)
+  // the last one goes as you head for the stair to the roof
+  const fout = j === ROOMS.length - 1 ? 1 - smooth((k - 7.55) / 0.15) : 1 - smooth((k - (a + 0.57)) / 0.18)
   return fin * fout
 }
 /** the layout position of an element, transforms ignored */
@@ -115,7 +117,10 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
             push(Math.max(next - vh * 0.1, read + vh * 0.25), i + 0.98)
           }
         })
-        push(self.end, 7.5)
+        // then up the stair to the roof terrace, and a moment there before the footer
+        push(top('hq-roof') - vh, 7.5)
+        push(self.end - vh * 0.35, 8.95)
+        push(self.end, 9)
         pts = p
       }
       const kAt = (y: number) => {
@@ -129,8 +134,8 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       }
       const apply = (y: number) => {
         const k = kAt(y)
-        // reduced motion: straight to each wall (Step inside is read at 0.3)
-        toK(reduced ? (k < 0.15 ? 0 : k < 0.7 ? 0.3 : Math.round(k)) : k)
+        // reduced motion: straight to each wall (Step inside is read at 0.3), then the roof
+        toK(reduced ? (k < 0.15 ? 0 : k < 0.7 ? 0.3 : k < 7.75 ? Math.min(7, Math.round(k)) : 9) : k)
       }
       ScrollTrigger.create({
         trigger: el,
@@ -197,18 +202,21 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         // the rail bows out before the footer, which runs the full width
         if (rail) rail.style.opacity = String(Math.min(1, Math.max(0, (7.45 - k) / 0.15)))
         if (map) {
-          map.style.opacity = rail?.style.opacity ?? '1'
+          // it stays on up the stair, then leaves the view from the roof clear
+          map.style.opacity = String(Math.min(1, Math.max(0, (8.75 - k) / 0.2)))
           // before the 3D office is up, a rough spot from the walk's progress
           const z = cam.live ? cam.z : k < 0.3 ? 14 - (k / 0.3) * 18 : -(Math.min(7.5, k) * 18 - 9)
           const x = cam.live ? cam.x : 0
+          const roof = k > 7.95
           const cell = z > 0 ? 0 : Math.min(7, Math.floor(-z / 18) + 1)
           const px = Math.min(1, Math.max(0, (12 - z) / PLAN_LEN))
           const py = Math.min(1, Math.max(0, (x + 8) / 16))
           if (dot) dot.style.transform = `translate(${(px * mapW).toFixed(1)}px, ${(py * mapH).toFixed(1)}px)`
-          if (cell !== here) {
-            here = cell
+          const spot = roof ? 8 : cell
+          if (spot !== here) {
+            here = spot
             cells.forEach((c, n) => (c.dataset.on = String(n === cell)))
-            if (label) label.textContent = ROOMS[cell].name
+            if (label) label.textContent = roof ? 'Roof terrace' : ROOMS[cell].name
           }
         }
         const a = Math.min(7, Math.round(k))
@@ -483,6 +491,8 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       </div>
       <div aria-hidden="true" className="h-[200svh]" />
       <div className="relative z-10">{children}</div>
+      {/* the climb to the roof terrace, and the view from it, before the footer */}
+      <div id="hq-roof" aria-hidden="true" className="h-[170svh]" />
     </div>
   )
 }
