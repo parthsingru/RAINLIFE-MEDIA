@@ -1738,7 +1738,9 @@ varying float vLaserFade;`)
     [0.71, v3(-17, 5.5, -25), v3(3, 6.5, -39)], // side-stage, the flame line: impact
     [0.84, v3(-19, 10, -4), GALLERY_CENTRE.clone()], // up to the flown screens: gallery
     [0.93, v3(18, 13, -5), GALLERY_CENTRE.clone()], // circling them
-    [1, v3(12, 26, 18), v3(-12, 9, -40)], // the whole grounds, Ferris wheel and all (explore)
+    [0.96, v3(14, 27, 24), v3(40, 5, -14)], // up over the whole grounds, turning to the HQ
+    [0.985, v3(34, 12, 10), v3(63, 5.2, 1)], // diving toward its glass front
+    [1, v3(46, 4.8, 2.6), v3(63, 5.6, 2)], // the drone dives to the RAINLIFE MEDIA building: into the HQ
   ]
   const jPosCurve = new THREE.CatmullRomCurve3(JOURNEY.map((k) => k[1]), false, 'centripetal')
   const jLookCurve = new THREE.CatmullRomCurve3(JOURNEY.map((k) => k[2]), false, 'centripetal')
@@ -2108,7 +2110,7 @@ varying float vLaserFade;`)
     const droneIn = clamp01(input.drone ?? 0)
     // up in the air: the intro's drone shot, the top of the home journey that continues it,
     // and its close, where the camera rises out over the grounds into the fireworks again
-    const air = Math.max(droneIn, home * Math.max(1 - sstep(0.03, 0.24, scroll), sstep(0.94, 0.99, scroll)))
+    const air = Math.max(droneIn, home * Math.max(1 - sstep(0.03, 0.24, scroll), sstep(0.93, 0.96, scroll) * (1 - sstep(0.965, 0.995, scroll))))
     const beat = (t * BPM) / 60
     const bf = beat - Math.floor(beat)
     // with the soundtrack on, lights hit on the music's real kicks instead of the 124 BPM clock
@@ -2260,8 +2262,9 @@ varying float vLaserFade;`)
       const hi = 1 - sstep(0, 0.2, scroll)
       jPos.x += Math.sin(t * 0.25) * 1.2 * hi
       jPos.y += Math.sin(t * 0.5) * 0.12 * (1 - hi)
-      jLook.x += pointer.x * 1.6
-      jLook.y += pointer.y * 0.8
+      const settle = 1 - sstep(0.965, 1, scroll) // the dive lands exactly on the HQ's first frame
+      jLook.x += pointer.x * 1.6 * settle
+      jLook.y += pointer.y * 0.8 * settle
       camPos.lerp(jPos, home)
       look.lerp(jLook, home)
     }

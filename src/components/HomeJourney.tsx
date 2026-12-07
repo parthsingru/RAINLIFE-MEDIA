@@ -14,7 +14,8 @@ import Venue from './Venue'
  *   hero statement     ~0.12  diving in over the crowd
  *   manifesto 1–3      0.32 → 0.76  crowd · DJ + LED rig · flames
  *   gallery            0.84 → 0.93  flown screens rise out of the crowd, camera circles
- *   explore            0.93 → 1     rising out, the whole site
+ *   the dive           0.93 → 1     up over the grounds, then down to the RAINLIFE MEDIA
+ *                                   building, crossfading into the HQ walk (HqWalk)
  *
  * Shades on the layer keep the copy readable and follow the same journey values.
  */
@@ -37,8 +38,7 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
         .to(q('[data-j-dim]'), { opacity: 0.12, duration: 0.08 }, 0.22)
         .to(q('[data-j-dim]'), { opacity: 0.42, duration: 0.06 }, 0.3)
         .to(q('[data-j-dim]'), { opacity: 0.1, duration: 0.06 }, 0.76)
-        .to(q('[data-j-dim]'), { opacity: 0.72, duration: 0.04 }, 0.93)
-        .to(q('[data-j-dim]'), { opacity: 0.88, duration: 0.02 }, 0.98)
+        .to(q('[data-j-dim]'), { opacity: 0.0, duration: 0.04 }, 0.93)
       looks.set({}, {}, 1)
 
       // the camera eases after the scroll (Lenis already smooths the page itself)
@@ -63,6 +63,8 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
                     [gal.end, 0.93],
                   ] as [number, number][])
                 : []),
+              // after the gallery the drone climbs, then dives to the HQ in the last screen
+              [self.end - window.innerHeight, 0.985],
               [self.end, 1],
             ]
           : [
@@ -110,7 +112,11 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
         <div className="absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_40%,transparent_45%,rgba(8,8,8,0.8)_100%)]" />
         <div data-j-dim className="absolute inset-0 bg-ink opacity-0" />
       </div>
-      <div className="relative z-10">{children}</div>
+      <div className="relative z-10">
+        {children}
+        {/* room for the dive to the HQ (no copy over it) */}
+        <div aria-hidden="true" className="h-[200svh]" />
+      </div>
     </div>
   )
 }

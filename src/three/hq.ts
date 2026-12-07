@@ -60,7 +60,7 @@ const HEIGHT = [0, 7, 5.2, 6.2, 6, 5.2, 5.2, 7]
 type Key = [number, V3, V3]
 function keys(): Key[] {
   const k: Key[] = [
-    [0, [0, 2.4, 24], [0, 4.2, 0]],
+    [0, [0, 3.4, 14], [0, 5.0, 0]], // framed like the drone's last shot of the building
     [0.7, [0, 1.72, 4.5], [0, 2.4, -6]],
   ]
   for (let i = 1; i <= 7; i++) {
@@ -588,7 +588,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     box(8, 0.25, 4, M.dark, [0, 3.9, 2])
     box(7.6, 0.04, 0.05, M.lime, [0, 3.76, 4])
     for (const x of [-3.6, 3.6]) cyl(0.08, 0.08, 3.9, M.metal, [x, 1.95, 3.8], 12)
-    if (logoT) shown(logoT, 4.6, (4.6 * 135) / 402, [0, 6.4, 0.35], 0, 1.4)
+    if (logoT) shown(logoT, 6.6, (6.6 * 135) / 402, [0, 6.5, 0.35], 0, 1.4)
     sign(['RAINLIFE MEDIA HQ'], 3.2, [0, 4.35, 4.05], 0, { size: 90, track: 14, weight: 600, align: 'center', color: PAPER }, 1)
     // planters and bollards along the approach
     for (const s of [-1, 1]) {

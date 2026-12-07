@@ -47,7 +47,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       }
       const measure = (self: ScrollTrigger) => {
         const vh = window.innerHeight
-        const p: [number, number][] = [[self.start, 0]]
+        const p: [number, number][] = [[top(ROOMS[0].id) - vh, 0]]
         const push = (y: number, v: number) => p.push([Math.max(y, p[p.length - 1][0] + 1), v])
         ROOMS.forEach((r, i) => {
           if (i > 0) push(top(r.id), i)
@@ -83,6 +83,15 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           measure(self)
           apply(self.scroll())
         },
+      })
+      // the drone's dive into the building crossfades into the HQ's first frame
+      const layers = Array.from(el.querySelectorAll<HTMLElement>('[data-hq-layer]'))
+      ScrollTrigger.create({
+        trigger: el,
+        start: 'top top',
+        end: () => `+=${window.innerHeight}`,
+        onUpdate: (self) => layers.forEach((l) => (l.style.opacity = String(self.progress))),
+        onRefresh: (self) => layers.forEach((l) => (l.style.opacity = String(self.progress))),
       })
       let last = -1
       const tick = () => {
@@ -191,8 +200,9 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
   }, [])
 
   return (
-    <div ref={root} id="hq" className="relative bg-ink">
-      <div className="pointer-events-none sticky top-0 z-0 -mb-[100svh] h-[100svh] overflow-hidden">
+    // pulled up two screens over the end of the show: the last of them is the crossfade
+    <div ref={root} id="hq" className="relative -mt-[200svh]">
+      <div data-hq-layer className="pointer-events-none sticky top-0 z-0 -mb-[100svh] h-[100svh] overflow-hidden" style={{ opacity: 0 }}>
         <div ref={host} className="absolute inset-0" aria-hidden="true">
           {failed && (
             <div
@@ -208,7 +218,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         <div data-hq-dim className="absolute inset-0 bg-ink opacity-40" />
       </div>
       {/* the rail and the room counter, above the sections */}
-      <div className="pointer-events-none sticky top-0 z-30 h-0">
+      <div data-hq-layer className="pointer-events-none sticky top-0 z-30 h-0" style={{ opacity: 0 }}>
         <div className="absolute inset-x-0 top-0 h-[100svh]">
         {/* the rooms rail */}
           <nav
@@ -249,6 +259,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           </div>
         </div>
       </div>
+      <div aria-hidden="true" className="h-[200svh]" />
       <div className="relative z-10">{children}</div>
     </div>
   )
