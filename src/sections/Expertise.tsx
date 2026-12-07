@@ -77,7 +77,7 @@ function Row({
           <span className={`font-sans text-xs font-medium tracking-[0.2em] transition-colors duration-500 ${on ? 'text-lime' : 'text-mist'}`}>
             {s.no}
           </span>
-          <span className="display text-[8.4vw] leading-[0.95] text-paper md:text-[4.3vw]">
+          <span className="display text-[7vw] leading-[0.95] text-paper md:text-[3vw]">
             <Title s={s} />
           </span>
           {/* desktop inline detail (no layout change) */}
@@ -170,7 +170,7 @@ export default function Expertise({ ready }: { ready: boolean }) {
             <span className="text-paper">(02)</span> Our expertise
           </p>
           <div className="md:col-span-8">
-            <h2 id="expertise-title" data-reveal-lines className="display text-[12vw] text-paper md:text-[6.2vw]">
+            <h2 id="expertise-title" data-reveal-lines className="display text-[10vw] text-paper md:text-[4.4vw]">
               <span className="line-mask">
                 <span className="line-inner">Five crafts.</span>
               </span>{' '}

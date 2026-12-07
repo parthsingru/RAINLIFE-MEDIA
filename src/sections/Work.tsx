@@ -177,7 +177,7 @@ export default function Work({ ready }: { ready: boolean }) {
             <h2
               id="work-title"
               data-reveal-lines
-              className="display text-[12vw] md:text-[6.2vw]"
+              className="display text-[10vw] md:text-[4.4vw]"
             >
               <span className="line-mask">
                 <span className="line-inner">Work that</span>

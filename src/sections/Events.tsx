@@ -70,7 +70,7 @@ export default function Events({ ready }: { ready: boolean }) {
             <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-lime" />
             Upcoming nights
           </p>
-          <h2 id="events-title" data-reveal-lines className="display text-[12vw] md:col-span-8 md:text-[6.2vw]">
+          <h2 id="events-title" data-reveal-lines className="display text-[10vw] md:col-span-8 md:text-[4.4vw]">
             <span className="line-mask">
               <span className="line-inner">Save the</span>
             </span>{' '}
@@ -96,7 +96,7 @@ export default function Events({ ready }: { ready: boolean }) {
                   >
                     {/* date */}
                     <div className="md:col-span-3">
-                      <p className="display text-5xl leading-none tabular-nums transition-colors duration-500 group-hover:text-lime md:text-7xl">
+                      <p className="display text-5xl leading-none tabular-nums transition-colors duration-500 group-hover:text-lime md:text-6xl">
                         {d.days}
                       </p>
                       <p className="eyebrow mt-3 text-paper/50">

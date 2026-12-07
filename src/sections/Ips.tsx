@@ -175,7 +175,7 @@ function Info({ ip, index }: { ip: IP; index: number }) {
           </span>
         )}
       </p>
-      <h3 className="display mt-5 text-[15vw] text-paper md:text-[8.4vw]">
+      <h3 className="display mt-5 text-[12vw] text-paper md:text-[6vw]">
         {ip.name.split(" ").map((w, k) => (
           <span key={k}>
             <span className="line-mask">
@@ -373,7 +373,7 @@ export default function Ips({ ready }: { ready: boolean }) {
           <h2
             id="ips-title"
             data-reveal-lines
-            className="display text-[12vw] md:text-[6.2vw]"
+            className="display text-[10vw] md:text-[4.4vw]"
           >
             <span className="line-mask">
               <span className="line-inner">Ideas</span>

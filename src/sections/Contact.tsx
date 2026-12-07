@@ -60,7 +60,7 @@ export default function Contact({ ready }: { ready: boolean }) {
         <p data-reveal className="eyebrow mb-12 flex items-center gap-3 text-mist">
           <span className="text-paper">(07)</span> Let's talk
         </p>
-        <h2 id="contact-title" data-cta-title className="display origin-left text-[14vw] text-paper md:text-[9.6vw]">
+        <h2 id="contact-title" data-cta-title className="display origin-left text-[11vw] text-paper md:text-[6.8vw]">
           Have an idea?
           <br />
           <span className="text-lime">Let's make</span>

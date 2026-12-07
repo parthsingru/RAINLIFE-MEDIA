@@ -16,7 +16,7 @@ export default function StepInside({ ready }: { ready: boolean }) {
         <p data-reveal className="eyebrow mb-4 flex items-center gap-3 text-mist">
           <span className="inline-block h-1.5 w-1.5 rounded-full bg-lime" /> Explore
         </p>
-        <h2 id="step-inside-title" data-reveal className="display text-[12vw] leading-none md:text-[5vw]">
+        <h2 id="step-inside-title" data-reveal className="display text-[10vw] leading-none md:text-[3.6vw]">
           Step <span className="text-lime">inside.</span>
         </h2>
         <ul data-reveal className="mt-10 flex flex-wrap gap-2 md:mt-12 md:gap-3">

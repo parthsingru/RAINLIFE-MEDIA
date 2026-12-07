@@ -84,7 +84,7 @@ export default function About({ ready }: { ready: boolean }) {
             <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-lime" />
             <span className="text-lime">(01)</span> Who we are
           </p>
-          <h2 id="about-title" ref={headline} className="display max-w-[16ch] text-[11.5vw] md:text-[7.6vw]">
+          <h2 id="about-title" ref={headline} className="display max-w-[16ch] text-[9.5vw] md:text-[5.2vw]">
             <Words text="Creativity isn't just what we do. It's how we think." />
           </h2>
           <div className="mt-10 h-px w-full max-w-3xl bg-paper/10 md:mt-14">
@@ -120,7 +120,7 @@ export default function About({ ready }: { ready: boolean }) {
             <div className="grain pointer-events-none absolute inset-0" />
             <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-6 text-paper md:p-10">
               <span className="eyebrow text-paper/60">Ideas in motion</span>
-              <p className="display max-w-[12ch] text-[9vw] md:text-[4.4vw]">
+              <p className="display max-w-[12ch] text-[8vw] md:text-[3.2vw]">
                 One idea. <span className="text-lime">Every detail.</span>
               </p>
             </div>
@@ -141,7 +141,7 @@ export default function About({ ready }: { ready: boolean }) {
               </span>
               Ideas in motion — live
             </p>
-            <p data-reveal data-delay="0.08" className="display mt-6 max-w-[11ch] text-5xl md:text-[4.4vw]">
+            <p data-reveal data-delay="0.08" className="display mt-6 max-w-[11ch] text-4xl md:text-[3.2vw]">
               Fresh from <span className="text-lime">the floor.</span>
             </p>
             <p data-reveal data-delay="0.12" className="mt-6 max-w-sm leading-relaxed text-paper/60">
@@ -198,7 +198,7 @@ export default function About({ ready }: { ready: boolean }) {
             {[0, 1].map((dup) => (
               <ul key={dup} className="flex shrink-0 items-center" aria-hidden={dup === 1 || row === 1}>
                 {DISCIPLINES.map((d, i) => (
-                  <li key={d} className="display flex items-center whitespace-nowrap text-4xl md:text-6xl">
+                  <li key={d} className="display flex items-center whitespace-nowrap text-3xl md:text-5xl">
                     <span className={`px-6 md:px-10 ${(i + row) % 2 ? 'text-outline' : 'text-paper'}`}>{d}</span>
                     <span className="inline-block h-3 w-3 rounded-full bg-lime shadow-[0_0_18px_rgba(185,243,106,0.6)] md:h-4 md:w-4" />
                   </li>

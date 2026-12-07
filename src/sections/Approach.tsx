@@ -84,7 +84,7 @@ export default function Approach({ ready }: { ready: boolean }) {
             <p data-reveal className="eyebrow mb-10 flex items-center gap-3 text-mist">
               <span className="text-paper">(06)</span> Why Rainlife Media
             </p>
-            <h2 id="approach-title" data-reveal-lines className="display text-[12vw] text-paper md:text-[6.6vw]">
+            <h2 id="approach-title" data-reveal-lines className="display text-[10vw] text-paper md:text-[4.6vw]">
               <span className="line-mask">
                 <span className="line-inner">Good ideas</span>
               </span>{' '}
@@ -121,7 +121,7 @@ export default function Approach({ ready }: { ready: boolean }) {
               <p data-step-fade className="eyebrow relative mb-6 text-lime">
                 Step {a.no}
               </p>
-              <h3 data-step-fade className="display relative text-[13vw] text-paper md:text-[5.4vw]">
+              <h3 data-step-fade className="display relative text-[10.5vw] text-paper md:text-[3.9vw]">
                 {a.title}
               </h3>
               <p data-step-fade className="relative mt-6 max-w-sm leading-relaxed text-paper/65">
