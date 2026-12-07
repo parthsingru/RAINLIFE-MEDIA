@@ -12,6 +12,7 @@ import Countdown from './components/Countdown'
 import BeatGlow from './components/BeatGlow'
 import Hero from './sections/Hero'
 import HomeJourney from './components/HomeJourney'
+import HqWalk from './components/HqWalk'
 import About from './sections/About'
 import Expertise from './sections/Expertise'
 import Manifesto from './sections/Manifesto'
@@ -29,8 +30,8 @@ const SITE = 'RAINLIFE MEDIA'
 const HOME_TITLE = `${SITE} — We make ideas move people`
 
 /**
- * One scrolling site over one 3D world: the show (hero, manifesto, gallery, "step inside"),
- * then every section in order, each in its own room of the RAINLIFE MEDIA office. The addresses #/about, #/work … scroll to their section.
+ * One scrolling site in two 3D worlds: the show (hero, manifesto, gallery), then from
+ * "Step inside" the RAINLIFE MEDIA HQ, every section in its own room. The addresses #/about, #/work … scroll to their section.
  */
 function Site({ ready }: { ready: boolean }) {
   return (
@@ -39,6 +40,8 @@ function Site({ ready }: { ready: boolean }) {
         <Hero ready={ready} />
         <Manifesto ready={ready} />
         <Gallery ready={ready} />
+      </HomeJourney>
+      <HqWalk ready={ready}>
         <StepInside ready={ready} />
         <About ready={ready} />
         <Expertise ready={ready} />
@@ -47,7 +50,7 @@ function Site({ ready }: { ready: boolean }) {
         <Events ready={ready} />
         <Approach ready={ready} />
         <Contact ready={ready} />
-      </HomeJourney>
+      </HqWalk>
     </>
   )
 }
@@ -118,7 +121,6 @@ export default function App() {
       ScrollTrigger.create({
         trigger: '#journey',
         start: 'top 50%',
-        endTrigger: '#step-inside',
         end: 'bottom 50%',
         refreshPriority: -2,
         onToggle: (self) => self.isActive && setActive('home'),

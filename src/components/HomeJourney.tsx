@@ -16,12 +16,6 @@ import Venue from './Venue'
  *   gallery            0.84 → 0.93  flown screens rise out of the crowd, camera circles
  *   explore            0.93 → 1     rising out, the whole site
  *
- * Then the rest of the site plays out in the RAINLIFE MEDIA office next door (`office`):
- * the camera crosses the grounds to its glass front and walks it one room per section,
- * through a door between each, and ends on the roof terrace looking back at the show:
- *
- *   about 1 · expertise 2 · work 3 · ips 4 · events 5 · approach 6 · contact 7 → 7.6
- *
  * Shades on the layer keep the copy readable and follow the same journey values.
  */
 export default function HomeJourney({ ready, children }: { ready: boolean; children: ReactNode }) {
@@ -49,57 +43,10 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
 
       // the camera eases after the scroll (Lenis already smooths the page itself)
       const toScroll = gsap.quickTo(venueInput, 'scroll', { duration: 0.9, ease: 'power3.out' })
-      const toOffice = gsap.quickTo(venueInput, 'office', { duration: 1.1, ease: 'power3.out' })
-      const dim = q('[data-j-dim]')[0] as HTMLElement | undefined
       const tick = () => {
         looks.progress(venueInput.scroll)
-        const o = venueInput.office
-        if (o > 0.001 && dim) {
-          // in the office: darker while a section is read, lighter walking between rooms
-          const f = o - Math.floor(o)
-          const door = o >= 1 && o < 7 ? Math.sin(Math.PI * Math.min(1, Math.max(0, (f - 0.6) / 0.4))) : 0
-          const room = o < 1 ? 0.88 - 0.38 * o * o * (3 - 2 * o) : 0.5 - 0.22 * door
-          dim.style.opacity = String(room)
-        }
       }
       gsap.ticker.add(tick)
-
-      /** where the show hands over to the office: "Step inside" scrolled to its end */
-      const top = (id: string) => {
-        const n = document.getElementById(id)
-        return n ? n.getBoundingClientRect().top + window.scrollY : 0
-      }
-      const ROOMS = ['about', 'expertise', 'work', 'ips', 'events', 'approach', 'contact']
-      let handOver = 0
-      let officePts: [number, number][] = []
-      const measure = (self: ScrollTrigger) => {
-        const vh = window.innerHeight
-        const gal = ScrollTrigger.getById('gallery-span')
-        handOver = Math.max(top('about') - vh, gal ? gal.end + 1 : 0)
-        const pts: [number, number][] = [[handOver, 0]]
-        const push = (y: number, v: number) => pts.push([Math.max(y, pts[pts.length - 1][0] + 1), v])
-        ROOMS.forEach((id, i) => {
-          const t = top(id)
-          push(t, 1 + i)
-          if (i < ROOMS.length - 1) {
-            const next = top(ROOMS[i + 1])
-            push(next - vh, 1.6 + i)
-            push(next - vh * 0.1, 1.98 + i)
-          }
-        })
-        push(self.end, 7.6)
-        officePts = pts
-      }
-      const officeAt = (y: number) => {
-        const pts = officePts
-        if (!pts.length || y <= pts[0][0]) return 0
-        for (let i = 0; i < pts.length - 1; i++) {
-          const [y0, v0] = pts[i]
-          const [y1, v1] = pts[i + 1]
-          if (y <= y1) return v0 + ((y - y0) / (y1 - y0)) * (v1 - v0)
-        }
-        return pts[pts.length - 1][1]
-      }
 
       /** scroll position → journey value, anchored on the manifesto's pinned stretch */
       const journeyAt = (y: number, self: ScrollTrigger) => {
@@ -116,7 +63,7 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
                     [gal.end, 0.93],
                   ] as [number, number][])
                 : []),
-              [handOver || self.end, 1],
+              [self.end, 1],
             ]
           : [
               [self.start, 0],
@@ -139,18 +86,11 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
         // measure after the manifesto's pin has added its spacing
         refreshPriority: -1,
         onUpdate: (self) => {
-          const y = self.scroll()
-          const j = journeyAt(y, self)
+          const j = journeyAt(self.scroll(), self)
           intensity.current = j
           toScroll(j)
-          toOffice(officeAt(y))
         },
-        onRefresh: (self) => {
-          measure(self)
-          const y = self.scroll()
-          toScroll(journeyAt(y, self))
-          toOffice(officeAt(y))
-        },
+        onRefresh: (self) => toScroll(journeyAt(self.scroll(), self)),
       })
       return () => gsap.ticker.remove(tick)
     }, el)

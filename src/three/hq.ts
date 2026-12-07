@@ -1,0 +1,1115 @@
+/**
+ * RAINLIFE MEDIA HQ — the futuristic office the site walks through after "Step inside".
+ * Its own scene and renderer (the festival venue stops drawing once you are in here).
+ *
+ * One straight run of rooms down −z, a door in the middle of each partition:
+ *
+ *   0  plaza            z  +24 → 0      glass facade, canopy with the logo, holo welcome
+ *   1  lobby            About           reception desk, holographic logo, gallery wall, lounge
+ *   2  studio           Expertise       five workstations, a hologram card per discipline
+ *   3  screening room   Work            curved LED wall (labelled placeholders), tiered seats
+ *   4  IP hall          IPs             three holo pedestals with the IP logos, the posters
+ *   5  events room      Events          holo city table, the Winter Yard poster, a calendar
+ *   6  workshop         Approach        glass boards with the five steps, the idea core
+ *   7  brand room       Contact         the original logo on a light wall, a portal ring
+ *
+ * The camera value k (0 … 7.5) comes from the page scroll: k = n stands at the door of
+ * room n looking at its feature wall; fractions drift into the room, then walk on through
+ * the next door. Every word on the walls comes from the site's own content (lib/site.ts),
+ * the logos and posters are the original files; project screens stay labelled placeholders.
+ *
+ * Gentle on the eyes: holograms move with slow, soft bands (no flicker, no fine scanlines),
+ * nothing strobes, and there is no hairline geometry to shimmer.
+ */
+import * as THREE from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { APPROACH, EVENTS, IPS, SERVICES, WORK_CATEGORIES, ipImage } from '../lib/site'
+
+export type Hq = {
+  canvas: HTMLCanvasElement
+  frame(t: number, dt: number, k: number, pointer: { x: number; y: number }): void
+  resize(w: number, h: number): void
+  dispose(): void
+}
+export const HQ_ROOMS = 8
+
+type V3 = [number, number, number]
+const LIME = '#b9f36a'
+const CYAN = '#4fd1ff'
+const VIOLET = '#7b5cff'
+const PINK = '#ff4f9a'
+const WARM = '#ff9a4a'
+const PAPER = '#f5f4ef'
+const FONT = "'Inter', 'Helvetica Neue', Arial, sans-serif"
+
+const D = 18 // room depth
+const W = 8 // half width
+const zTop = (i: number) => -(i - 1) * D
+const zMid = (i: number) => zTop(i) - D / 2
+const zBot = (i: number) => -i * D
+const SIDE = (i: number) => (i % 2 === 1 ? 1 : -1) // which wall carries the room's feature
+const HEIGHT = [0, 7, 5.2, 6.2, 6, 5.2, 5.2, 7]
+
+/* ------------------------------------------------------------- camera keys */
+type Key = [number, V3, V3]
+function keys(): Key[] {
+  const k: Key[] = [
+    [0, [0, 2.4, 24], [0, 4.2, 0]],
+    [0.7, [0, 1.72, 4.5], [0, 2.4, -6]],
+  ]
+  for (let i = 1; i <= 7; i++) {
+    const s = SIDE(i)
+    const t = zTop(i)
+    if (i === 7) {
+      k.push([7, [0, 1.75, t - 2.4], [0, 3.1, zBot(7)]])
+      k.push([7.5, [0, 1.7, t - 7.5], [0, 3.3, zBot(7)]])
+      break
+    }
+    if (i === 3) {
+      // the screening room: down the aisle beside the seats
+      k.push([i, [-s * 1.2, 2.0, t - 1.4], [s * 6, 2.7, t - D * 0.55]])
+      k.push([i + 0.45, [-s * 1.3, 1.9, t - D * 0.4], [s * 7, 2.8, t - D * 0.6]])
+    } else {
+      k.push([i, [-s * 4.2, 1.8, t - 1.2], [s * 4.5, 2.3, t - D * 0.62]])
+      k.push([i + 0.45, [-s * 2.4, 1.75, t - D * 0.42], [s * 6, 2.2, t - D * 0.8]])
+    }
+    k.push([i + 0.8, [0, 1.72, zBot(i) + 1.6], [0, 2.0, zBot(i) - 7]])
+  }
+  return k
+}
+
+/* ------------------------------------------------------------- textures */
+function rng(seed: number) {
+  let s = seed >>> 0
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0), s / 4294967296)
+}
+const loadImg = (src: string) =>
+  new Promise<HTMLImageElement | null>((res) => {
+    const im = new Image()
+    im.decoding = 'async'
+    im.onload = () => res(im)
+    im.onerror = () => res(null)
+    im.src = src
+  })
+
+/** soft radial blob, for glows and wall washes */
+function radial(size = 256, inner = 'rgba(255,255,255,1)') {
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  const g = c.getContext('2d')!
+  const gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+  gr.addColorStop(0, inner)
+  gr.addColorStop(0.35, 'rgba(255,255,255,0.35)')
+  gr.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = gr
+  g.fillRect(0, 0, size, size)
+  return c
+}
+
+export async function createHq({ mobile, base }: { mobile: boolean; base: string }): Promise<Hq> {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5))
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 0.95
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  const canvas = renderer.domElement
+  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+
+  const scene = new THREE.Scene()
+  const BG = new THREE.Color('#04050a')
+  scene.background = BG
+  scene.fog = new THREE.FogExp2(BG.getHex(), mobile ? 0.04 : 0.032)
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+  scene.environment = env
+  scene.environmentIntensity = 0.13
+  pmrem.dispose()
+  scene.add(new THREE.HemisphereLight('#9fb4ff', '#0a0a10', 0.15))
+
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 120)
+
+  try {
+    await document.fonts?.ready
+  } catch {
+    /* fallback fonts */
+  }
+  const [logoImg, ...rest] = await Promise.all([
+    loadImg(`${base}img/rainlife-media-logo.jpg`),
+    ...IPS.map((ip) => loadImg(ipImage(ip, ip.logo))),
+    loadImg(`${base}img/ips/rangrez-holi/loop-poster.webp`),
+    loadImg(`${base}img/ideas/winteryard-santa-poster.webp`),
+  ])
+  const ipLogos = rest.slice(0, IPS.length)
+  const holiPoster = rest[IPS.length]
+  const wyPoster = rest[IPS.length + 1]
+
+  /* ---------------------------------------------------- shared bits */
+  const textures: THREE.Texture[] = []
+  const dynamic: { tick: (t: number, dt: number) => void }[] = []
+  const tex = (w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, srgb = true) => {
+    const c = document.createElement('canvas')
+    c.width = w
+    c.height = h
+    draw(c.getContext('2d')!, w, h)
+    const t = new THREE.CanvasTexture(c)
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = aniso
+    textures.push(t)
+    return t
+  }
+  const imgTex = (im: CanvasImageSource | null, sx = 0, sy = 0, sw = 0, sh = 0, w = 1024) => {
+    if (!im) return null
+    const iw = sw || (im as HTMLImageElement).naturalWidth
+    const ih = sh || (im as HTMLImageElement).naturalHeight
+    return tex(w, Math.round((w * ih) / iw), (g, cw, ch) => g.drawImage(im, sx, sy, iw, ih, 0, 0, cw, ch))
+  }
+  const logoT = imgTex(logoImg, 51, 179, 402, 135, 1206)
+  const glowTex = new THREE.CanvasTexture(radial())
+  textures.push(glowTex)
+
+  const std = (color: string, roughness = 0.6, metalness = 0.1, extra: THREE.MeshStandardMaterialParameters = {}) =>
+    new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra })
+  const emit = (color: string, k = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), toneMapped: false })
+  const M = {
+    floor: std('#08090c', 0.3, 0.5),
+    floorPlaza: std('#101218', 0.38, 0.35),
+    wall: std('#2c2e36', 0.75, 0.05),
+    wallLight: std('#d8d6cf', 0.55, 0.02),
+    panel: std('#363943', 0.45, 0.35),
+    ceil: std('#121318', 0.9),
+    metal: std('#3a3c44', 0.3, 0.9),
+    dark: std('#0a0a0d', 0.45, 0.4),
+    white: std('#e9e7e1', 0.28, 0.05),
+    walnut: std('#3b2619', 0.5),
+    felt: std('#23262f', 0.95),
+    fabric: std('#2a2d38', 0.9),
+    fabricLime: std('#2f3a20', 0.9),
+    leaf: std('#1f5a32', 0.55, 0.0, { side: THREE.DoubleSide }),
+    leaf2: std('#2c7040', 0.55, 0.0, { side: THREE.DoubleSide }),
+    pot: std('#c9c3b6', 0.7),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#a8c4d8', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide }),
+    frost: new THREE.MeshPhysicalMaterial({ color: '#cfe3ff', roughness: 0.35, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
+    strip: emit('#fff3e0', 1.1),
+    lime: emit(LIME, 1.05),
+    cyan: emit(CYAN, 1.05),
+    violet: emit(VIOLET, 1.2),
+    pink: emit(PINK, 1.05),
+    warm: emit(WARM, 1.0),
+  }
+  const accentMat: Record<string, THREE.MeshBasicMaterial> = { [LIME]: M.lime, [CYAN]: M.cyan, [VIOLET]: M.violet, [PINK]: M.pink, [WARM]: M.warm }
+
+  /* static meshes are merged per material at the end (one draw each) */
+  const statics = new THREE.Group()
+  const dyn = new THREE.Group()
+  scene.add(statics, dyn)
+
+  const place = (m: THREE.Object3D, p: V3, ry = 0, parent: THREE.Object3D = statics) => {
+    m.position.set(...p)
+    m.rotation.y = ry
+    parent.add(m)
+    return m
+  }
+  const box = (w: number, h: number, d: number, mat: THREE.Material, p: V3, ry = 0, parent?: THREE.Object3D) =>
+    place(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat), p, ry, parent) as THREE.Mesh
+  const rbox = (w: number, h: number, d: number, r: number, mat: THREE.Material, p: V3, ry = 0, parent?: THREE.Object3D) =>
+    place(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), mat), p, ry, parent) as THREE.Mesh
+  const cyl = (rt: number, rb: number, h: number, mat: THREE.Material, p: V3, seg = 32, parent?: THREE.Object3D) =>
+    place(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat), p, 0, parent) as THREE.Mesh
+  const plane = (w: number, h: number, mat: THREE.Material, p: V3, ry = 0, parent?: THREE.Object3D) =>
+    place(new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat), p, ry, parent) as THREE.Mesh
+  /** an unlit image/text panel (feeds the bloom a little) */
+  const shown = (t: THREE.Texture | null, w: number, h: number, p: V3, ry = 0, k = 1, parent?: THREE.Object3D) => {
+    if (!t) return null
+    const m = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(k, k, k), toneMapped: false })
+    return plane(w, h, m, p, ry, parent)
+  }
+  /** a soft glow sprite/wash on a wall */
+  const wash = (color: string, w: number, h: number, p: V3, ry = 0, k = 0.5) => {
+    const m = new THREE.MeshBasicMaterial({
+      map: glowTex,
+      color: new THREE.Color(color).multiplyScalar(k),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    })
+    return plane(w, h, m, p, ry, dyn) // additive: kept out of the merge
+  }
+
+  /* ---------------------------------------------------- text */
+  const text = (
+    lines: string[],
+    { size = 120, color = PAPER, weight = 800, align = 'left' as CanvasTextAlign, track = 0, w = 2048, sub = '', subColor = LIME, upper = false } = {},
+  ) => {
+    const lh = size * 1.08
+    const H = Math.ceil(lines.length * lh + (sub ? size * 0.9 : 0) + size * 0.35)
+    const t = tex(w, H, (g) => {
+      g.textBaseline = 'top'
+      g.textAlign = align
+      const x = align === 'center' ? w / 2 : align === 'right' ? w - 8 : 8
+      let y = 8
+      if (sub) {
+        g.font = `600 ${Math.round(size * 0.36)}px ${FONT}`
+        g.fillStyle = subColor
+        ;(g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${Math.round(size * 0.06)}px`
+        g.fillText(sub.toUpperCase(), x, y)
+        y += size * 0.9
+      }
+      ;(g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${track}px`
+      g.font = `${weight} ${size}px ${FONT}`
+      g.fillStyle = color
+      for (const l of lines) {
+        g.fillText(upper ? l.toUpperCase() : l, x, y)
+        y += lh
+      }
+    })
+    return { t, aspect: w / H }
+  }
+  const sign = (lines: string[], width: number, p: V3, ry: number, o: Parameters<typeof text>[1] = {}, k = 1.2) => {
+    const { t, aspect } = text(lines, o)
+    const m = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(k, k, k), toneMapped: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+    return plane(width, width / aspect, m, p, ry, dyn)
+  }
+
+  /** text that glows on glass: additive, so only the letters show */
+  const glyphs = (t: THREE.Texture, w: number, h: number, p: V3, parent: THREE.Object3D, k = 1) =>
+    plane(w, h, new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(k, k, k), toneMapped: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), p, 0, parent)
+
+  /* ---------------------------------------------------- holograms */
+  const holoMat = (map: THREE.Texture, tint: string, mixTint = 0.35, k = 1) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: { map: { value: map }, tint: { value: new THREE.Color(tint) }, uMix: { value: mixTint }, uTime: { value: 0 }, uK: { value: k } },
+      vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D map; uniform vec3 tint; uniform float uMix, uTime, uK; varying vec2 vUv;
+        void main(){
+          vec4 t = texture2D(map, vUv);
+          float m = max(t.r, max(t.g, t.b));
+          float a = t.a * smoothstep(0.04, 0.2, m);
+          vec3 c = mix(t.rgb, tint * (0.35 + 0.9 * m), uMix);
+          // wide, slow light bands and one soft sweep rising through it: never a flicker
+          float band = 0.88 + 0.12 * sin(vUv.y * 22.0 - uTime * 0.9);
+          float sw = exp(-pow((fract(uTime * 0.11) * 1.4 - 0.2 - vUv.y) * 5.0, 2.0)) * 0.45;
+          float e = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x) * smoothstep(0.0, 0.05, vUv.y) * smoothstep(1.0, 0.95, vUv.y);
+          gl_FragColor = vec4(c * (band + sw) * uK * 1.05, a * e * (0.7 + sw) * uK);
+          #include <colorspace_fragment>
+        }`,
+    })
+  const holoMats: THREE.ShaderMaterial[] = []
+  /** a projector puck with a cone of light and an image floating over it, swaying slowly */
+  const holo = (map: THREE.Texture | null, w: number, h: number, p: V3, tint: string, opts: { ry?: number; mix?: number; rings?: boolean; puck?: boolean; k?: number } = {}) => {
+    const g = new THREE.Group()
+    g.position.set(...p)
+    dyn.add(g)
+    const lift = opts.puck === false ? 0 : 0.25
+    if (opts.puck !== false) {
+      const pk = cyl(0.5, 0.58, 0.14, M.metal, [0, 0.07, 0], 40, g)
+      pk.castShadow = false
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.025, 8, 48), accentMat[tint] ?? emit(tint, 1.8))
+      ring.rotation.x = Math.PI / 2
+      ring.position.y = 0.15
+      g.add(ring)
+      // the cone of light up to the image
+      const coneMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: { c: { value: new THREE.Color(tint) } },
+        vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: /* glsl */ `uniform vec3 c; varying vec2 vUv; void main(){ float a = (1.0 - vUv.y) * (1.0 - vUv.y) * 0.08; gl_FragColor = vec4(c * a * 1.6, a); }`,
+      })
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.42, 0.42, h * 0.5 + lift, 40, 1, true), coneMat)
+      cone.position.y = 0.15 + (h * 0.5 + lift) / 2
+      g.add(cone)
+    }
+    const pivot = new THREE.Group()
+    pivot.position.y = lift + h * 0.5 + 0.2 + (opts.puck === false ? 0 : 0.15)
+    pivot.rotation.y = opts.ry ?? 0
+    g.add(pivot)
+    if (map) {
+      const mat = holoMat(map, tint, opts.mix ?? 0.35, opts.k ?? 1)
+      holoMats.push(mat)
+      const img = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat)
+      pivot.add(img)
+    }
+    const rings: THREE.Mesh[] = []
+    if (opts.rings) {
+      for (let r = 0; r < 2; r++) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(w * (0.55 + r * 0.12), 0.02, 8, 96), accentMat[tint] ?? emit(tint, 1.6))
+        ring.rotation.x = Math.PI / 2 + (r ? 0.35 : -0.25)
+        pivot.add(ring)
+        rings.push(ring)
+      }
+    }
+    const seed = p[0] * 0.7 + p[2] * 0.13
+    const base0 = opts.ry ?? 0
+    dynamic.push({
+      tick: (t) => {
+        pivot.rotation.y = base0 + Math.sin(t * 0.35 + seed) * 0.28
+        pivot.position.y = lift + h * 0.5 + 0.35 + Math.sin(t * 0.8 + seed) * 0.05
+        rings.forEach((r, j) => (r.rotation.z = t * (j ? -0.25 : 0.18)))
+      },
+    })
+    return g
+  }
+
+  /* ---------------------------------------------------- decor kit */
+  const ART_PAL = [
+    ['#0c0d12', LIME, '#2f6b3a', PAPER],
+    ['#0e0b16', VIOLET, PINK, '#ffd9a8'],
+    ['#0a1016', CYAN, '#1d3b57', PAPER],
+    ['#120b0a', WARM, '#c23a2b', '#f1dfc0'],
+    ['#efece4', '#141414', LIME, '#7b7b74'],
+  ]
+  /** abstract artwork for the frames (decoration only, not presented as anyone's work) */
+  const art = (seed: number) => {
+    const r = rng(seed * 977 + 13)
+    const pal = ART_PAL[seed % ART_PAL.length]
+    const kind = seed % 4
+    return tex(512, 640, (g, w, h) => {
+      g.fillStyle = pal[0]
+      g.fillRect(0, 0, w, h)
+      if (kind === 0) {
+        // soft orbs
+        for (let i = 0; i < 5; i++) {
+          const x = r() * w
+          const y = r() * h
+          const rad = 120 + r() * 220
+          const gr = g.createRadialGradient(x, y, 0, x, y, rad)
+          gr.addColorStop(0, pal[1 + (i % 3)])
+          gr.addColorStop(1, 'rgba(0,0,0,0)')
+          g.globalAlpha = 0.75
+          g.fillStyle = gr
+          g.fillRect(0, 0, w, h)
+        }
+      } else if (kind === 1) {
+        // flowing ribbons
+        g.lineCap = 'round'
+        for (let i = 0; i < 9; i++) {
+          g.strokeStyle = pal[1 + (i % 3)]
+          g.globalAlpha = 0.85
+          g.lineWidth = 10 + r() * 16
+          g.beginPath()
+          const y0 = 80 + i * 55
+          for (let x = -10; x <= w + 10; x += 8) g.lineTo(x, y0 + Math.sin(x * 0.012 + i * 0.6) * (40 + i * 4))
+          g.stroke()
+        }
+      } else if (kind === 2) {
+        // bauhaus
+        for (let i = 0; i < 7; i++) {
+          g.fillStyle = pal[1 + (i % 3)]
+          g.globalAlpha = 0.95
+          const s = 80 + r() * 180
+          const x = r() * (w - s)
+          const y = r() * (h - s)
+          if (r() < 0.5) {
+            g.beginPath()
+            g.arc(x + s / 2, y + s / 2, s / 2, 0, Math.PI * (r() < 0.5 ? 1 : 2))
+            g.fill()
+          } else g.fillRect(x, y, s, s * 0.6)
+        }
+      } else {
+        // concentric arcs
+        g.lineWidth = 18
+        for (let i = 0; i < 12; i++) {
+          g.strokeStyle = pal[1 + (i % 3)]
+          g.globalAlpha = 0.9 - i * 0.05
+          g.beginPath()
+          g.arc(w * 0.5, h * 0.62, 40 + i * 30, Math.PI, Math.PI * 2)
+          g.stroke()
+        }
+      }
+      g.globalAlpha = 1
+    })
+  }
+  let artSeed = 1
+  /** a framed piece with a picture light above it and a soft wash on the wall */
+  const framed = (map: THREE.Texture | null, w: number, h: number, p: V3, ry: number, wall = '#ffe7c4') => {
+    const t = map ?? art(artSeed++)
+    const g = new THREE.Group()
+    box(w + 0.16, h + 0.16, 0.06, M.dark, [0, 0, 0], 0, g)
+    box(w + 0.04, h + 0.04, 0.065, M.white, [0, 0, 0.005], 0, g)
+    plane(w, h, new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.35 }), [0, 0, 0.04], 0, g)
+    box(w * 0.5, 0.05, 0.12, M.metal, [0, h / 2 + 0.22, 0.1], 0, g)
+    box(w * 0.46, 0.02, 0.02, M.strip, [0, h / 2 + 0.2, 0.16], 0, g)
+    g.position.set(...p)
+    g.rotation.y = ry
+    statics.add(g)
+    const n = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry))
+    wash(wall, w * 2.2, h * 1.6, [p[0] + n.x * 0.02, p[1] + 0.1, p[2] + n.z * 0.02], ry, 0.22)
+  }
+  /** a potted plant: a ceramic pot and a fan of broad leaves */
+  const plant = (p: V3, s = 1) => {
+    const g = new THREE.Group()
+    cyl(0.28 * s, 0.22 * s, 0.6 * s, M.pot, [0, 0.3 * s, 0], 24, g)
+    const r = rng(Math.round(p[0] * 31 + p[2] * 17))
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + r()
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.26 * s, 10, 6), i % 2 ? M.leaf : M.leaf2)
+      leaf.scale.set(0.45, 0.06, 1.25)
+      leaf.position.set(Math.sin(a) * 0.32 * s, (0.75 + r() * 0.6) * s, Math.cos(a) * 0.32 * s)
+      leaf.rotation.set(-0.5 - r() * 0.4, a, 0)
+      g.add(leaf)
+      cyl(0.012 * s, 0.015 * s, 0.6 * s, M.leaf, [Math.sin(a) * 0.15 * s, 0.75 * s, Math.cos(a) * 0.15 * s], 5, g)
+    }
+    g.position.set(...p)
+    statics.add(g)
+  }
+  const sofa = (p: V3, ry: number, len = 2.4, mat = M.fabric) => {
+    const g = new THREE.Group()
+    rbox(len, 0.42, 0.95, 0.1, mat, [0, 0.32, 0], 0, g)
+    rbox(len, 0.55, 0.22, 0.08, mat, [0, 0.72, -0.4], 0, g)
+    rbox(0.22, 0.4, 0.95, 0.08, mat, [-len / 2 + 0.11, 0.6, 0], 0, g)
+    rbox(0.22, 0.4, 0.95, 0.08, mat, [len / 2 - 0.11, 0.6, 0], 0, g)
+    box(len - 0.1, 0.08, 0.85, M.dark, [0, 0.06, 0], 0, g)
+    g.position.set(...p)
+    g.rotation.y = ry
+    statics.add(g)
+  }
+  const chair = (p: V3, ry: number, mat = M.fabric) => {
+    const g = new THREE.Group()
+    rbox(0.55, 0.12, 0.55, 0.05, mat, [0, 0.48, 0], 0, g)
+    rbox(0.55, 0.55, 0.1, 0.05, mat, [0, 0.8, -0.24], 0, g)
+    cyl(0.03, 0.03, 0.42, M.metal, [0, 0.24, 0], 8, g)
+    cyl(0.28, 0.28, 0.03, M.metal, [0, 0.02, 0], 20, g)
+    g.position.set(...p)
+    g.rotation.y = ry
+    statics.add(g)
+  }
+  /** an abstract interface for screens: soft charts and waveforms, no fake numbers */
+  const uiTex = (accent: string, seed: number) =>
+    tex(640, 400, (g, w, h) => {
+      const r = rng(seed)
+      g.fillStyle = '#07090e'
+      g.fillRect(0, 0, w, h)
+      g.fillStyle = 'rgba(255,255,255,0.05)'
+      g.fillRect(16, 16, w - 32, 40)
+      g.fillStyle = accent
+      g.fillRect(28, 30, 80, 12)
+      g.lineWidth = 5
+      g.strokeStyle = accent
+      g.beginPath()
+      for (let x = 0; x < w - 60; x += 10) g.lineTo(30 + x, 200 - Math.sin(x * 0.02 + seed) * 50 - r() * 20)
+      g.stroke()
+      for (let i = 0; i < 9; i++) {
+        g.fillStyle = i % 3 ? 'rgba(255,255,255,0.22)' : accent
+        const bh = 30 + r() * 90
+        g.fillRect(40 + i * 62, h - 30 - bh, 36, bh)
+      }
+    })
+  const screen = (w: number, h: number, accent: string, seed: number, p: V3, ry: number) => {
+    const g = new THREE.Group()
+    box(w + 0.06, h + 0.06, 0.05, M.dark, [0, 0, 0], 0, g)
+    shown(uiTex(accent, seed), w, h, [0, 0, 0.03], 0, 1.1, g)
+    g.position.set(...p)
+    g.rotation.y = ry
+    statics.add(g)
+  }
+  const desk = (p: V3, ry: number, accent: string, seed: number) => {
+    const g = new THREE.Group()
+    rbox(1.8, 0.06, 0.85, 0.02, M.white, [0, 0.74, 0], 0, g)
+    box(0.06, 0.72, 0.7, M.metal, [-0.82, 0.37, 0], 0, g)
+    box(0.06, 0.72, 0.7, M.metal, [0.82, 0.37, 0], 0, g)
+    box(1.7, 0.02, 0.02, accentMat[accent] ?? M.strip, [0, 0.7, 0.42], 0, g)
+    g.position.set(...p)
+    g.rotation.y = ry
+    statics.add(g)
+    const n = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry))
+    const back = new THREE.Vector3(p[0], 0, p[2]).addScaledVector(n, -0.3)
+    screen(0.9, 0.52, accent, seed, [back.x, 1.12, back.z], ry)
+    box(0.04, 0.3, 0.04, M.metal, [back.x - n.x * 0.04, 0.9, back.z - n.z * 0.04], ry)
+    chair([p[0] + n.x * 0.75, 0, p[2] + n.z * 0.75], ry + Math.PI)
+  }
+
+  /* ---------------------------------------------------- the shell */
+  const wallZ = (z: number, h: number, door = true, mat = M.wall) => {
+    const dw = 3.2
+    const dh = 3.3
+    if (!door) return void box(W * 2, h, 0.3, mat, [0, h / 2, z])
+    box(W - dw / 2, h, 0.3, mat, [-(W + dw / 2) / 2, h / 2, z])
+    box(W - dw / 2, h, 0.3, mat, [(W + dw / 2) / 2, h / 2, z])
+    box(dw, h - dh, 0.3, mat, [0, dh + (h - dh) / 2, z])
+    // a lit portal frame round the door
+    box(dw + 0.2, 0.08, 0.36, M.strip, [0, dh + 0.04, z])
+    box(0.08, dh, 0.36, M.strip, [-dw / 2 - 0.06, dh / 2, z])
+    box(0.08, dh, 0.36, M.strip, [dw / 2 + 0.06, dh / 2, z])
+  }
+  const room = (i: number, accent: string) => {
+    const h = HEIGHT[i]
+    const t = zTop(i)
+    const b = zBot(i)
+    const m = zMid(i)
+    plane(W * 2, D, M.floor, [0, 0, m], 0).rotation.x = -Math.PI / 2
+    const c = plane(W * 2, D, M.ceil, [0, h, m], 0)
+    c.rotation.x = Math.PI / 2
+    box(0.3, h, D, M.wall, [-W - 0.15, h / 2, m])
+    box(0.3, h, D, M.wall, [W + 0.15, h / 2, m])
+    if (i < 7) wallZ(b, h, true)
+    else wallZ(b, h, false, M.wallLight)
+    // ceiling: two long light lines and a recessed accent cove along each wall
+    for (const x of [-3, 3]) box(0.14, 0.05, D - 2, M.strip, [x, h - 0.03, m])
+    for (const s of [-1, 1]) {
+      box(0.06, 0.06, D - 0.4, accentMat[accent], [s * (W - 0.05), h - 0.35, m])
+      if (s === SIDE(i)) box(0.05, 0.05, D - 0.4, accentMat[accent], [s * (W - 0.05), 0.06, m]) // floor skirting light
+    }
+    // wide wall panels with deep seams on both sides (wide enough never to shimmer)
+    for (const s of [-1, 1])
+      for (let z = t - 1.5; z > b + 1; z -= 3) box(0.06, h - 1.2, 2.9, M.panel, [s * (W - 0.03), h / 2, z])
+    // warm uplights washing both walls, so the room reads in depth
+    for (const s of [-1, 1])
+      for (let z = t - 2; z > b + 1; z -= 4) {
+        wash('#ffdcb0', 3.2, h * 1.1, [s * (W - 0.12), h * 0.4, z], -s * Math.PI / 2, 0.3)
+        box(0.3, 0.06, 0.16, M.strip, [s * (W - 0.12), 0.04, z])
+      }
+    // a floor inlay running down the middle
+    box(1.2, 0.01, D - 1, std('#121620', 0.15, 0.8), [0, 0.006, m])
+  }
+
+  /* ================================================================ plaza */
+  {
+    const g = plane(40, 30, M.floorPlaza, [0, 0, 12])
+    g.rotation.x = -Math.PI / 2
+    // the facade: a glass front between steel fins, a canopy with the logo
+    const fh = 8
+    box(W * 2 + 4, 0.5, 0.4, M.metal, [0, fh, 0])
+    for (let x = -W - 2; x <= W + 2; x += 2.5) box(0.18, fh, 0.4, M.metal, [x, fh / 2, 0.05])
+    plane(W * 2 + 4, fh, M.glass, [0, fh / 2, 0.2])
+    box(8, 0.25, 4, M.dark, [0, 3.9, 2])
+    box(7.6, 0.04, 0.05, M.lime, [0, 3.76, 4])
+    for (const x of [-3.6, 3.6]) cyl(0.08, 0.08, 3.9, M.metal, [x, 1.95, 3.8], 12)
+    if (logoT) shown(logoT, 4.6, (4.6 * 135) / 402, [0, 6.4, 0.35], 0, 1.4)
+    sign(['RAINLIFE MEDIA HQ'], 3.2, [0, 4.35, 4.05], 0, { size: 90, track: 14, weight: 600, align: 'center', color: PAPER }, 1)
+    // planters and bollards along the approach
+    for (const s of [-1, 1]) {
+      for (let z = 5; z < 22; z += 4.5) {
+        box(1.4, 0.6, 1.4, M.dark, [s * 5, 0.3, z])
+        plant([s * 5, 0.6, z], 1.1)
+        cyl(0.08, 0.1, 1, M.metal, [s * 2.8, 0.5, z + 2], 12)
+        cyl(0.07, 0.07, 0.08, M.lime, [s * 2.8, 1.03, z + 2], 12)
+      }
+    }
+    wash(LIME, 10, 6, [0, 2.5, 0.25], 0, 0.18)
+    // two holo totems either side of the walkway
+    holo(logoT, 1.6, (1.6 * 135) / 402, [-3.4, 0, 7], LIME, { mix: 0.25, ry: 0.35 })
+    holo(logoT, 1.6, (1.6 * 135) / 402, [3.4, 0, 7], LIME, { mix: 0.25, ry: -0.35 })
+  }
+
+  /* ================================================================ 1 lobby (About) */
+  {
+    const i = 1
+    room(i, LIME)
+    const t = zTop(i)
+    const s = SIDE(i)
+    // reception: a curved white desk with a lime underglow, the logo wall behind it
+    const arc = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 1.1, 48, 1, false, -Math.PI * 0.42, Math.PI * 0.84), M.white)
+    place(arc, [s * 3.2, 0.55, t - 9.6], -s * Math.PI / 2)
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.75, 0.06, 48, 1, false, -Math.PI * 0.42, Math.PI * 0.84), M.walnut)
+    place(top, [s * 3.2, 1.13, t - 9.6], -s * Math.PI / 2)
+    const glowArc = new THREE.Mesh(new THREE.TorusGeometry(2.62, 0.035, 8, 64, Math.PI * 0.84), M.lime)
+    place(glowArc, [s * 3.2, 0.06, t - 9.6], 0)
+    glowArc.rotation.set(Math.PI / 2, 0, (s > 0 ? Math.PI : 0) - Math.PI * 0.42)
+    // logo wall: a dark slab with the original logo backlit
+    box(0.2, 3.4, 7.5, M.dark, [s * (W - 0.15), 3.3, t - 9.6])
+    if (logoT) shown(logoT, 6.2, (6.2 * 135) / 402, [s * (W - 0.27), 3.6, t - 9.6], -s * Math.PI / 2, 1.5)
+    wash(LIME, 9, 5, [s * (W - 0.26), 3.4, t - 9.6], -s * Math.PI / 2, 0.15)
+    sign(["Creativity isn't just what we do.", "It's how we think."], 4.6, [s * (W - 0.27), 1.95, t - 9.6], -s * Math.PI / 2, { size: 92, weight: 600, align: 'center', sub: 'Who we are' }, 1)
+    // the hologram above reception
+    holo(logoT, 2.8, (2.8 * 135) / 402, [s * 3.2, 1.16, t - 9.6], LIME, { ry: -s * Math.PI / 2, mix: 0.2, rings: true, puck: false })
+    // a ring light in the ceiling over it
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.06, 10, 80), emit('#fff3e0', 0.7))
+    ring.rotation.x = Math.PI / 2
+    place(ring, [s * 3.2, HEIGHT[i] - 0.4, t - 9.6], 0)
+    // gallery wall opposite
+    framed(null, 1.5, 1.9, [-s * (W - 0.12), 2.6, t - 4.2], s * Math.PI / 2)
+    framed(null, 1.1, 1.4, [-s * (W - 0.12), 2.35, t - 6.6], s * Math.PI / 2)
+    framed(null, 1.5, 1.9, [-s * (W - 0.12), 2.6, t - 9.0], s * Math.PI / 2)
+    framed(null, 2.4, 1.5, [-s * (W - 0.12), 2.45, t - 12.6], s * Math.PI / 2)
+    // lounge
+    sofa([-s * 5.6, 0, t - 15.2], s * Math.PI / 2, 2.8, M.fabricLime)
+    rbox(1.2, 0.36, 0.7, 0.08, M.walnut, [-s * 4.2, 0.18, t - 15.2], 0)
+    sofa([-s * 3.6, 0, t - 13.2], Math.PI, 1.9)
+    plant([s * 6.6, 0, t - 1.5], 1.4)
+    plant([-s * 6.8, 0, t - 1.5], 1.2)
+    plant([-s * 6.8, 0, t - 16.8], 1.5)
+    plant([s * 6.6, 0, t - 16.8], 1.1)
+  }
+
+  /* ================================================================ 2 studio (Expertise) */
+  {
+    const i = 2
+    room(i, CYAN)
+    const t = zTop(i)
+    const s = SIDE(i)
+    sign(['Our expertise'], 3.6, [s * (W - 0.1), 4.3, t - 9], -s * Math.PI / 2, { size: 120, weight: 800, sub: 'What we do', subColor: CYAN }, 1.2)
+    // five workstations along the feature wall, a discipline hologram over each
+    SERVICES.forEach((sv, n) => {
+      const z = t - 2.6 - n * 3.2
+      desk([s * 5.6, 0, z], -s * Math.PI / 2, CYAN, n * 11 + 3)
+      const card = text([sv.title], { size: 96, weight: 700, sub: sv.no, subColor: CYAN, w: 1600 })
+      holo(card.t, 2.6, 2.6 / card.aspect, [s * 3.4, 0, z], CYAN, { ry: -s * 0.5, mix: 0.15, k: 1.3 })
+    })
+    // hexagon felt acoustic tiles and frames on the opposite wall
+    for (let r = 0; r < 3; r++)
+      for (let c = 0; c < 6; c++) {
+        const hx = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 6), r === 1 && c % 2 ? M.cyan : M.felt)
+        hx.rotation.z = Math.PI / 2
+        place(hx, [-s * (W - 0.06), 2.2 + r * 0.95, t - 9.5 - c * 1.0 - (r % 2) * 0.5], 0)
+      }
+    framed(null, 1.4, 1.8, [-s * (W - 0.12), 2.5, t - 4], s * Math.PI / 2)
+    framed(null, 1.4, 1.8, [-s * (W - 0.12), 2.5, t - 16], s * Math.PI / 2)
+    rbox(2.4, 0.9, 1.2, 0.1, M.white, [-s * 3.8, 0.45, t - 9.5], 0) // a stand-up table
+    for (const dz of [-1, 0, 1]) cyl(0.2, 0.2, 0.75, M.dark, [-s * 4.7, 0.37, t - 9.5 + dz * 0.6], 16)
+    plant([-s * 6.9, 0, t - 1.4], 1.3)
+    plant([s * 6.9, 0, t - 17], 1.3)
+  }
+
+  /* ================================================================ 3 screening room (Work) */
+  {
+    const i = 3
+    room(i, VIOLET)
+    const t = zTop(i)
+    const s = SIDE(i)
+    // a curved LED wall with the four categories, each a labelled placeholder
+    const R = 9
+    const seg = 4
+    WORK_CATEGORIES.forEach((cat, n) => {
+      const tile = tex(800, 480, (g, w, h) => {
+        const gr = g.createLinearGradient(0, 0, w, h)
+        gr.addColorStop(0, '#120e22')
+        gr.addColorStop(1, '#0a0a12')
+        g.fillStyle = gr
+        g.fillRect(0, 0, w, h)
+        g.strokeStyle = LIME
+        g.lineWidth = 6
+        const c = 40
+        for (const [x, y, dx, dy] of [
+          [24, 24, 1, 1],
+          [w - 24, 24, -1, 1],
+          [24, h - 24, 1, -1],
+          [w - 24, h - 24, -1, -1],
+        ]) {
+          g.beginPath()
+          g.moveTo(x, y + dy * c)
+          g.lineTo(x, y)
+          g.lineTo(x + dx * c, y)
+          g.stroke()
+        }
+        g.textAlign = 'center'
+        g.fillStyle = LIME
+        g.font = `700 30px ${FONT}`
+        g.fillText(cat.toUpperCase(), w / 2, 150)
+        g.fillStyle = PAPER
+        g.font = `800 58px ${FONT}`
+        g.fillText('PROJECT FILM', w / 2, 240)
+        g.fillText('COMING SOON', w / 2, 305)
+        g.fillStyle = 'rgba(245,244,239,0.5)'
+        g.font = `500 24px ${FONT}`
+        g.fillText('Placeholder', w / 2, 370)
+      })
+      const a0 = -0.42 + (n / seg) * 0.84
+      const a1 = a0 + 0.84 / seg - 0.012
+      const geo = new THREE.CylinderGeometry(R, R, 2.6, 16, 1, true, a0, a1 - a0)
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tile, side: THREE.BackSide, toneMapped: false }))
+      // a cylinder segment's uv runs right→left from inside: flip it
+      tile.wrapS = THREE.RepeatWrapping
+      tile.repeat.x = -1
+      tile.offset.x = 1
+      place(mesh, [s * (W - 0.7 - R), 2.9, t - 9.5], s > 0 ? Math.PI / 2 : -Math.PI / 2)
+    })
+    wash(VIOLET, 12, 6, [s * (W - 0.4), 3, t - 9.5], -s * Math.PI / 2, 0.2)
+    sign(['Our work, in lights.'], 4.2, [s * (W - 0.25), 5.1, t - 9.5], -s * Math.PI / 2, { size: 110, weight: 800, align: 'center' }, 1.1)
+    // three rising rows of seats facing it
+    for (let r = 0; r < 3; r++) {
+      const x = -s * (3.2 + r * 1.5)
+      box(1.5, 0.3 * r + 0.02, 10, M.dark, [x, 0.15 * r, t - 9.5])
+      box(0.05, 0.05, 9.6, M.violet, [x + s * 0.76, 0.3 * r + 0.02, t - 9.5])
+      for (let n = 0; n < 6; n++) {
+        const z = t - 5.4 - n * 1.65
+        const g = new THREE.Group()
+        rbox(0.7, 0.18, 0.7, 0.06, M.fabric, [0, 0.45, 0], 0, g)
+        rbox(0.7, 0.7, 0.14, 0.06, M.fabric, [0, 0.8, -0.32], 0, g)
+        rbox(0.1, 0.3, 0.6, 0.04, M.dark, [-0.4, 0.55, -0.02], 0, g)
+        g.position.set(x, 0.3 * r, z)
+        g.rotation.y = s * Math.PI / 2
+        statics.add(g)
+      }
+    }
+    framed(null, 1.2, 1.6, [-s * (W - 0.12), 2.6, t - 2.5], s * Math.PI / 2)
+    framed(null, 1.2, 1.6, [-s * (W - 0.12), 2.6, t - 16.5], s * Math.PI / 2)
+  }
+
+  /* ================================================================ 4 IP hall (IPs) */
+  {
+    const i = 4
+    room(i, PINK)
+    const t = zTop(i)
+    const s = SIDE(i)
+    sign(['Our IPs'], 2.6, [s * (W - 0.1), 4.6, t - 9.5], -s * Math.PI / 2, { size: 130, weight: 800, sub: 'Built in-house', subColor: PINK }, 1.2)
+    IPS.forEach((ip, n) => {
+      const z = t - 4 - n * 5
+      const lt = ipLogos[n] ? imgTex(ipLogos[n], 0, 0, 0, 0, 512) : null
+      cyl(0.75, 0.9, 0.9, M.white, [s * 3.6, 0.45, z], 48)
+      const inlay = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.04, 8, 64), emit(ip.tones[0], 1.6))
+      inlay.rotation.x = Math.PI / 2
+      place(inlay, [s * 3.6, 0.02, z], 0)
+      holo(lt, 1.8, 1.8, [s * 3.6, 0.9, z], ip.tones[0], { ry: -s * 0.45, mix: 0.1, rings: true })
+      sign([ip.name], 1.6, [s * 4.45, 0.62, z], -s * Math.PI / 2 + s * 0.4, { size: 90, weight: 700, sub: `@${ip.handle}`, subColor: ip.tones[0] }, 0.9)
+      wash(ip.tones[0], 4, 4, [s * (W - 0.3), 2.6, z], -s * Math.PI / 2, 0.16)
+    })
+    // the posters we have, framed big on the opposite wall
+    framed(holiPoster ? imgTex(holiPoster, 0, 0, 0, 0, 900) : null, 2.0, 2.0 * (holiPoster ? holiPoster.naturalHeight / holiPoster.naturalWidth : 1.3), [-s * (W - 0.12), 2.9, t - 6], s * Math.PI / 2)
+    framed(wyPoster ? imgTex(wyPoster, 0, 0, 0, 0, 900) : null, 1.8, 1.8 * (wyPoster ? wyPoster.naturalHeight / wyPoster.naturalWidth : 1.4), [-s * (W - 0.12), 2.9, t - 12.5], s * Math.PI / 2)
+    plant([-s * 6.8, 0, t - 9.3], 1.3)
+    sofa([-s * 5.4, 0, t - 16.4], s * Math.PI / 2, 2.4)
+  }
+
+  /* ================================================================ 5 events room (Events) */
+  {
+    const i = 5
+    room(i, WARM)
+    const t = zTop(i)
+    const s = SIDE(i)
+    // the holo city table: a round table with a glowing grid top and a miniature skyline
+    const cx = s * 2.8
+    const cz = t - 9
+    cyl(1.9, 1.9, 0.12, M.dark, [cx, 0.92, cz], 64)
+    cyl(0.6, 0.9, 0.86, M.metal, [cx, 0.43, cz], 32)
+    const grid = tex(512, 512, (g, w, h) => {
+      g.fillStyle = 'rgba(0,0,0,0)'
+      g.clearRect(0, 0, w, h)
+      g.strokeStyle = 'rgba(255,170,90,0.55)'
+      g.lineWidth = 3
+      for (let x = 0; x <= w; x += 64) {
+        g.beginPath()
+        g.moveTo(x, 0)
+        g.lineTo(x, h)
+        g.stroke()
+        g.beginPath()
+        g.moveTo(0, x)
+        g.lineTo(w, x)
+        g.stroke()
+      }
+      g.beginPath()
+      g.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2)
+      g.strokeStyle = WARM
+      g.lineWidth = 8
+      g.stroke()
+    })
+    const top = new THREE.Mesh(
+      new THREE.CircleGeometry(1.8, 64),
+      new THREE.MeshBasicMaterial({ map: grid, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    )
+    top.rotation.x = -Math.PI / 2
+    place(top, [cx, 0.99, cz], 0, dyn)
+    const city = new THREE.Group()
+    const r = rng(42)
+    const bmat = new THREE.MeshBasicMaterial({ color: new THREE.Color(WARM).multiplyScalar(0.6), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+    for (let n = 0; n < 34; n++) {
+      const a = r() * Math.PI * 2
+      const d = Math.sqrt(r()) * 1.4
+      const h = 0.1 + r() * 0.5 * (1.4 - d)
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.14, h, 0.14), bmat)
+      b.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d)
+      city.add(b)
+    }
+    city.position.set(cx, 1.0, cz)
+    dyn.add(city)
+    const ev = EVENTS[0]
+    if (ev) {
+      const d0 = new Date(ev.start)
+      const d1 = new Date(new Date(ev.end).getTime() - 1)
+      const mon = d0.toLocaleString('en-GB', { month: 'short', timeZone: 'Asia/Kolkata' })
+      const days = `${d0.toLocaleString('en-GB', { day: 'numeric', timeZone: 'Asia/Kolkata' })} & ${d1.toLocaleString('en-GB', { day: 'numeric', timeZone: 'Asia/Kolkata' })} ${mon}`
+      const card = text([ev.name], { size: 100, weight: 800, sub: `${ev.city} · ${days}`, subColor: WARM, w: 1800 })
+      holo(card.t, 2.8, 2.8 / card.aspect, [cx, 1.3, cz], WARM, { ry: -s * 0.45, mix: 0.12, puck: false, k: 1.3 })
+      // a pin over the city
+      const pin = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 16), M.warm)
+      pin.rotation.x = Math.PI
+      place(pin, [cx + 0.3, 1.75, cz - 0.2], 0, dyn)
+      dynamic.push({ tick: (tt) => ((pin.position.y = 1.75 + Math.sin(tt * 1.4) * 0.06), (city.rotation.y = tt * 0.05)) })
+    }
+    if (wyPoster) framed(imgTex(wyPoster, 0, 0, 0, 0, 900), 2.2, (2.2 * wyPoster.naturalHeight) / wyPoster.naturalWidth, [s * (W - 0.12), 2.9, t - 9], -s * Math.PI / 2)
+    // a calendar wall: twelve months, December lit
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    months.forEach((mo, n) => {
+      const col = n % 4
+      const row = Math.floor(n / 4)
+      const on = mo === 'Dec'
+      const t2 = text([mo], { size: 150, weight: 700, color: on ? '#0b0b0b' : 'rgba(245,244,239,0.55)', align: 'center', w: 512 })
+      const tile = box(0.9, 0.7, 0.05, on ? M.warm : M.panel, [-s * (W - 0.1), 3.4 - row * 0.85, t - 6.8 - col * 1.05], s * Math.PI / 2)
+      tile.userData.keep = true
+      shown(t2.t, 0.6, 0.6 / t2.aspect, [-s * (W - 0.14), 3.4 - row * 0.85, t - 6.8 - col * 1.05], s * Math.PI / 2, on ? 1 : 0.9)
+    })
+    sign(['Events'], 2.4, [-s * (W - 0.12), 4.5, t - 8.4], s * Math.PI / 2, { size: 120, weight: 800, sub: 'Where to find us', subColor: WARM }, 1.1)
+    for (let n = 0; n < 4; n++) chair([s * 2.8 + Math.cos(n * 1.57) * 2.6, 0, cz + Math.sin(n * 1.57) * 2.6], -n * 1.57 - Math.PI / 2)
+    plant([-s * 6.8, 0, t - 1.4], 1.3)
+    plant([-s * 6.8, 0, t - 16.8], 1.3)
+  }
+
+  /* ================================================================ 6 workshop (Approach) */
+  {
+    const i = 6
+    room(i, CYAN)
+    const t = zTop(i)
+    const s = SIDE(i)
+    // frosted glass boards with the five steps, in order along the feature wall
+    APPROACH.forEach((st, n) => {
+      const z = t - 2.6 - n * 3.2
+      const g = new THREE.Group()
+      box(2.6, 2.0, 0.04, M.frost, [0, 0, 0], 0, g)
+      box(2.64, 0.04, 0.06, M.cyan, [0, 1.0, 0], 0, g)
+      const tt = text([st.title], { size: 130, weight: 800, sub: st.no, subColor: CYAN, w: 1400 })
+      glyphs(tt.t, 2.2, 2.2 / tt.aspect, [0, 0.45, 0.04], g, 1.1)
+      const words = st.text.split(' ')
+      const lines: string[] = []
+      let cur = ''
+      for (const w of words) {
+        if ((cur + ' ' + w).length > 38) {
+          lines.push(cur)
+          cur = w
+        } else cur = cur ? cur + ' ' + w : w
+      }
+      if (cur) lines.push(cur)
+      const body = text(lines, { size: 54, weight: 500, color: 'rgba(245,244,239,0.82)', w: 1400 })
+      glyphs(body.t, 2.2, 2.2 / body.aspect, [0, -0.35, 0.04], g, 1)
+      g.position.set(s * (W - 0.6), 2.3, z)
+      g.rotation.y = -s * Math.PI / 2
+      dyn.add(g) // transparent: not merged
+      cyl(0.03, 0.03, 1.3, M.metal, [s * (W - 0.6), 0.65, z - 1.1], 8)
+      cyl(0.03, 0.03, 1.3, M.metal, [s * (W - 0.6), 0.65, z + 1.1], 8)
+    })
+    sign(['Our approach'], 3.2, [s * (W - 0.1), 4.45, t - 9], -s * Math.PI / 2, { size: 120, weight: 800, sub: 'How an idea moves', subColor: CYAN }, 1.1)
+    // the idea core: a wireframe form turning slowly over a holo table
+    const cx = -s * 4.6
+    const cz = t - 11.5
+    rbox(2.2, 0.9, 2.2, 0.12, M.dark, [cx, 0.45, cz], 0)
+    box(2.0, 0.02, 2.0, M.cyan, [cx, 0.91, cz]).userData.keep = true
+    const core = new THREE.Group()
+    core.position.set(cx, 2.1, cz)
+    dyn.add(core)
+    const wire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(0.75, 1)),
+      new THREE.LineBasicMaterial({ color: new THREE.Color(CYAN).multiplyScalar(1.6), toneMapped: false, transparent: true, opacity: 0.85 }),
+    )
+    core.add(wire)
+    const inner = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 2), emit(LIME, 0.75))
+    core.add(inner)
+    for (let n = 0; n < 3; n++) {
+      const rr = new THREE.Mesh(new THREE.TorusGeometry(1.05 + n * 0.14, 0.018, 8, 96), n === 1 ? M.lime : M.cyan)
+      rr.rotation.set(Math.PI / 2 + n * 0.5, n * 0.7, 0)
+      core.add(rr)
+    }
+    wash(CYAN, 4, 4, [cx, 2.1, cz], 0, 0.12).lookAt(0, 2.1, cz + 10)
+    dynamic.push({
+      tick: (tt) => {
+        core.rotation.y = tt * 0.22
+        wire.rotation.x = tt * 0.12
+        inner.scale.setScalar(1 + Math.sin(tt * 1.2) * 0.04)
+      },
+    })
+    // a pin board of blank coloured notes, stools
+    box(0.06, 1.8, 4, M.felt, [-s * (W - 0.06), 2.3, t - 15])
+    const r = rng(9)
+    const notes = [M.lime, M.cyan, M.warm, M.white]
+    for (let n = 0; n < 14; n++) box(0.02, 0.32, 0.32, notes[n % 4], [-s * (W - 0.1), 1.6 + r() * 1.4, t - 13.4 - r() * 3.2], 0)
+    for (let n = 0; n < 3; n++) cyl(0.22, 0.22, 0.7, M.white, [cx + s * 1.6, 0.35, cz + 1.6 - n * 0.8], 20)
+    framed(null, 1.3, 1.7, [-s * (W - 0.12), 2.6, t - 4], s * Math.PI / 2)
+    plant([-s * 6.9, 0, t - 1.4], 1.4)
+  }
+
+  /* ================================================================ 7 brand room (Contact) */
+  {
+    const i = 7
+    room(i, LIME)
+    const t = zTop(i)
+    const b = zBot(i)
+    // a light wall at the end with the original logo on a black plate, and a portal ring
+    rbox(5.4, 3.0, 0.12, 0.08, M.dark, [0, 3.7, b + 0.25])
+    if (logoT) shown(logoT, 4.6, (4.6 * 135) / 402, [0, 3.95, b + 0.33], 0, 1.5)
+    sign(['@rainlifemedia'], 2.2, [0, 2.75, b + 0.34], 0, { size: 100, weight: 600, align: 'center', color: LIME }, 1)
+    const portal = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.07, 12, 128), M.lime)
+    place(portal, [0, 3.7, b + 0.5], 0, dyn)
+    const portal2 = new THREE.Mesh(new THREE.TorusGeometry(3.45, 0.035, 12, 128), M.strip)
+    place(portal2, [0, 3.7, b + 0.55], 0, dyn)
+    wash(LIME, 16, 10, [0, 3.7, b + 0.35], 0, 0.14)
+    dynamic.push({ tick: (tt) => ((portal.rotation.z = tt * 0.05), (portal2.rotation.z = -tt * 0.03)) })
+    for (const s of [-1, 1]) {
+      framed(null, 1.5, 2.0, [s * (W - 0.12), 2.6, t - 5], -s * Math.PI / 2)
+      framed(null, 1.5, 2.0, [s * (W - 0.12), 2.6, t - 10], -s * Math.PI / 2)
+      plant([s * 6.6, 0, b + 1.6], 1.6)
+      rbox(2.6, 0.45, 0.6, 0.08, M.walnut, [s * 4.6, 0.22, t - 7.5], Math.PI / 2)
+    }
+  }
+
+  /* ---------------------------------------------------- dust in the light */
+  const DUST = mobile ? 500 : 1400
+  const dPos = new Float32Array(DUST * 3)
+  const r0 = rng(5)
+  for (let n = 0; n < DUST; n++) {
+    dPos[n * 3] = (r0() - 0.5) * W * 2
+    dPos[n * 3 + 1] = r0() * 5
+    dPos[n * 3 + 2] = 10 - r0() * (7 * D + 10)
+  }
+  const dGeo = new THREE.BufferGeometry()
+  dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3))
+  const dust = new THREE.Points(
+    dGeo,
+    new THREE.PointsMaterial({ size: 0.05, map: glowTex, color: '#cfd8ff', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }),
+  )
+  dust.frustumCulled = false
+  dyn.add(dust)
+  dynamic.push({ tick: (tt) => ((dust.position.y = Math.sin(tt * 0.1) * 0.3), (dust.position.x = Math.sin(tt * 0.07) * 0.4)) })
+
+  /* ---------------------------------------------------- merge statics */
+  {
+    statics.updateMatrixWorld(true)
+    const groups = new Map<THREE.Material, THREE.BufferGeometry[]>()
+    const keep: THREE.Mesh[] = []
+    statics.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      const mat = m.material as THREE.Material
+      if (mat.transparent || m.userData.keep) return void keep.push(m)
+      let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()
+      g.applyMatrix4(m.matrixWorld)
+      for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k)
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2))
+      g.morphAttributes = {}
+      ;(groups.get(mat) ?? groups.set(mat, []).get(mat)!).push(g)
+      m.geometry.dispose()
+    })
+    for (const m of keep) {
+      m.updateMatrixWorld(true)
+      const w = m.matrixWorld.clone()
+      m.removeFromParent()
+      m.matrix.copy(w)
+      m.matrix.decompose(m.position, m.quaternion, m.scale)
+      dyn.add(m)
+    }
+    scene.remove(statics)
+    for (const [mat, list] of groups) {
+      const merged = mergeGeometries(list)
+      list.forEach((g) => g.dispose())
+      if (!merged) continue
+      const mesh = new THREE.Mesh(merged, mat)
+      mesh.matrixAutoUpdate = false
+      scene.add(mesh)
+    }
+  }
+
+  /* ---------------------------------------------------- lights (pooled per room) */
+  const ROOM_LIGHTS: { p: V3; c: string; i: number }[][] = [
+    [{ p: [0, 5, 6], c: '#fff1dc', i: 60 }, { p: [-6, 3, 10], c: LIME, i: 18 }, { p: [6, 3, 14], c: CYAN, i: 14 }],
+  ]
+  const ACC = ['', LIME, CYAN, VIOLET, PINK, WARM, CYAN, LIME]
+  for (let i = 1; i <= 7; i++) {
+    const s = SIDE(i)
+    ROOM_LIGHTS.push([
+      { p: [0, HEIGHT[i] - 0.8, zMid(i) + 3], c: '#fff1e0', i: 60 },
+      { p: [s * 5, 3, zMid(i)], c: ACC[i], i: 26 },
+      { p: [-s * 4.5, 3, zMid(i) - 3], c: '#ffe9cf', i: 40 },
+    ])
+  }
+  const pool = Array.from({ length: 6 }, () => {
+    const l = new THREE.PointLight('#ffffff', 0, 22, 1.8)
+    scene.add(l)
+    return l
+  })
+  const setLights = (k: number) => {
+    const a = Math.min(7, Math.max(0, Math.floor(k)))
+    const b = Math.min(7, a + 1)
+    const f = Math.min(1, Math.max(0, (k - a - 0.5) / 0.5)) // switch over while walking through the door
+    ;[a, b].forEach((r, j) => {
+      const w = j ? f : 1 - f
+      ROOM_LIGHTS[r].forEach((L, n) => {
+        const l = pool[j * 3 + n]
+        l.position.set(...L.p)
+        l.color.set(L.c)
+        l.intensity = L.i * w
+      })
+    })
+  }
+
+  /* ---------------------------------------------------- camera path */
+  const K = keys()
+  const pCurve = new THREE.CatmullRomCurve3(K.map((k) => new THREE.Vector3(...k[1])), false, 'centripetal')
+  const lCurve = new THREE.CatmullRomCurve3(K.map((k) => new THREE.Vector3(...k[2])), false, 'centripetal')
+  const cp = new THREE.Vector3()
+  const cl = new THREE.Vector3()
+  const pose = (k: number) => {
+    let i = 0
+    while (i < K.length - 2 && k > K[i + 1][0]) i++
+    const u = Math.min(1, Math.max(0, (k - K[i][0]) / (K[i + 1][0] - K[i][0])))
+    const e = u * u * (3 - 2 * u)
+    const p = (i + e) / (K.length - 1)
+    pCurve.getPoint(p, cp)
+    lCurve.getPoint(p, cl)
+  }
+
+  /* ---------------------------------------------------- post */
+  let composer: EffectComposer | null = null
+  let bloom: UnrealBloomPass | null = null
+  if (!mobile) {
+    composer = new EffectComposer(renderer)
+    composer.addPass(new RenderPass(scene, camera))
+    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.32, 0.35, 0.92)
+    composer.addPass(bloom)
+    composer.addPass(new OutputPass())
+  }
+
+  await renderer.compileAsync(scene, camera)
+
+  const sway = new THREE.Vector3()
+  const frame = (t: number, dt: number, k: number, pointer: { x: number; y: number }) => {
+    if (import.meta.env.DEV) Object.assign(window, { __hq: { frame, scene, camera } }) // dev-only inspection hook
+    void dt
+    const kk = Math.min(7.5, Math.max(0, k))
+    pose(kk)
+    sway.set(Math.sin(t * 0.5) * 0.03, Math.sin(t * 0.8) * 0.025, 0)
+    camera.position.copy(cp).add(sway)
+    cl.x += pointer.x * 0.8
+    cl.y += pointer.y * 0.45
+    camera.lookAt(cl)
+    setLights(kk)
+    holoMats.forEach((m) => (m.uniforms.uTime.value = t))
+    dynamic.forEach((d) => d.tick(t, dt))
+    if (composer) composer.render()
+    else renderer.render(scene, camera)
+  }
+
+  const resize = (w: number, h: number) => {
+    renderer.setSize(w, h, false)
+    composer?.setSize(w, h)
+    bloom?.resolution.set(w / 2, h / 2)
+    camera.aspect = w / h
+    camera.fov = camera.aspect < 0.8 ? 70 : camera.aspect < 1.2 ? 62 : 54
+    camera.updateProjectionMatrix()
+  }
+
+  const dispose = () => {
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh
+      m.geometry?.dispose()
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose())
+      else mat?.dispose()
+    })
+    textures.forEach((t) => t.dispose())
+    env.dispose()
+    composer?.dispose()
+    renderer.dispose()
+  }
+
+  return { canvas, frame, resize, dispose }
+}

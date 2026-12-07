@@ -92,7 +92,6 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     venueInput.intro = 0
     venueInput.drone = 0
     venueInput.home = 0
-    venueInput.office = 0
     venueInput.scroll = 0
     // the cover hides the venue until Enter: don't spend the GPU drawing it
     venueRun.paused = true

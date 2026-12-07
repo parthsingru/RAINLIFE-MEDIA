@@ -4,14 +4,14 @@ import { useReveal } from '../lib/useReveal'
 import { PAGES, pageHref } from '../lib/router'
 
 /**
- * The end of the 3D journey: the camera rises back over the arena while this hands the
- * visitor on to the sections below. Each chip scrolls to its section.
+ * The entrance of the RAINLIFE MEDIA HQ: you stand on the plaza in front of its glass
+ * facade. Each chip scrolls to its section (its room); or keep scrolling to walk in.
  */
 export default function StepInside({ ready }: { ready: boolean }) {
   const root = useRef<HTMLElement>(null)
   useReveal(root, [ready])
   return (
-    <section ref={root} id="step-inside" data-theme="dark" className="relative py-28 text-paper md:py-40" aria-labelledby="step-inside-title">
+    <section ref={root} id="step-inside" data-theme="dark" className="relative flex min-h-[160svh] items-start pt-[30svh] text-paper" aria-labelledby="step-inside-title">
       <div className="container-x">
         <p data-reveal className="eyebrow mb-4 flex items-center gap-3 text-mist">
           <span className="inline-block h-1.5 w-1.5 rounded-full bg-lime" /> Explore
