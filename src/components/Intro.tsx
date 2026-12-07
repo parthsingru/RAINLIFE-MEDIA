@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { gsap, osPrefersReducedMotion, prefersReducedMotion, setReducedMotion } from '../lib/gsap'
 import { startScroll, stopScroll } from '../lib/scroll'
-import { venueInput, venueLoad, venueMeta, venueRun, whenVenue } from '../lib/venue'
+import { venueInput, venueMeta, venueRun, whenVenue } from '../lib/venue'
 import { playSoundtrack, primeSoundtrack, probeSoundtrack, scanBeep } from '../lib/soundtrack'
 import Logo from './Logo'
 import { testFlags } from '../lib/testflags'
@@ -96,19 +96,6 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     // the cover hides the venue until Enter: don't spend the GPU drawing it
     venueRun.paused = true
 
-    // loading counter: follows the venue's real progress, eased so it never jumps
-    const shown = { p: 0 }
-    const pct = q('[data-load-pct]')
-    const bar = q('[data-load-bar]')
-    const tick = () => {
-      const goal = Math.max(venueLoad.p, Math.min(0.18, shown.p + 0.002))
-      shown.p += (goal - shown.p) * 0.08
-      const v = Math.min(100, Math.round(shown.p * 100))
-      pct.forEach((e) => (e.textContent = String(v).padStart(2, '0')))
-      gsap.set(bar, { scaleX: shown.p })
-    }
-    gsap.ticker.add(tick)
-    const loader = { kill: () => gsap.ticker.remove(tick) }
     skipFn.current = () => {
       Object.assign(venueInput, { intro: 1, drone: 0, home: 1 })
       hide()
@@ -243,13 +230,10 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       if (killed || done.current) return
       if (status !== 'ready') {
         venueRun.paused = false
-        loader.kill()
         tl.current = logoOnly()
         return
       }
       loaded = true
-      // let the counter reach 100 before it goes
-      window.setTimeout(() => loader.kill(), 900)
       if (pending !== null) begin(pending)
       else setPhase('gate')
     })
@@ -258,7 +242,6 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       killed = true
       venueRun.paused = false
       window.clearTimeout(slowId)
-      loader.kill()
       tl.current?.kill()
     }
   }, [onDone])
@@ -303,7 +286,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
             <div data-logo className="intro-logo">
               <Logo className="w-[min(70vw,420px)]" alt="RAINLIFE MEDIA" />
             </div>
-            <p className="intro-rise eyebrow mt-7 text-center text-paper/50 [animation-delay:0.5s]">We make ideas move people</p>
+            <p className="intro-rise eyebrow mt-7 text-center text-paper/50 [animation-delay:0.5s]">You&rsquo;re on the guestlist</p>
 
             <div data-load className="intro-rise mt-14 flex min-h-28 flex-col items-center gap-4 [animation-delay:0.8s]">
               <div className={`flex flex-col items-center gap-4 transition-opacity duration-500 ${phase === 'playing' ? 'opacity-0' : 'opacity-100'}`}>
@@ -320,9 +303,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-lime group-hover:bg-ink" />
                   </span>
                   {phase === 'waiting' ? (
-                    <span>
-                      Opening the doors <span data-load-pct className="tabular-nums">00</span>%
-                    </span>
+                    <span>Opening the doors&hellip;</span>
                   ) : hasSound ? (
                     'Enter with sound'
                   ) : (
@@ -354,23 +335,9 @@ export default function Intro({ onDone }: { onDone: () => void }) {
           </div>
         </div>
 
-        {/* loading readout along the bottom */}
-        <div
-          className={`absolute inset-x-8 bottom-8 flex items-end gap-5 transition-opacity duration-700 md:inset-x-16 md:bottom-12 ${phase === 'loading' || phase === 'waiting' ? 'opacity-100' : 'opacity-0'}`}
-          aria-hidden="true"
-        >
-          <p className="display text-3xl tabular-nums text-paper md:text-5xl">
-            <span data-load-pct>00</span>
-            <span className="text-lime">%</span>
-          </p>
-          <div className="mb-2 flex-1 md:mb-3">
-            <p className="eyebrow mb-2 text-paper/45">{slow ? 'Loading the 3D show — worth the wait' : 'Setting the stage'}</p>
-            <span className="relative block h-px w-full overflow-hidden bg-paper/15">
-              <span data-load-bar className="absolute inset-0 origin-left scale-x-0 bg-lime" />
-            </span>
-          </div>
-          <span className="w-24 md:w-40" />
-        </div>
+        {slow && (
+          <p className="eyebrow absolute inset-x-0 bottom-10 text-center text-paper/45">Loading the 3D show — worth the wait</p>
+        )}
       </div>
 
       {/* letterbox + viewfinder HUD */}
