@@ -193,3 +193,8 @@
 .intro-beam { animation: intro-beam 16s ease-in-out infinite; }
 .intro-beam-b { animation-name: intro-beam-b; animation-duration: 19s; }
 .intro-glow { animation: intro-glow 8s ease-in-out infinite; }
+
+/* past "Step inside" the sections sit over the 3D office: let it show through */
+#journey section.bg-ink {
+  background-color: transparent;
+}

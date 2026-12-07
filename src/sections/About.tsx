@@ -3,7 +3,6 @@ import { gsap, prefersReducedMotion } from '../lib/gsap'
 import { useReveal } from '../lib/useReveal'
 import Words from '../components/Words'
 import ThreeStage from '../components/ThreeStage'
-import PulseField from '../components/PulseField'
 import ShowClip from '../components/ShowClip'
 import { INSTAGRAM_URL } from '../lib/site'
 
@@ -58,12 +57,10 @@ export default function About({ ready }: { ready: boolean }) {
     <section ref={root} id="about" data-theme="dark" className="relative overflow-hidden bg-ink text-paper" aria-labelledby="about-title">
       <div data-about-pin className="relative min-h-[100svh] overflow-hidden">
         <div data-about-field className="absolute inset-0">
-          <PulseField className="h-full w-full" />
           {/* soft lime glows drifting behind the type */}
           <div data-beat className="pointer-events-none absolute -left-[10%] top-[15%] h-[45vmax] w-[45vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.160)_0%,rgba(185,243,106,0.050)_35%,transparent_68%)] [animation:glow-pulse_9s_ease-in-out_infinite]" />
           <div data-beat className="pointer-events-none absolute -bottom-[20%] right-[5%] h-[38vmax] w-[38vmax] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.112)_0%,rgba(185,243,106,0.035)_35%,transparent_68%)] [animation:glow-pulse_12s_ease-in-out_infinite_reverse]" />
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_70%_at_30%_50%,rgba(8,8,8,0.7)_0%,rgba(8,8,8,0.2)_60%,rgba(8,8,8,0.5)_100%)]" />
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-ink to-transparent" />
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_70%_at_30%_50%,rgba(8,8,8,0.55)_0%,rgba(8,8,8,0.1)_60%,rgba(8,8,8,0.35)_100%)]" />
         </div>
 
         {/* spinning badge */}

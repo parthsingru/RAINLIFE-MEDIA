@@ -29,8 +29,9 @@ import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 import { buildSky } from './sky'
 import { buildGallery, GALLERY_CENTRE } from './gallery'
 import { aimArm, makeBand, makeHand, makeTicket, neutralShade } from './pass'
+import { buildOffice, officeKeys } from './office'
 
-export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number }
+export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number; office?: number }
 export type Venue = {
   canvas: HTMLCanvasElement
   frame(t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }): void
@@ -1754,6 +1755,23 @@ varying float vLaserFade;`)
     jPosCurve.getPoint(p, jPos)
     jLookCurve.getPoint(p, jLook)
   }
+  /* past "Step inside": the camera leaves the show for the office next door and walks it
+   * room by room, one room per section, ending on its roof looking back at the stage */
+  journeyPose(1)
+  const OFFICE = officeKeys({ pos: jPos.clone(), look: jLook.clone() })
+  const oPosCurve = new THREE.CatmullRomCurve3(OFFICE.map((k) => k[1]), false, 'centripetal')
+  const oLookCurve = new THREE.CatmullRomCurve3(OFFICE.map((k) => k[2]), false, 'centripetal')
+  const oPos = new THREE.Vector3()
+  const oLook = new THREE.Vector3()
+  const officePose = (o: number) => {
+    let i = 0
+    while (i < OFFICE.length - 2 && o > OFFICE[i + 1][0]) i++
+    const u = clamp01((o - OFFICE[i][0]) / (OFFICE[i + 1][0] - OFFICE[i][0]))
+    const e = u * u * (3 - 2 * u)
+    const p = (i + e) / (OFFICE.length - 1)
+    oPosCurve.getPoint(p, oPos)
+    oLookCurve.getPoint(p, oLook)
+  }
   const approachLen = approachPath.getLength()
   const walkLen = walkPath.getLength()
   const camPos = new THREE.Vector3()
@@ -1970,6 +1988,7 @@ varying float vLaserFade;`)
 
   /* ------------------------------------- festival grounds (car park, food...) */
   const grounds = buildGrounds(scene, { mobile, halo, textures })
+  const officeBldg = buildOffice(scene, { drawLogo, font: FONT, textures, mobile })
 
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
@@ -2055,9 +2074,11 @@ varying float vLaserFade;`)
     const scroll = clamp01(input.scroll)
     const home = clamp01(input.home ?? 0)
     const droneIn = clamp01(input.drone ?? 0)
+    const office = Math.max(0, input.office ?? 0)
+    const inOffice = home * clamp01(office * 8)
     // up in the air: the intro's drone shot, the top of the home journey that continues it,
     // and its close, where the camera rises out over the grounds into the fireworks again
-    const air = Math.max(droneIn, home * Math.max(1 - sstep(0.03, 0.24, scroll), sstep(0.94, 0.99, scroll)))
+    const air = Math.max(droneIn, home * Math.max(1 - sstep(0.03, 0.24, scroll), sstep(0.94, 0.99, scroll)) * (1 - sstep(0, 0.4, office)))
     const beat = (t * BPM) / 60
     const bf = beat - Math.floor(beat)
     // with the soundtrack on, lights hit on the music's real kicks instead of the 124 BPM clock
@@ -2215,6 +2236,15 @@ varying float vLaserFade;`)
       jLook.y += pointer.y * 0.8
       camPos.lerp(jPos, home)
       look.lerp(jLook, home)
+    }
+    if (inOffice > 0) {
+      officePose(office)
+      // a slow handheld float and a little look-around with the pointer
+      oPos.y += Math.sin(t * 0.6) * 0.03
+      oLook.x += pointer.x * 0.9
+      oLook.y += pointer.y * 0.5
+      camPos.lerp(oPos, inOffice)
+      look.lerp(oLook, inOffice)
     }
     ;(scene.fog as THREE.FogExp2).density = FOG_D * (1 - 0.7 * air)
     camera.position.copy(camPos)
@@ -2708,6 +2738,7 @@ varying float vLaserFade;`)
     })
     textures.forEach((t) => t.dispose())
     grounds.dispose()
+    officeBldg.dispose()
     skyFx.dispose()
     gallery.dispose()
     if (ledVideo.el) {

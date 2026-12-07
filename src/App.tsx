@@ -29,8 +29,8 @@ const SITE = 'RAINLIFE MEDIA'
 const HOME_TITLE = `${SITE} — We make ideas move people`
 
 /**
- * One scrolling site: the 3D journey (hero, manifesto, gallery, a "step inside" hand-off)
- * then every section in order. The addresses #/about, #/work … scroll to their section.
+ * One scrolling site over one 3D world: the show (hero, manifesto, gallery, "step inside"),
+ * then every section in order, each in its own room of the RAINLIFE MEDIA office. The addresses #/about, #/work … scroll to their section.
  */
 function Site({ ready }: { ready: boolean }) {
   return (
@@ -40,14 +40,14 @@ function Site({ ready }: { ready: boolean }) {
         <Manifesto ready={ready} />
         <Gallery ready={ready} />
         <StepInside ready={ready} />
+        <About ready={ready} />
+        <Expertise ready={ready} />
+        <Work ready={ready} />
+        <Ips ready={ready} />
+        <Events ready={ready} />
+        <Approach ready={ready} />
+        <Contact ready={ready} />
       </HomeJourney>
-      <About ready={ready} />
-      <Expertise ready={ready} />
-      <Work ready={ready} />
-      <Ips ready={ready} />
-      <Events ready={ready} />
-      <Approach ready={ready} />
-      <Contact ready={ready} />
     </>
   )
 }
@@ -118,6 +118,7 @@ export default function App() {
       ScrollTrigger.create({
         trigger: '#journey',
         start: 'top 50%',
+        endTrigger: '#step-inside',
         end: 'bottom 50%',
         refreshPriority: -2,
         onToggle: (self) => self.isActive && setActive('home'),
