@@ -605,21 +605,61 @@ export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms =
     box(8, 0.25, 4, M.dark, [0, 3.9, 2])
     box(7.6, 0.04, 0.05, M.lime, [0, 3.76, 4])
     for (const x of [-3.6, 3.6]) cyl(0.08, 0.08, 3.9, M.metal, [x, 1.95, 3.8], 12)
-    if (logoT) shown(logoT, 6.6, (6.6 * 135) / 402, [0, 6.5, 0.35], 0, 1.4)
+    if (logoT) shown(logoT, 6.6, (6.6 * 135) / 402, [0, 6.8, 0.35], 0, 1.4) // clear of the canopy sign
     sign(['RAINLIFE MEDIA HQ'], 3.2, [0, 4.35, 4.05], 0, { size: 90, track: 14, weight: 600, align: 'center', color: PAPER }, 1)
+    // fins lit from below
+    for (let x = -W - 2; x <= W + 2; x += 2.5) {
+      box(0.34, 0.07, 0.22, M.strip, [x, 0.04, 0.35])
+      wash('#ffe2bf', 1.6, fh * 0.9, [x, fh * 0.4, 0.3], 0, 0.16)
+    }
+    // a cantilevered upper volume over the glass, banded with light
+    const uw = W * 2 + 7
+    box(uw, 4.2, 8, M.dark, [0, fh + 2.35, -1.5])
+    box(uw + 0.2, 0.3, 0.3, M.metal, [0, fh + 0.25, 2.55])
+    for (const [y, mat] of [[fh + 1.2, M.strip], [fh + 2.4, M.lime], [fh + 3.6, M.strip]] as const)
+      box(uw - 1, 0.1, 0.12, mat, [0, y, 2.56])
+    // its underside glows over the entrance
+    box(uw - 2, 0.06, 0.06, M.lime, [0, fh + 0.08, 2.2])
+    wash(LIME, 12, 3, [0, fh - 0.4, 0.4], 0, 0.12)
+    // tall pylons framing the front, a light seam running up each
+    for (const sx of [-1, 1]) {
+      box(1.6, 14, 3.2, M.panel, [sx * (W + 3.4), 7, 1.2])
+      box(0.12, 12.5, 0.1, M.lime, [sx * (W + 3.4), 7.25, 2.85])
+      box(1.8, 0.2, 3.4, M.metal, [sx * (W + 3.4), 14.1, 1.2])
+      wash(LIME, 3, 12, [sx * (W + 3.4), 6, 2.9], 0, 0.1)
+    }
+    // reflecting pools either side of the walkway, edged with light
+    const water = std('#04060a', 0.04, 0.95)
+    for (const sx of [-1, 1]) {
+      const pool = plane(2.4, 19, water, [sx * 4.6, 0.025, 12.5])
+      pool.rotation.x = -Math.PI / 2
+      for (const ex of [-1.26, 1.26]) box(0.08, 0.06, 19, ex * sx < 0 ? M.lime : M.metal, [sx * 4.6 + ex, 0.03, 12.5])
+      box(2.6, 0.06, 0.08, M.metal, [sx * 4.6, 0.03, 3])
+      box(2.6, 0.06, 0.08, M.metal, [sx * 4.6, 0.03, 22])
+    }
     // planters and bollards along the approach
     for (const s of [-1, 1]) {
       for (let z = 5; z < 22; z += 4.5) {
-        box(1.4, 0.6, 1.4, M.dark, [s * 5, 0.3, z])
-        plant([s * 5, 0.6, z], 1.1)
+        box(1.4, 0.6, 1.4, M.dark, [s * 7.4, 0.3, z])
+        plant([s * 7.4, 0.6, z], 1.1)
         cyl(0.08, 0.1, 1, M.metal, [s * 2.8, 0.5, z + 2], 12)
         cyl(0.07, 0.07, 0.08, M.lime, [s * 2.8, 1.03, z + 2], 12)
       }
     }
+    // a lit gateway at the start of the approach: slim, so it frames the building
+    // without ever crossing it
+    {
+      const z = 21
+      for (const sx of [-1, 1]) {
+        box(0.3, 7.2, 0.3, M.metal, [sx * 6.2, 3.6, z])
+        box(0.1, 6.8, 0.1, M.lime, [sx * 6.2 - sx * 0.2, 3.5, z])
+      }
+      box(12.7, 0.22, 0.3, M.strip, [0, 7.3, z])
+    }
     wash(LIME, 10, 6, [0, 2.5, 0.25], 0, 0.18)
-    // two holo totems either side of the walkway
-    holo(logoT, 1.6, (1.6 * 135) / 402, [-3.4, 0, 7], LIME, { mix: 0.25, ry: 0.35 })
-    holo(logoT, 1.6, (1.6 * 135) / 402, [3.4, 0, 7], LIME, { mix: 0.25, ry: -0.35 })
+    // two holo totems floating over the pools
+    holo(logoT, 1.6, (1.6 * 135) / 402, [-4.6, 0.03, 7], LIME, { mix: 0.25, ry: 0.35 })
+    holo(logoT, 1.6, (1.6 * 135) / 402, [4.6, 0.03, 7], LIME, { mix: 0.25, ry: -0.35 })
   }
 
   /* ================================================================ 1 lobby (About) */
