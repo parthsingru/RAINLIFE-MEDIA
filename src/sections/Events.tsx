@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { EVENTS, INSTAGRAM_URL, type SiteEvent } from '../lib/site'
 import { useReveal } from '../lib/useReveal'
@@ -38,7 +38,8 @@ function status(e: SiteEvent, now: number) {
 export default function Events({ ready }: { ready: boolean }) {
   const root = useRef<HTMLElement>(null)
   useReveal(root, [ready])
-  const now = Date.now()
+  // the page's load time: stable across re-renders (past events drop off on the next visit)
+  const [now] = useState(() => Date.now())
   const upcoming = useMemo(
     () => EVENTS.filter((e) => Date.parse(e.end) > now).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)),
     [now],

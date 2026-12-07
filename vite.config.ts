@@ -28,8 +28,8 @@ export default defineConfig({
         // libraries change rarely: separate chunks stay cached across site updates
         manualChunks(id: string) {
           if (!id.includes('node_modules')) return
-          if (/[\/](react|react-dom|scheduler)[\/]/.test(id)) return 'react'
-          if (/[\/](gsap|lenis)[\/]/.test(id)) return 'motion'
+          if (/[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react'
+          if (/[\\/](gsap|lenis)[\\/]/.test(id)) return 'motion'
         },
       },
     },
