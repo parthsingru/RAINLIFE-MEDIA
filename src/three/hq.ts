@@ -638,72 +638,93 @@ export function buildHq(
   }
 
   /* ================================================================ plaza */
+  // a dark stone building with a full-height glass front: the lobby glows through it, the
+  // original logo is backlit on the stone band over the doors, planted trees either side
+  const stone = std('#1c1d21', 0.55, 0.08)
+  const stoneDark = std('#121317', 0.42, 0.12)
+  const blackMetal = std('#0b0c0e', 0.35, 0.8)
+  /** a small tree: a slim trunk under a loose crown of leaf clusters */
+  const tree = (p: V3, s = 1) => {
+    const g = new THREE.Group()
+    cyl(0.05 * s, 0.08 * s, 1.7 * s, M.walnut, [0, 0.85 * s, 0], 8, g)
+    const r = rng(Math.round(p[0] * 13 + p[2] * 7) + 3)
+    for (let n = 0; n < 16; n++) {
+      const a = r() * Math.PI * 2
+      const rr = (0.1 + r() * 0.55) * s
+      const m = new THREE.Mesh(new THREE.IcosahedronGeometry((0.2 + r() * 0.16) * s, 1), n % 2 ? M.leaf : M.leaf2)
+      m.position.set(Math.cos(a) * rr, (1.5 + r() * 1.1) * s, Math.sin(a) * rr)
+      m.scale.set(1, 0.7, 1)
+      m.rotation.set(r(), r() * 3, r())
+      g.add(m)
+    }
+    g.position.set(...p)
+    statics.add(g)
+  }
+  /** a stone planter, lit from its foot */
+  const planter = (w: number, d: number, h: number, x: number, z: number) => {
+    box(w, h, d, stoneDark, [x, h / 2, z])
+    box(w - 0.12, 0.04, d - 0.12, std('#17120d', 0.95), [x, h - 0.01, z])
+    box(w * 0.7, 0.04, 0.06, M.strip, [x, 0.03, z + d / 2 + 0.05])
+    wash('#ffe2bf', w * 1.2, h * 1.6, [x, h * 0.6, z + d / 2 + 0.02], 0, 0.14)
+  }
   {
-    const g = plane(40, 30, M.floorPlaza, [0, 0, 12])
+    const fh = 7.2 // the storefront's height
+    const band = 2.4 // the stone band carrying the logo
+    // the forecourt: polished dark stone
+    const g = plane(44, 30, std('#0e0f12', 0.16, 0.55), [0, 0, 13])
     g.rotation.x = -Math.PI / 2
-    // the facade: a glass front between steel fins, a canopy with the logo
-    const fh = 8
-    box(W * 2 + 4, 0.5, 0.4, M.metal, [0, fh, 0])
-    for (let x = -W - 2; x <= W + 2; x += 2.5) box(0.18, fh, 0.4, M.metal, [x, fh / 2, 0.05])
-    plane(W * 2 + 4, fh, M.glass, [0, fh / 2, 0.2])
-    box(8, 0.25, 4, M.dark, [0, 3.9, 2])
-    box(7.6, 0.04, 0.05, M.lime, [0, 3.76, 4])
-    for (const x of [-3.6, 3.6]) cyl(0.08, 0.08, 3.9, M.metal, [x, 1.95, 3.8], 12)
-    if (logoT) shown(logoT, 6.6, (6.6 * 135) / 402, [0, 6.8, 0.35], 0, 1.4) // clear of the canopy sign
-    sign(['RAINLIFE MEDIA HQ'], 3.2, [0, 4.35, 4.05], 0, { size: 90, track: 14, weight: 600, align: 'center', color: PAPER }, 1)
-    // fins lit from below
-    for (let x = -W - 2; x <= W + 2; x += 2.5) {
-      box(0.34, 0.07, 0.22, M.strip, [x, 0.04, 0.35])
-      wash('#ffe2bf', 1.6, fh * 0.9, [x, fh * 0.4, 0.3], 0, 0.16)
+    // stone piers either side of the glass, the mass of the building above
+    for (const sx of [-1, 1]) box(5, fh, 1.2, stone, [sx * 10.5, fh / 2, -0.4])
+    box(26, band, 3.2, stoneDark, [0, fh + band / 2, 1.4]) // the band, deep enough to shade the doors
+    box(26, 9, 6, stone, [0, fh + band + 4.5, -2.8])
+    // the upper floor: tall dark glass behind slim vertical fins, grazed by a soft light
+    const top0 = fh + band
+    plane(22, 7.4, std('#07080b', 0.12, 0.85), [0, top0 + 4.4, 0.21])
+    for (let x = -10.45; x <= 10.5; x += 1.1) box(0.22, 7.6, 0.36, blackMetal, [x, top0 + 4.4, 0.4])
+    wash('#ffe2bf', 24, 8, [0, top0 + 3.6, 0.62], 0, 0.05)
+    box(22.4, 0.3, 0.5, blackMetal, [0, top0 + 0.75, 0.45])
+    box(22.4, 0.3, 0.5, blackMetal, [0, top0 + 8.1, 0.45])
+    // the soffit over the doors: a row of warm downlights and a lit front edge
+    for (let x = -10.8; x <= 10.9; x += 2.4)
+      for (const z of [0.9, 2.2]) cyl(0.1, 0.1, 0.02, M.strip, [x, fh - 0.01, z], 16)
+    box(25, 0.05, 0.05, M.strip, [0, fh - 0.03, 2.98])
+    // the original logo, backlit on the band
+    if (logoT) {
+      shown(logoT, 5.2, (5.2 * 135) / 402, [0, fh + band / 2 + 0.05, 3.02], 0, 1.1)
     }
-    // a cantilevered upper volume over the glass, banded with light
-    const uw = W * 2 + 7
-    box(uw, 4.2, 8, M.dark, [0, fh + 2.35, -1.5])
-    box(uw + 0.2, 0.3, 0.3, M.metal, [0, fh + 0.25, 2.55])
-    for (const [y, mat] of [[fh + 1.2, M.strip], [fh + 2.4, M.lime], [fh + 3.6, M.strip]] as const)
-      box(uw - 1, 0.1, 0.12, mat, [0, y, 2.56])
-    // its underside glows over the entrance
-    box(uw - 2, 0.06, 0.06, M.lime, [0, fh + 0.08, 2.2])
-    wash(LIME, 12, 3, [0, fh - 0.4, 0.4], 0, 0.12)
-    // tall pylons framing the front, a light seam running up each
+    // the glass front, slim black frames, the middle pair of doors standing open
+    for (const sx of [-1, 1]) plane(6.3, fh, M.glass, [sx * 4.85, fh / 2, 0.2])
+    for (const x of [-8, -4.8, -1.7, 1.7, 4.8, 8]) box(0.14, fh, 0.18, blackMetal, [x, fh / 2, 0.2])
+    box(16.2, 0.14, 0.2, blackMetal, [0, fh - 0.07, 0.2])
+    box(16.2, 0.08, 0.2, blackMetal, [0, 0.04, 0.2])
+    box(3.4, 0.14, 0.2, blackMetal, [0, 6.1, 0.2]) // the door head
     for (const sx of [-1, 1]) {
-      box(1.6, 14, 3.2, M.panel, [sx * (W + 3.4), 7, 1.2])
-      box(0.12, 12.5, 0.1, M.lime, [sx * (W + 3.4), 7.25, 2.85])
-      box(1.8, 0.2, 3.4, M.metal, [sx * (W + 3.4), 14.1, 1.2])
-      wash(LIME, 3, 12, [sx * (W + 3.4), 6, 2.9], 0, 0.1)
+      const leaf = new THREE.Group()
+      const w = 1.62
+      plane(w - 0.1, 5.9, M.glass, [(-sx * w) / 2, 3.0, 0], 0, leaf)
+      box(0.08, 5.95, 0.08, blackMetal, [-sx * (w - 0.04), 3.0, 0], 0, leaf)
+      box(0.08, 5.95, 0.08, blackMetal, [-sx * 0.04, 3.0, 0], 0, leaf)
+      box(w, 0.1, 0.08, blackMetal, [(-sx * w) / 2, 0.08, 0], 0, leaf)
+      box(w, 0.08, 0.08, blackMetal, [(-sx * w) / 2, 5.93, 0], 0, leaf)
+      box(0.04, 1.4, 0.06, M.metal, [-sx * (w - 0.25), 3.0, 0.08], 0, leaf) // the pull
+      leaf.position.set(sx * 1.7, 0, 0.2)
+      leaf.rotation.y = -sx * Math.PI * 0.44 // swung in
+      statics.add(leaf)
     }
-    // reflecting pools either side of the walkway, edged with light
-    const water = std('#04060a', 0.04, 0.95)
+    // "Step inside", on a dark plate on the left pier
+    rbox(2.3, 2.5, 0.12, 0.03, std('#0a0a0c', 0.5, 0.3), [-9.9, 2.6, 0.26], 0)
+    sign(['Step', 'inside'], 1.7, [-9.85, 2.85, 0.34], 0, { size: 120, weight: 600, upper: true, color: PAPER, w: 600 }, 1.05)
+    box(0.55, 0.04, 0.03, M.lime, [-10.38, 2.0, 0.34])
+    // planted trees either side, low planters at the corners of the glass
     for (const sx of [-1, 1]) {
-      const pool = plane(2.4, 19, water, [sx * 4.6, 0.025, 12.5])
-      pool.rotation.x = -Math.PI / 2
-      for (const ex of [-1.26, 1.26]) box(0.08, 0.06, 19, ex * sx < 0 ? M.lime : M.metal, [sx * 4.6 + ex, 0.03, 12.5])
-      box(2.6, 0.06, 0.08, M.metal, [sx * 4.6, 0.03, 3])
-      box(2.6, 0.06, 0.08, M.metal, [sx * 4.6, 0.03, 22])
+      planter(1.8, 1.8, 1.0, sx * 12.2, 3.2)
+      tree([sx * 12.2, 1.0, 3.2], 1.5)
+      planter(1.3, 1.1, 0.8, sx * 7.0, 1.4)
+      plant([sx * 7.0, 0.8, 1.4], 1.0)
+      wash('#ffe2bf', 3, 6.5, [sx * 10.5, 3.2, 0.22], 0, 0.1) // light grazing the piers
     }
-    // planters and bollards along the approach
-    for (const s of [-1, 1]) {
-      for (let z = 5; z < 22; z += 4.5) {
-        box(1.4, 0.6, 1.4, M.dark, [s * 7.4, 0.3, z])
-        plant([s * 7.4, 0.6, z], 1.1)
-        cyl(0.08, 0.1, 1, M.metal, [s * 2.8, 0.5, z + 2], 12)
-        cyl(0.07, 0.07, 0.08, M.lime, [s * 2.8, 1.03, z + 2], 12)
-      }
-    }
-    // a lit gateway at the start of the approach: slim, so it frames the building
-    // without ever crossing it
-    {
-      const z = 21
-      for (const sx of [-1, 1]) {
-        box(0.3, 7.2, 0.3, M.metal, [sx * 6.2, 3.6, z])
-        box(0.1, 6.8, 0.1, M.lime, [sx * 6.2 - sx * 0.2, 3.5, z])
-      }
-      box(12.7, 0.22, 0.3, M.strip, [0, 7.3, z])
-    }
-    wash(LIME, 10, 6, [0, 2.5, 0.25], 0, 0.18)
-    // two holo totems floating over the pools
-    holo(logoT, 1.6, (1.6 * 135) / 402, [-4.6, 0.03, 7], LIME, { mix: 0.25, ry: 0.35 })
-    holo(logoT, 1.6, (1.6 * 135) / 402, [4.6, 0.03, 7], LIME, { mix: 0.25, ry: -0.35 })
+    tree([-13.2, 0, -0.6], 1.9)
+    tree([13.4, 0, -0.2], 1.7)
   }
 
   /* ================================================================ 1 lobby (About) */
@@ -712,37 +733,71 @@ export function buildHq(
     room(i, LIME)
     const t = zTop(i)
     const s = SIDE(i)
-    // reception: a curved white desk with a lime underglow, the logo wall behind it
-    const arc = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 1.1, 48, 1, false, -Math.PI * 0.42, Math.PI * 0.84), M.white)
-    place(arc, [s * 3.2, 0.55, t - 9.6], -s * Math.PI / 2)
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.75, 0.06, 48, 1, false, -Math.PI * 0.42, Math.PI * 0.84), M.walnut)
-    place(top, [s * 3.2, 1.13, t - 9.6], -s * Math.PI / 2)
-    const glowArc = new THREE.Mesh(new THREE.TorusGeometry(2.62, 0.035, 8, 64, Math.PI * 0.84), M.lime)
-    place(glowArc, [s * 3.2, 0.06, t - 9.6], 0)
-    glowArc.rotation.set(Math.PI / 2, 0, (s > 0 ? Math.PI : 0) - Math.PI * 0.42)
-    // logo wall: a dark slab with the original logo backlit
-    box(0.2, 3.4, 7.5, M.dark, [s * (W - 0.15), 3.3, t - 9.6])
-    if (logoT) shown(logoT, 6.2, (6.2 * 135) / 402, [s * (W - 0.27), 3.6, t - 9.6], -s * Math.PI / 2, 1.5)
-    wash(LIME, 9, 5, [s * (W - 0.26), 3.4, t - 9.6], -s * Math.PI / 2, 0.15)
-    sign(["Creativity isn't just what we do.", "It's how we think."], 4.6, [s * (W - 0.27), 1.95, t - 9.6], -s * Math.PI / 2, { size: 92, weight: 600, align: 'center', sub: 'Who we are' }, 1)
-    // the hologram above reception
-    holo(logoT, 2.8, (2.8 * 135) / 402, [s * 3.2, 1.16, t - 9.6], LIME, { ry: -s * Math.PI / 2, mix: 0.2, rings: true, puck: false })
-    // a ring light in the ceiling over it
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.06, 10, 80), emit('#fff3e0', 0.7))
-    ring.rotation.x = Math.PI / 2
-    place(ring, [s * 3.2, HEIGHT[i] - 0.4, t - 9.6], 0)
-    // gallery wall opposite
-    framed(null, 1.5, 1.9, [-s * (W - 0.12), 2.6, t - 4.2], s * Math.PI / 2)
-    framed(null, 1.1, 1.4, [-s * (W - 0.12), 2.35, t - 6.6], s * Math.PI / 2)
-    framed(null, 1.5, 1.9, [-s * (W - 0.12), 2.6, t - 9.0], s * Math.PI / 2)
-    framed(null, 2.4, 1.5, [-s * (W - 0.12), 2.45, t - 12.6], s * Math.PI / 2)
-    // lounge (on the reception side: the far wall carries the displays)
-    sofa([s * 5.8, 0, t - 15.6], -s * Math.PI / 2, 2.8, M.fabricLime)
-    rbox(1.2, 0.36, 0.7, 0.08, M.walnut, [s * 4.4, 0.18, t - 15.6], 0)
-    plant([s * 6.6, 0, t - 1.5], 1.4)
-    plant([-s * 6.8, 0, t - 1.5], 1.2)
-    plant([-s * 6.8, 0, t - 16.8], 1.5)
-    plant([s * 6.6, 0, t - 16.8], 1.1)
+    const h = HEIGHT[i]
+    // a warm polished stone floor that catches the light
+    const fl = plane(W * 2, D, std('#2b2925', 0.2, 0.25), [0, 0.02, t - D / 2])
+    fl.rotation.x = -Math.PI / 2
+    // linear lights across the ceiling, and a lime cove where the ceiling meets each wall
+    for (let z = t - 2.4; z > t - D + 1; z -= 3) box(W * 2 - 2.4, 0.04, 0.09, M.strip, [0, h - 0.03, z])
+    for (const sx of [-1, 1]) box(0.08, 0.08, D - 0.6, M.lime, [sx * (W - 0.1), h - 0.08, t - D / 2])
+    // reception: a faceted dark stone desk with a warm glow at its foot, the logo wall behind
+    box(1.15, 1.08, 4.4, stoneDark, [s * 3.7, 0.54, t - 9.6])
+    box(1.3, 0.06, 4.6, std('#1a1b1f', 0.25, 0.3), [s * 3.7, 1.11, t - 9.6])
+    const facet = box(0.08, 1.0, 4.3, stone, [s * 3.08, 0.52, t - 9.6])
+    facet.rotation.z = s * 0.12
+    box(0.04, 0.04, 4.2, M.strip, [s * 3.02, 0.03, t - 9.6])
+    wash('#ffd9a8', 4.6, 1.2, [s * 3.0, 0.4, t - 9.6], -s * Math.PI / 2, 0.22)
+    // logo wall: dark stone, the original logo backlit
+    box(0.2, 4.4, 8, stoneDark, [s * (W - 0.15), 3.0, t - 9.6])
+    if (logoT) shown(logoT, 5.6, (5.6 * 135) / 402, [s * (W - 0.27), 3.75, t - 9.6], -s * Math.PI / 2, 1.1)
+    wash('#ffffff', 8, 4, [s * (W - 0.26), 3.4, t - 9.6], -s * Math.PI / 2, 0.06)
+    sign(["Creativity isn't just what we do.", "It's how we think."], 4.4, [s * (W - 0.27), 2.35, t - 9.6], -s * Math.PI / 2, { size: 92, weight: 600, align: 'center', sub: 'Who we are' }, 1)
+    for (const dz of [-1, 1]) cyl(0.05, 0.05, 1.6, M.strip, [s * 6.2, h - 0.8, t - 9.6 + dz * 1.4], 12) // pendants over the desk
+    // a lounge by the glass: a long low sofa, a stone coffee table, a wall screen
+    sofa([s * 6.9, 0, t - 3.6], -s * Math.PI / 2, 3.4, M.fabric)
+    sofa([s * 5.4, 0, t - 1.4], Math.PI, 2.0, M.fabric)
+    box(1.3, 0.38, 1.3, stoneDark, [s * 5.2, 0.19, t - 3.6])
+    {
+      const screenArt = tex(1024, 576, (g2, w, hh) => {
+        g2.fillStyle = '#07080a'
+        g2.fillRect(0, 0, w, hh)
+        const gr = g2.createLinearGradient(0, hh, w, 0)
+        gr.addColorStop(0, '#0d1206')
+        gr.addColorStop(0.5, LIME)
+        gr.addColorStop(1, '#0d1206')
+        g2.fillStyle = gr
+        g2.globalAlpha = 0.85
+        g2.beginPath()
+        g2.moveTo(w * 0.35, hh)
+        g2.lineTo(w * 0.62, 0)
+        g2.lineTo(w * 0.8, 0)
+        g2.lineTo(w * 0.53, hh)
+        g2.fill()
+        g2.globalAlpha = 0.35
+        g2.beginPath()
+        g2.moveTo(w * 0.58, hh)
+        g2.lineTo(w * 0.85, 0)
+        g2.lineTo(w * 0.92, 0)
+        g2.lineTo(w * 0.65, hh)
+        g2.fill()
+      })
+      box(0.08, 1.9, 3.3, std('#050506', 0.3, 0.6), [s * (W - 0.06), 3.0, t - 3.6])
+      shown(screenArt, 3.2, 1.8, [s * (W - 0.11), 3.0, t - 3.6], -s * Math.PI / 2, 0.9)
+    }
+    // a meeting table at the back
+    box(1.1, 0.06, 2.8, std('#1a1b1f', 0.3, 0.3), [s * 4.6, 0.76, t - 15.4])
+    for (const dz of [-0.9, 0.9]) box(0.08, 0.74, 0.08, blackMetal, [s * 4.6, 0.37, t - 15.4 + dz])
+    for (const dz of [-0.9, 0, 0.9]) {
+      chair([s * 3.7, 0, t - 15.4 + dz], s * Math.PI / 2)
+      chair([s * 5.5, 0, t - 15.4 + dz], -s * Math.PI / 2)
+    }
+    // trees in stone planters by the glass and in the corners
+    planter(1.0, 1.0, 0.7, s * 7.0, t - 0.9)
+    tree([s * 7.0, 0.7, t - 0.9], 1.25)
+    planter(1.0, 1.0, 0.7, s * 7.0, t - 17.0)
+    tree([s * 7.0, 0.7, t - 17.0], 1.3)
+    planter(1.0, 1.0, 0.7, s * 2.4, t - 12.4)
+    plant([s * 2.4, 0.7, t - 12.4], 0.9)
   }
 
   /* ================================================================ 2 studio (Expertise) */
@@ -1127,7 +1182,8 @@ export function buildHq(
 
   /* ---------------------------------------------------- lights (pooled per room) */
   const ROOM_LIGHTS: { p: V3; c: string; i: number }[][] = [
-    [{ p: [0, 5, 6], c: '#fff1dc', i: 60 }, { p: [-6, 3, 10], c: LIME, i: 18 }, { p: [6, 3, 14], c: CYAN, i: 14 }],
+    // the forecourt under the band, the lobby glowing through the glass, the Step inside sign
+    [{ p: [0, 6.4, 5], c: '#fff1dc', i: 55 }, { p: [0, 5.6, -5], c: '#ffe6c4', i: 95 }, { p: [-10, 2.6, 3.5], c: LIME, i: 8 }],
   ]
   const ACC = ['', LIME, CYAN, VIOLET, PINK, WARM, CYAN, LIME]
   for (let i = 1; i <= 7; i++) {
