@@ -1494,14 +1494,18 @@ varying float vLaserFade;`)
   scene.add(co2)
 
   /* --------------------------------------------------------------- flames */
-  // flame cannons along the stage lip. Each fires as a column of fire that rises, holds
-  // and dies away over about a second and a half: soft-edged, no hard flash, never
-  // more than one volley every couple of seconds
-  const FLAME_X = [-13.5, -9.5, -5.5, 5.5, 9.5, 13.5]
+  // flame jets along the stage lip, concert style: tall roaring columns with a white-hot
+  // core that billow into a fireball at the top, fired in chases (sweeps, centre-out,
+  // alternating) and full volleys, throwing embers up into the night. Each jet rises fast,
+  // holds and dies away smoothly: no hard flash, never more than one volley every 2 s
+  const FLAME_X = [-14.2, -11.4, -8.6, -5.8, 5.8, 8.6, 11.4, 14.2]
   const FLAME_Z = STAGE_Z + 4.7
-  const FLAME_H = 7.5
-  for (const x of FLAME_X) box(0.5, 0.35, 0.5, metal, x, 1.98, FLAME_Z)
-  const flameGeo = new THREE.PlaneGeometry(3.4, FLAME_H).translate(0, FLAME_H / 2, 0)
+  const FLAME_H = 11
+  for (const x of FLAME_X) {
+    box(0.55, 0.38, 0.55, metal, x, 1.99, FLAME_Z)
+    box(0.22, 0.12, 0.22, matte, x, 2.24, FLAME_Z) // nozzle
+  }
+  const flameGeo = new THREE.PlaneGeometry(3.2, FLAME_H).translate(0, FLAME_H / 2, 0)
   const flameTime = { value: 0 }
   const flames = FLAME_X.map((x, i) => {
     const mat = new THREE.ShaderMaterial({
@@ -1520,70 +1524,150 @@ varying float vLaserFade;`)
           vec2 u = f * f * (3.0 - 2.0 * f);
           return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
         }
-        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int k = 0; k < 5; k++) { v += a * noise(p); p *= 2.02; a *= 0.5; } return v; }
         void main() {
           if (uK < 0.002) discard;
           float h = vUv.y;
-          float top = 0.25 + 0.75 * uK; // the column reaches higher as it fires
-          float n = fbm(vec2(vUv.x * 2.6 + uSeed, h * 2.0 - uTime * 3.0 + uSeed));
-          float n2 = fbm(vec2(vUv.x * 5.0 - uSeed, h * 4.0 - uTime * 5.0));
-          float x = (vUv.x - 0.5) * 2.0 + (n - 0.5) * 0.7 * h;
-          // a fat body at the nozzle that billows out, then tapers into licks of flame
-          float rise = clamp(h / top, 0.0, 1.0);
-          float width = (0.32 + 0.5 * sin(rise * 2.6) * (1.0 - rise * 0.6)) * (0.7 + 0.6 * n);
-          float body = smoothstep(width, width * 0.15, abs(x));
-          float cap = smoothstep(top, top * 0.35, h + (n2 - 0.5) * 0.35);
-          float heat = body * cap * smoothstep(0.0, 0.04, h) * (0.5 + 0.7 * n * n2 * 2.0);
-          vec3 c = mix(vec3(0.75, 0.08, 0.0), vec3(1.0, 0.42, 0.04), smoothstep(0.1, 0.5, heat));
-          c = mix(c, vec3(1.0, 0.78, 0.38), smoothstep(0.75, 1.1, heat));
-          gl_FragColor = vec4(c * heat * 1.35 * smoothstep(0.0, 0.25, uK), 1.0);
+          float x = (vUv.x - 0.5) * 2.0;
+          // the column shoots up as it fires, then holds at full height
+          float top = mix(0.12, 1.0, smoothstep(0.0, 0.85, uK));
+          float hn = h / top;
+          // turbulence rising up the column (domain-warped noise)
+          vec2 q = vec2(x * 1.3, h * 3.2 - uTime * 4.2) + uSeed;
+          float w = fbm(q);
+          float w2 = fbm(q * 2.1 + vec2(w * 1.6, -uTime * 2.4));
+          float xd = x + (w - 0.5) * 0.8 * hn + (w2 - 0.5) * 0.3 * hn;
+          // narrow at the nozzle, widening as it rises, a billowing fireball near the top
+          float r = 0.08 + 0.26 * hn + 0.34 * smoothstep(0.5, 0.92, hn) * (1.0 - smoothstep(0.98, 1.2, hn));
+          r *= 0.7 + 0.6 * w2;
+          float body = smoothstep(r, r * 0.2, abs(xd));
+          float cap = 1.0 - smoothstep(0.72, 1.06, hn + (w2 - 0.5) * 0.45);
+          float heat = body * cap * smoothstep(0.0, 0.025, h);
+          // hottest in the core and low down, cooling into deep orange and red licks
+          float temp = heat * (1.2 - 0.65 * hn) * (0.55 + 0.9 * w2);
+          vec3 c = vec3(0.5, 0.03, 0.0);
+          c = mix(c, vec3(1.0, 0.3, 0.02), smoothstep(0.12, 0.5, temp));
+          c = mix(c, vec3(1.0, 0.68, 0.22), smoothstep(0.5, 0.9, temp));
+          c = mix(c, vec3(1.0, 0.93, 0.75), smoothstep(0.9, 1.3, temp));
+          float a = smoothstep(0.03, 0.3, temp);
+          gl_FragColor = vec4(c * a * 1.45 * smoothstep(0.0, 0.2, uK), 1.0);
           #include <colorspace_fragment>
         }`,
     })
     const m = new THREE.Mesh(flameGeo, mat)
-    m.position.set(x, 2.15, FLAME_Z)
+    m.position.set(x, 2.28, FLAME_Z)
     m.frustumCulled = false
     m.renderOrder = 3
     scene.add(m)
     const glowS = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: halo, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }),
     )
-    glowS.position.set(x, 3.6, FLAME_Z + 0.3)
-    glowS.scale.setScalar(7)
+    glowS.position.set(x, 4.2, FLAME_Z + 0.3)
+    glowS.scale.setScalar(8)
     scene.add(glowS)
-    // the fire lighting up its own smoke higher up
+    // the fire lighting up the haze above it
     const smoke = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: halo, color: 0x000000, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }),
     )
-    smoke.position.set(x, 8, FLAME_Z - 0.5)
-    smoke.scale.setScalar(12)
+    smoke.position.set(x, 11.5, FLAME_Z - 0.5)
+    smoke.scale.setScalar(14)
     scene.add(smoke)
-    return { m, mat, glowS, smoke, at: -100 }
+    return { m, mat, glowS, smoke, at: -100, emit: 0 }
   })
+  // embers: thrown up by each jet, drifting on the wind and fading as they cool
+  const EMB = mobile ? 260 : 600
+  const embPos = new Float32Array(EMB * 3)
+  const embVel = new Float32Array(EMB * 3)
+  const embLife = new Float32Array(EMB)
+  const embMax = new Float32Array(EMB).fill(1)
+  for (let i = 0; i < EMB; i++) embPos[i * 3 + 1] = -100
+  const embGeo = new THREE.BufferGeometry()
+  embGeo.setAttribute('position', new THREE.BufferAttribute(embPos, 3))
+  embGeo.setAttribute('aLife', new THREE.BufferAttribute(embLife, 1))
+  const embers = new THREE.Points(
+    embGeo,
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+      uniforms: { uScale: { value: 1 } },
+      vertexShader: /* glsl */ `
+        attribute float aLife; varying float vL; uniform float uScale;
+        void main() {
+          vL = aLife;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          // never smaller than 2.5 px, so they don't twinkle on and off
+          gl_PointSize = max(2.5, 70.0 * uScale / -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying float vL;
+        void main() {
+          if (vL <= 0.0) discard;
+          float d = length(gl_PointCoord - 0.5);
+          float a = smoothstep(0.5, 0.0, d) * vL;
+          vec3 c = mix(vec3(1.0, 0.25, 0.02), vec3(1.0, 0.75, 0.35), vL);
+          gl_FragColor = vec4(c * a * 1.3, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    }),
+  )
+  embers.frustumCulled = false
+  scene.add(embers)
+  let embNext = 0
+  const spawnEmber = (x: number) => {
+    const i = embNext
+    embNext = (embNext + 1) % EMB
+    embPos[i * 3] = x + (Math.random() - 0.5) * 0.6
+    embPos[i * 3 + 1] = 3 + Math.random() * 6
+    embPos[i * 3 + 2] = FLAME_Z + (Math.random() - 0.5) * 0.6
+    embVel[i * 3] = (Math.random() - 0.5) * 1.6
+    embVel[i * 3 + 1] = 3 + Math.random() * 4
+    embVel[i * 3 + 2] = (Math.random() - 0.5) * 1.6
+    embMax[i] = 1.6 + Math.random() * 1.8
+    embLife[i] = 1
+  }
   // warm light the fire throws over the stage and the front rows
-  const fireLight = new THREE.PointLight(0xff7a2a, 0, 34, 1.6)
-  fireLight.position.set(0, 4.5, FLAME_Z + 2)
+  const fireLight = new THREE.PointLight(0xff7a2a, 0, 38, 1.6)
+  fireLight.position.set(0, 5, FLAME_Z + 2)
   scene.add(fireLight)
   let lastFlames = -100
-  // between shows the cannons still go off on their own every 9-12 s: a full volley,
-  // then the outer, middle and inner pairs in turn
+  // between shows the cannons still go off on their own every 9-12 s
   let nextIdleFlames = -1
   let idleFlameN = 0
   /** how much fire is burning (0..1), for the orange haze */
   let fireK = 0
-  /** fire the cannons: 'all', or the outer / middle / inner pair */
-  const fireFlames = (t: number, which: 'all' | 0 | 1 | 2) => {
+  type FlamePattern = 'all' | 'sweepL' | 'sweepR' | 'out' | 'in' | 'alt'
+  const FLAME_PATTERNS: FlamePattern[] = ['sweepL', 'out', 'sweepR', 'alt', 'in']
+  /** fire the jets in a pattern */
+  const fireFlames = (t: number, which: FlamePattern) => {
     if (t - lastFlames < 2) return
     lastFlames = t
+    const n = FLAME_X.length
     flames.forEach((f, i) => {
-      const pair = Math.min(i, FLAME_X.length - 1 - i) // 0 outer, 1 middle, 2 inner
-      if (which === 'all' || which === pair) f.at = t + (which === 'all' ? Math.abs(2.5 - i) * 0.06 : 0)
+      const fromCentre = Math.abs(i - (n - 1) / 2) - 0.5 // 0 inner … 3 outer
+      let d = 0
+      if (which === 'all') d = Math.abs(i - (n - 1) / 2) * 0.03
+      else if (which === 'sweepL') d = i * 0.09
+      else if (which === 'sweepR') d = (n - 1 - i) * 0.09
+      else if (which === 'out') d = fromCentre * 0.12
+      else if (which === 'in') d = (3 - fromCentre) * 0.12
+      else if (which === 'alt') d = (i % 2) * 0.45
+      f.at = t + d
     })
   }
-  /** rise 0.18 s, hold, die away by 1.5 s */
+  /** rise 0.16 s, hold, die away by 1.6 s */
   const flameEnv = (age: number) =>
-    age < 0 || age > 1.5 ? 0 : age < 0.18 ? sstep(0, 0.18, age) : age < 0.85 ? 1 : 1 - sstep(0.85, 1.5, age)
+    age < 0 || age > 1.6 ? 0 : age < 0.16 ? sstep(0, 0.16, age) : age < 0.9 ? 1 : 1 - sstep(0.9, 1.6, age)
+  let lastFlameT = 0
+  // dev only: fire a volley from the console, e.g. __three.scene.userData.fire('sweepL')
+  if (import.meta.env.DEV) {
+    scene.userData.fire = (p: FlamePattern = 'all') => ((lastFlames = -100), fireFlames(lastFlameT, p))
+  }
   const updateFlames = (t: number) => {
+    const dt = Math.min(0.05, Math.max(0, t - lastFlameT))
+    lastFlameT = t
     flameTime.value = t
     let total = 0
     for (const f of flames) {
@@ -1592,14 +1676,38 @@ varying float vLaserFade;`)
       f.m.visible = k > 0.002
       // stand the flame up facing the camera
       f.m.rotation.y = Math.atan2(camera.position.x - f.m.position.x, camera.position.z - f.m.position.z)
-      f.glowS.material.color.setRGB(1, 0.42, 0.1).multiplyScalar(k * 0.7)
-      // the smoke glow lingers a little after the flame dies
-      const ks = flameEnv(t - f.at - 0.25)
-      f.smoke.material.color.setRGB(1, 0.32, 0.06).multiplyScalar(ks * 0.38)
+      f.glowS.material.color.setRGB(1, 0.42, 0.1).multiplyScalar(k * 0.75)
+      // the haze glow lingers a little after the jet dies
+      const ks = flameEnv(t - f.at - 0.3)
+      f.smoke.material.color.setRGB(1, 0.32, 0.06).multiplyScalar(ks * 0.4)
+      // embers while it burns
+      if (k > 0.5) {
+        f.emit += dt * 45
+        while (f.emit >= 1) {
+          spawnEmber(f.m.position.x)
+          f.emit -= 1
+        }
+      }
       total += k
     }
-    fireK = Math.min(1, total / 3)
-    fireLight.intensity = fireK * 60
+    let live = false
+    for (let i = 0; i < EMB; i++) {
+      if (embLife[i] <= 0) continue
+      live = true
+      embLife[i] = Math.max(0, embLife[i] - dt / embMax[i])
+      embVel[i * 3 + 1] -= dt * 1.2 // they slow as they cool
+      embVel[i * 3] += dt * 0.6 // carried by the breeze
+      embPos[i * 3] += embVel[i * 3] * dt
+      embPos[i * 3 + 1] += Math.max(0.4, embVel[i * 3 + 1]) * dt
+      embPos[i * 3 + 2] += embVel[i * 3 + 2] * dt
+    }
+    embers.visible = live
+    if (live) {
+      embGeo.attributes.position.needsUpdate = true
+      embGeo.attributes.aLife.needsUpdate = true
+    }
+    fireK = Math.min(1, total / 4)
+    fireLight.intensity = fireK * 70
   }
 
   /* -------------------------------------------------------------- camera */
@@ -1984,7 +2092,7 @@ varying float vLaserFade;`)
     if (hits !== lastHits) {
       if (showOn && dropT > 1.2) flood = Math.max(flood, hits % 4 === 0 ? 0.7 : 0.3)
       // flames every eighth hit: outer, middle, inner pair in turn; a volley every 32
-      if (showOn && dropT > 2 && hits % 8 === 0) fireFlames(t, hits % 32 === 0 ? 'all' : (((hits / 8) % 3) as 0 | 1 | 2))
+      if (showOn && dropT > 2 && hits % 8 === 0) fireFlames(t, hits % 32 === 0 ? 'all' : FLAME_PATTERNS[(hits / 8) % FLAME_PATTERNS.length])
       lastHits = hits
     }
     // idle ignitions: once the walk-in is over and outside the drop show and its build
@@ -1992,7 +2100,7 @@ varying float vLaserFade;`)
     if (!idleFire) nextIdleFlames = -1
     else if (nextIdleFlames < 0) nextIdleFlames = t + 3
     else if (t >= nextIdleFlames) {
-      fireFlames(t, idleFlameN % 4 === 0 ? 'all' : (((idleFlameN % 4) - 1) as 0 | 1 | 2))
+      fireFlames(t, idleFlameN % 3 === 0 ? 'all' : FLAME_PATTERNS[idleFlameN % FLAME_PATTERNS.length])
       idleFlameN++
       nextIdleFlames = t + 9 + Math.random() * 3
     }
