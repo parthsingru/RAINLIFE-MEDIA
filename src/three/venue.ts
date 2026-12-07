@@ -100,6 +100,8 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 600)
   // character models load while the rest of the venue is built
   const castPromise = loadCast(import.meta.env.BASE_URL)
+  // and the HQ's pictures, in parallel rather than after everything else
+  const hqAssetsPromise = loadHqAssets(import.meta.env.BASE_URL)
   venueLoad.p = Math.max(venueLoad.p, 0.3)
 
   // the ORIGINAL logo file (white wordmark on black). It is only displayed —
@@ -2027,7 +2029,7 @@ varying float vLaserFade;`)
   hqGroup.position.set(62, 0.02, 2)
   hqGroup.rotation.y = -Math.PI / 2 // its front (+z) faces the venue (−x); the rooms run away (+x)
   scene.add(hqGroup)
-  const hqBldg = buildHq(hqGroup, { aniso: 8, mobile, assets: await loadHqAssets(import.meta.env.BASE_URL), rooms: 1 })
+  const hqBldg = buildHq(hqGroup, { aniso: 8, mobile, assets: await hqAssetsPromise, rooms: 1, lights: 2 })
   hqBldg.setLights(0.6)
   const around = buildSurroundings(scene, { mobile, halo })
 
@@ -2788,14 +2790,60 @@ varying float vLaserFade;`)
   venueLoad.p = Math.max(venueLoad.p, 0.85)
   // compiled off the main thread where the browser can (parallel shader compile), so the
   // entry screen keeps animating while the GPU programs build
+  // including what starts hidden (the ticket, the wristband, the crowd variants...): a
+  // program first built mid-walk froze it for a quarter of a second
+  const hidden: THREE.Object3D[] = []
+  // (never a light: the light count is part of every program, so a different count here
+  // would only build programs the show never uses)
+  scene.traverse((o) => {
+    let lit = false
+    if (!o.visible) o.traverse((c) => (lit ||= !!(c as THREE.Light).isLight))
+    if (!o.visible && !lit) {
+      hidden.push(o)
+      o.visible = true
+    }
+  })
+  // the show is drawn into the bloom composer's buffer, not the canvas, and that is part of
+  // every program's key: build them for the target they will actually be drawn into
+  const warmTarget = composer ? composer.readBuffer : null
+  renderer.setRenderTarget(warmTarget)
   await renderer.compileAsync(scene, camera)
+  renderer.setRenderTarget(warmTarget)
+  // and upload every texture now rather than on first sight
+  const seenTex = new Set<THREE.Texture>()
+  scene.traverse((o) => {
+    const mat = (o as THREE.Mesh).material
+    if (!mat) return
+    for (const m of Array.isArray(mat) ? mat : [mat])
+      for (const v of Object.values(m))
+        if (v instanceof THREE.Texture && !seenTex.has(v)) {
+          seenTex.add(v)
+          renderer.initTexture(v)
+        }
+  })
+  // draw everything once, nothing culled, so every buffer is on the GPU before the walk
+  const culled: THREE.Object3D[] = []
+  scene.traverse((o) => {
+    if (o.frustumCulled) {
+      culled.push(o)
+      o.frustumCulled = false
+    }
+  })
+  camera.position.set(0, 1.8, 0)
+  camera.lookAt(0, 3, -30)
+  renderer.render(scene, camera)
+  for (const o of culled) o.frustumCulled = true
+  for (const o of hidden) o.visible = false
+  renderer.setRenderTarget(null)
   venueLoad.p = Math.max(venueLoad.p, 0.95)
   // and draw the arena once while still behind the loading cover (camera at the crowd,
   // facing the stage), so the crowd's buffers are on the GPU before the walk reaches them
   // instead of hitching the moment it switches on in the tunnel
   camera.position.set(0, 1.8, 0)
   camera.lookAt(0, 3, -30)
-  renderer.render(scene, camera)
+  // through the composer, so the bloom and output passes are built here too
+  if (composer) composer.render(1 / 60)
+  else renderer.render(scene, camera)
 
   return { canvas, frame, resize, dispose }
 }

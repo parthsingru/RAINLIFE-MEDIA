@@ -138,7 +138,7 @@ export type HqAssets = Awaited<ReturnType<typeof loadHqAssets>>
  * rooms running down −z). `rooms` = how many rooms behind the plaza to furnish: the walk
  * builds all seven; the festival grounds show the same building with just its lobby.
  */
-export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms = 7 }: { aniso: number; mobile: boolean; assets: HqAssets; rooms?: number }) {
+export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms = 7, lights }: { aniso: number; mobile: boolean; assets: HqAssets; rooms?: number; lights?: number }) {
   const { logoImg, ipLogos, holiPoster, wyPoster } = assets
   /* ---------------------------------------------------- shared bits */
   const textures: THREE.Texture[] = []
@@ -1017,7 +1017,8 @@ export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms =
       { p: [-s * 4.5, 3, zMid(i) - 3], c: '#ffe9cf', i: 40 },
     ])
   }
-  const pool = Array.from({ length: rooms > 0 ? 6 : 3 }, () => {
+  // every point light costs every lit material in the scene, so a host scene can ask for fewer
+  const pool = Array.from({ length: lights ?? (rooms > 0 ? 6 : 3) }, () => {
     const l = new THREE.PointLight('#ffffff', 0, 22, 1.8)
     parent.add(l)
     return l
@@ -1030,6 +1031,7 @@ export function buildHq(parent: THREE.Object3D, { aniso, mobile, assets, rooms =
       const w = j ? f : 1 - f
       ROOM_LIGHTS[r].forEach((L, n) => {
         const l = pool[j * 3 + n]
+        if (!l) return
         l.position.set(...L.p)
         l.color.set(L.c)
         l.intensity = L.i * w

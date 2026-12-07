@@ -185,19 +185,27 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         .catch(() => alive && setFailed(true))
     }
     // build it as you near it, or anyway once the show has loaded (it takes well under a second)
-    const near = new IntersectionObserver(([e]) => e.isIntersecting && start(), { rootMargin: '150% 0px' })
+    const near = new IntersectionObserver(([e]) => e.isIntersecting && ready && start(), { rootMargin: '150% 0px' })
     near.observe(wrap)
+    // never during the intro walk-in (building it there froze the walk for over a second):
+    // only once the site is handed over, and then in a quiet moment
     let idle = 0
-    whenVenue().then(() => {
-      if (alive) idle = window.setTimeout(start, 2500)
-    })
+    if (ready)
+      whenVenue().then(() => {
+        if (!alive) return
+        idle = window.setTimeout(() => {
+          const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+          if (ric) ric(start, { timeout: 2500 })
+          else start()
+        }, 1800)
+      })
     return () => {
       alive = false
       window.clearTimeout(idle)
       near.disconnect()
       dispose?.()
     }
-  }, [])
+  }, [ready])
 
   return (
     // pulled up two screens over the end of the show: the last of them is the crossfade
