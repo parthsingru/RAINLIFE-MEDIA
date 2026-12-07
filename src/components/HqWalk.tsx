@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { gsap, isTouch, prefersReducedMotion, ScrollTrigger } from '../lib/gsap'
 import { scrollToTarget } from '../lib/scroll'
 import { venueInput, whenVenue } from '../lib/venue'
+import { HQ_ROOM_LIST } from '../lib/hqRooms'
 
 /**
  * The RAINLIFE MEDIA HQ walk: from "Step inside" to the end of the site, every section is
@@ -16,16 +17,7 @@ import { venueInput, whenVenue } from '../lib/venue'
  * it does (or without WebGL) the sections read over it as plain pages, with a gradient.
  * Reduced motion: the camera jumps wall to wall instead of walking.
  */
-const ROOMS = [
-  { id: 'step-inside', name: 'Entrance' },
-  { id: 'about', name: 'Lobby' },
-  { id: 'expertise', name: 'Studio' },
-  { id: 'work', name: 'Screening room' },
-  { id: 'ips', name: 'IP hall' },
-  { id: 'events', name: 'Events room' },
-  { id: 'approach', name: 'Workshop' },
-  { id: 'contact', name: 'Brand room' },
-]
+const ROOMS = HQ_ROOM_LIST
 const hq = { k: 0 }
 /** the sections are on the walls (the scene is up) */
 const walls = { on: false }
@@ -298,7 +290,9 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
             time += dt
             pointer.x += (target.x - pointer.x) * 0.05
             pointer.y += (target.y - pointer.y) * 0.05
-            scene.frame(time, dt, hq.k, pointer)
+            // dev only: window.__hqK = 3.8 pins the camera anywhere on the walk, for checking views
+            const dk = import.meta.env.DEV ? (window as unknown as { __hqK?: number }).__hqK : undefined
+            scene.frame(time, dt, dk ?? hq.k, pointer)
             warp()
             if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
           }

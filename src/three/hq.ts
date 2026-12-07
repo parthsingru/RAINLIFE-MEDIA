@@ -30,6 +30,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { APPROACH, EVENTS, IPS, SERVICES, WORK_CATEGORIES, ipImage } from '../lib/site'
+import { HQ_ROOM_LIST } from '../lib/hqRooms'
 
 export type Hq = {
   canvas: HTMLCanvasElement
@@ -1105,6 +1106,18 @@ export function buildHq(
       plant([s * 6.6, 0, b + 1.6], 1.6)
       rbox(2.6, 0.45, 0.6, 0.08, M.walnut, [s * 4.6, 0.22, t - 7.5], Math.PI / 2)
     }
+  }
+
+  /* ---------------------------------------------------- name plates */
+  // by each door, on the side you walk up to: the number and name of the room behind it
+  // (as on the page's rail), on a dark plate with a lime rule, softly lit from above
+  for (let i = 1; i < Math.min(rooms, 7); i++) {
+    const z = zBot(i) + 0.17
+    const x = 3.35
+    rbox(2.7, 1.12, 0.05, 0.05, M.dark, [x, 2.5, z - 0.02])
+    box(2.3, 0.03, 0.02, M.lime, [x, 2.02, z + 0.01])
+    sign([HQ_ROOM_LIST[i + 1].name], 2.3, [x, 2.55, z + 0.02], 0, { size: 150, weight: 600, w: 1300, sub: `Room ${String(i + 2).padStart(2, '0')}` }, 1.05)
+    wash('#ffe2bf', 3.6, 2.2, [x, 2.6, z + 0.005], 0, 0.1)
   }
 
   if (rooms >= 7) {
