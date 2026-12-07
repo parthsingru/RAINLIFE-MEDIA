@@ -13,24 +13,25 @@ export default function Gallery({ ready }: { ready: boolean }) {
   useReveal(root, [ready])
   return (
     <section ref={root} id="gallery" data-theme="dark" className="relative h-[180vh] text-paper" aria-labelledby="gallery-title">
-      <div className="sticky top-0 flex h-[100svh] items-start md:items-end">
-        <div className="container-x w-full pt-24 md:pb-16 md:pt-0">
-          <div className="max-w-xl rounded-2xl border border-line bg-ink/50 p-5 backdrop-blur-md md:p-8">
-            <p data-reveal className="eyebrow mb-4 flex items-center gap-3 text-mist">
+      {/* a slim caption along the top, over the sky: the screens below stay clear */}
+      <div className="sticky top-0 h-[100svh]">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[34svh] bg-gradient-to-b from-ink/80 via-ink/35 to-transparent" />
+        <div className="container-x relative flex flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-24 md:pt-28">
+          <div>
+            <p data-reveal className="eyebrow mb-2 flex items-center gap-3 text-mist">
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-lime" /> On the big screens
             </p>
-            <h2 id="gallery-title" data-reveal className="display text-[9vw] leading-none md:text-[3.4vw]">
+            <h2 id="gallery-title" data-reveal className="display text-[7vw] leading-none md:text-[2.3vw]">
               Our work, <span className="text-lime">in lights.</span>
             </h2>
-            <p data-reveal className="mt-4 hidden text-sm leading-relaxed text-paper/65 md:block md:text-base">
-              Photos and films from our projects will play on these screens. Until they’re ready, each one is a labelled
-              placeholder.
-            </p>
+          </div>
+          <div className="flex flex-col items-start gap-2 md:items-end">
+            <p data-reveal className="text-xs text-paper/55 md:text-sm">Labelled placeholders until our project media is ready.</p>
             <a
               data-reveal
               href={pageHref('work')}
               data-cursor="hover"
-              className="eyebrow mt-6 inline-flex items-center gap-2 text-paper transition-colors hover:text-lime"
+              className="eyebrow inline-flex items-center gap-2 text-paper transition-colors hover:text-lime"
             >
               See our work <ArrowUpRight size={14} aria-hidden="true" />
             </a>
