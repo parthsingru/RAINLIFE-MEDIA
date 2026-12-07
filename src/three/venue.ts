@@ -30,6 +30,7 @@ import { buildSky } from './sky'
 import { buildGallery, GALLERY_CENTRE } from './gallery'
 import { aimArm, makeBand, makeHand, makeTicket, neutralShade } from './pass'
 import { buildOffice, officeKeys } from './office'
+import { buildSurroundings } from './surroundings'
 
 export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number; office?: number }
 export type Venue = {
@@ -1989,6 +1990,7 @@ varying float vLaserFade;`)
   /* ------------------------------------- festival grounds (car park, food...) */
   const grounds = buildGrounds(scene, { mobile, halo, textures })
   const officeBldg = buildOffice(scene, { drawLogo, font: FONT, textures, mobile })
+  const around = buildSurroundings(scene, { mobile, halo })
 
   /* ------------------------------------------------------- post (desktop) */
   let composer: EffectComposer | null = null
@@ -2739,6 +2741,7 @@ varying float vLaserFade;`)
     textures.forEach((t) => t.dispose())
     grounds.dispose()
     officeBldg.dispose()
+    around.dispose()
     skyFx.dispose()
     gallery.dispose()
     if (ledVideo.el) {
