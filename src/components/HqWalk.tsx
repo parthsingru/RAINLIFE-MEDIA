@@ -46,7 +46,7 @@ const mapY = (x: number) => (x - MAP.x0) / MAP_H
 const pct = (f: number) => `${(f * 100).toFixed(2)}%`
 const LAST = PANELS.length - 1
 /** the scroll each panel gets (in screens): the fuller boards a little more */
-const LONG = new Set(['about', 'expertise', 'work', 'ips', 'events'])
+const LONG = new Set(['about', 'expertise', 'work', 'events', 'approach'])
 const screensFor = (i: number) => (LONG.has(PANELS[i].id) ? 0.85 : 0.6)
 /** of each panel's scroll, the share spent standing still in front of it */
 const HOLD = 0.45

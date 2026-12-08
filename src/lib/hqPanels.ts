@@ -1,15 +1,16 @@
 /**
  * The words of the HQ walk, set out in the building: every block of the site's copy is a
- * panel standing somewhere in the HQ (a sign on a wall, a glass card by a workstation, a
- * stone in the garden), and the scroll walks you from one to the next, stopping square on
- * to each. The panels' content is HqPanels (the page's own DOM, mapped onto them by
+ * panel standing somewhere in the HQ (a hologram in the studio, the big screen in the
+ * screening room, a card behind each IP's hologram, a board across a glass passage), and
+ * the scroll walks you from one to the next like a camera crew: a wide establishing shot
+ * as you come into each room, then in, square on, to read. The panels' content is HqPanels (the page's own DOM, mapped onto them by
  * HqWalk); here are where they stand and the camera's route between them.
  *
  * A panel is placed in its room's straight-line coordinates (room 1–7) or straight in the
  * plan (room 0: the links and the garden); `face` is a point it turns toward. Its height
  * follows its content (the DOM's measured shape, `panelAspect`).
  */
-import { HQ_COURT, HQ_FOOT, RW, STAIR, DECK_Y, turnOf, zBot, zTop, ZONE_GARDEN, ZONE_LINK, type V3 } from './hqPlan'
+import { HQ_FOOT, RW, STAIR, DECK_Y, turnOf, zBot, zMid, zTop, ZONE_LINK, type V3 } from './hqPlan'
 
 export type Panel = {
   id: string
@@ -24,35 +25,48 @@ export type Panel = {
   /** width in metres, and in CSS px as laid out */
   w: number
   px: number
-  /** a stone slab behind it (the garden) */
-  slab?: boolean
+  /** what it is in the room: projected by a hologram, shown on the big screen */
+  kind?: 'holo' | 'screen'
+  /** the tallest it may stand, in metres (default MAX_H) */
+  maxH?: number
+  /** a hologram standing in front of it, to one side (room coordinates, on the floor) */
+  prop?: V3
+  /** on wider screens: how much of the frame it fills (× the usual), and how far (m) the shot leans toward its prop */
+  fill?: number
+  aim?: number
 }
 
 const L = (id: string, rail: number, p: V3, face: [number, number], w: number, px: number): Panel => ({ id, rail, zone: 1, room: 1, p, face, w, px })
 const R = (room: number, id: string, rail: number, p: V3, face: [number, number], w: number, px: number): Panel => ({ id, rail, zone: room, room, p, face, w, px })
 const K = (id: string, p: V3, face: [number, number], w: number, px: number): Panel => ({ id, rail: 1, zone: ZONE_LINK, room: 0, p, face, w, px })
-const G = (id: string, p: V3, face: [number, number]): Panel => ({ id, rail: 6, zone: ZONE_GARDEN, room: 0, p, face, w: 2.4, px: 520, slab: true })
+
+/** the IP hall: a card for each IP against the wall, its hologram on a pedestal in front */
+const IP_Z = [-57.8, -63.2, -68.6]
+const ipPanel = (n: number): Panel => ({
+  ...R(4, `ip-${n}`, 4, [-7.45, 2.15, IP_Z[n]], [0, IP_Z[n]], 2.9, 560),
+  maxH: 3.2,
+  prop: [-5.2, 0, IP_Z[n] + 1.9],
+  fill: 0.5,
+  aim: 0.9,
+})
 
 export const PANELS: Panel[] = [
   // the lobby (About): one wall, straight ahead through the glass front
   L('about', 1, [-7.5, 2.8, -10], [0, -10], 5.2, 1000),
   // the glass link to the studio: the floor's clips, hung across it (you walk on through)
   K('fresh', [0, 2.0, -22.5], [0, 0], 3.4, 1000),
-  // the studio (Expertise): the five crafts on one board
-  R(2, 'expertise', 2, [7.5, 2.7, -22.5], [0, -22.5], 4.6, 1000),
-  // the screening room (Work): the four disciplines' concept visuals
-  R(3, 'work', 3, [-1.2, 2.5, -40.2], [0.5, -35], 3.4, 1400),
-  // the IP hall: the three properties side by side
-  R(4, 'ips', 4, [1.2, 2.4, -57.8], [0, -52], 3.2, 1200),
+  // the studio (Expertise): projected by a hologram over the floor, the desks behind you
+  { ...R(2, 'expertise', 2, [3.3, 2.6, -27], [-3, -27], 3.4, 1000), kind: 'holo' },
+  // the screening room (Work): on the big screen, in front of the seats
+  { ...R(3, 'work', 3, [7.3, 2.9, -45.5], [0, -45.5], 8.4, 1400), kind: 'screen', maxH: 4.2 },
+  // the IP hall: each IP behind its own hologram
+  ipPanel(0),
+  ipPanel(1),
+  ipPanel(2),
   // the events room
   R(5, 'events', 5, [3.2, 2.4, -84.5], [-1, -79], 3.6, 860),
-  // the workshop (Approach), then out into the garden: a stone for each step round the pool
-  R(6, 'approach', 6, [2.6, 2.5, -95], [-1, -90], 3.4, 760),
-  G('step-0', [45, 1.9, -68], [36, -74]),
-  G('step-1', [45, 1.9, -50], [38, -58]),
-  G('step-2', [29, 1.9, -42], [29, -52]),
-  G('step-3', [13, 1.9, -50], [20, -58]),
-  G('step-4', [13, 1.9, -68], [22, -74]),
+  // the approach, the five steps on one board across the glass passage from the workshop to the brand room
+  { ...K('approach', [27.6, 1.95, -89], [40, -89], 2.8, 1000), rail: 6 },
   // the brand room (Contact)
   R(7, 'contact', 7, [-2.6, 2.6, -116], [1.5, -110], 4, 860),
 ]
@@ -76,7 +90,7 @@ export function panelPlace(P: Panel) {
   const yaw = Math.atan2(P.face[0] - x, P.face[1] - z) + (P.room ? turnOf(P.room) : 0)
   // never taller than the rooms allow: a tall (phone) layout stands narrower instead
   const a = panelAspect[P.id] ?? 0.62
-  const w = Math.min(P.w, MAX_H / a)
+  const w = Math.min(P.w, (P.maxH ?? MAX_H) / a)
   return { c, yaw, w, h: w * a }
 }
 
@@ -90,20 +104,32 @@ export function station(i: number, aspect: number): [V3, V3] {
   const P = PANELS[i]
   const vf = (hqFov(aspect) * Math.PI) / 180
   const hf = 2 * Math.atan(Math.tan(vf / 2) * aspect)
-  const fill = aspect < 0.8 ? 0.9 : 0.74
+  const wide = aspect >= 0.8
+  const fill = (wide ? 0.74 : 0.9) * (wide ? (P.fill ?? 1) : 1)
   // a little less tall than wide, and sat high: the floor map keeps the bottom left corner
-  const vfill = aspect < 0.8 ? 0.72 : 0.68
+  const vfill = (wide ? 0.68 : 0.72) * (wide ? (P.fill ?? 1) : 1)
   const d = Math.max(1.3, w / (2 * Math.tan(hf / 2) * fill), h / (2 * Math.tan(vf / 2) * vfill))
-  let x = c[0] + Math.sin(yaw) * d
-  let z = c[2] + Math.cos(yaw) * d
+  // a two-shot (an IP and its hologram): the frame leans toward the prop
+  let lx = c[0]
+  let lz = c[2]
+  if (wide && P.prop && P.aim) {
+    const q = RW(P.room, ...P.prop)
+    const ux = Math.cos(yaw)
+    const uz = -Math.sin(yaw)
+    const sg = Math.sign((q[0] - c[0]) * ux + (q[2] - c[2]) * uz) || 1
+    lx += ux * sg * P.aim
+    lz += uz * sg * P.aim
+  }
+  let x = lx + Math.sin(yaw) * d
+  let z = lz + Math.cos(yaw) * d
   const y = Math.min(2.4, Math.max(1.55, c[1] - 0.25))
-  // stay inside the room (or the garden) whatever the screen's shape
-  const box = P.zone >= 1 && P.zone <= 7 ? HQ_FOOT[P.zone] : P.zone === ZONE_GARDEN ? [HQ_COURT.x0, HQ_COURT.x1, HQ_COURT.z0, HQ_COURT.z1] : null
+  // stay inside the room whatever the screen's shape
+  const box = P.zone >= 1 && P.zone <= 7 ? HQ_FOOT[P.zone] : null
   if (box) {
     x = Math.min(box[1] - 0.8, Math.max(box[0] + 0.8, x))
     z = Math.min(box[3] - 0.8, Math.max(box[2] + 0.8, z))
   }
-  return [[x, y, z], [c[0], c[1] - h * 0.07, c[2]]]
+  return [[x, y, z], [lx, c[1] - h * 0.07, lz]]
 }
 
 const EYE = 1.72
@@ -111,15 +137,28 @@ const exitOf = (i: number): V3 => RW(i, 0, EYE, zBot(i) + 1.6)
 const entryOf = (i: number): V3 => RW(i, 0, EYE, zTop(i) - 1.6)
 const at = (x: number, z: number): V3 => [x, EYE, z]
 /** the way from the panel before to this one, where it leaves the room it is in */
-const ROUTES: Record<string, V3[]> = {
+/** a crane shot: high in a room's corner, looking across it (room coordinates) */
+type Shot = { p: V3; look: V3 }
+const crane = (i: number, p: V3, look: V3): Shot => ({ p: RW(i, ...p), look: RW(i, ...look) })
+/**
+ * The way from the panel before to this one. As you come into each room the camera rises
+ * into a wide establishing shot of it (the director's tour), then comes down and in to read.
+ */
+const ROUTES: Record<string, (V3 | Shot)[]> = {
   fresh: [exitOf(1), at(0, -18)],
-  expertise: [at(0, -26), at(0, -29.3), at(0, -31), at(1.7, -31), at(8, -31), entryOf(2)],
-  work: [exitOf(2), at(26, -31), at(32, -31), entryOf(3)],
-  ips: [exitOf(3), at(50, -31), at(56.2, -31), at(58, -31), at(58, -32.8), at(58, -39), entryOf(4)],
-  events: [exitOf(4), at(58, -57), at(58, -63), entryOf(5)],
-  approach: [exitOf(5), at(58, -81), at(58, -87.2), at(58, -89), at(56.2, -89), at(50, -89), entryOf(6)],
-  'step-0': [exitOf(6), at(32, -89), at(30.6, -89), at(29, -89), at(29, -87.4), at(29, -81), at(29, -78)],
-  contact: [at(29, -78), at(29, -81), at(29, -87.4), at(29, -89), at(27.4, -89), at(26, -89), entryOf(7)],
+  expertise: [at(0, -26), at(0, -29.3), at(0, -31), at(1.7, -31), at(8, -31), entryOf(2), crane(2, [-5.6, 3.7, -20.2], [2.6, 1.4, -28.5])],
+  work: [exitOf(2), at(26, -31), at(32, -31), entryOf(3), crane(3, [-7.3, 2.5, -38.6], [-4, 1.6, -46]), crane(3, [-7.4, 2.35, -44.2], [6, 0.9, -45.5])],
+  'ip-0': [
+    exitOf(3), at(50, -31), at(56.2, -31), at(58, -31), at(58, -32.8), at(58, -39), entryOf(4),
+    crane(4, [5.6, 3.8, -55.6], [-6.5, 1.5, -64]),
+  ],
+  events: [exitOf(4), at(58, -57), at(58, -63), entryOf(5), crane(5, [-5, 3.4, -73.8], [3.5, 1.6, -84])],
+  approach: [
+    exitOf(5), at(58, -81), at(58, -87.2), at(58, -89), at(56.2, -89), at(50, -89), entryOf(6),
+    crane(6, [-3, 3.5, zMid(6) + 3], [2, 1.5, zBot(6) - 2]),
+    exitOf(6),
+  ],
+  contact: [at(26.4, -89), entryOf(7), crane(7, [5.2, 3.6, -110.4], [-3, 1.8, -117])],
 }
 
 /** the walk value at panel i's stop: 0 is the drone's last frame of the building */
@@ -147,7 +186,10 @@ export function walkKeys(aspect: number): Key[] {
     const route = ROUTES[P.id]
     if (route && i > 0) {
       const pts = [...route, pos]
-      route.forEach((q, n) => k.push([kOf(i - 1) + 0.25 + (0.6 * n) / route.length, q, ahead(q, pts[n + 1]), true]))
+      const posOf = (q: V3 | Shot) => (Array.isArray(q) ? q : q.p)
+      route.forEach((q, n) =>
+        k.push([kOf(i - 1) + 0.22 + (0.66 * n) / route.length, posOf(q), Array.isArray(q) ? ahead(q, posOf(pts[n + 1])) : q.look, true]),
+      )
     }
     k.push([kOf(i), pos, look])
   })

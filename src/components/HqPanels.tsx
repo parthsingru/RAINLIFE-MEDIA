@@ -18,6 +18,12 @@ import InstagramIcon from './InstagramIcon'
 
 const glass =
   'rounded-[28px] border border-lime/25 bg-[rgba(8,9,12,0.84)] p-9 text-paper shadow-[0_0_80px_rgba(185,243,106,0.10),inset_0_0_0_1px_rgba(245,244,239,0.04)]'
+/** a hologram: cyan light over the projector, see-through, with one slow soft sweep (no flicker) */
+const holoCls =
+  'relative overflow-hidden rounded-[28px] border border-[#4fd1ff]/45 bg-[linear-gradient(180deg,rgba(79,209,255,0.10),rgba(79,209,255,0.03)_60%,rgba(79,209,255,0.14))] p-9 text-paper shadow-[0_0_90px_rgba(79,209,255,0.22),inset_0_0_60px_rgba(79,209,255,0.10)] [text-shadow:0_0_18px_rgba(79,209,255,0.55)]'
+const Sweep = () => (
+  <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-1/3 h-1/3 bg-[linear-gradient(180deg,transparent,rgba(79,209,255,0.10),transparent)] [animation:holo-sweep_9s_ease-in-out_infinite] motion-reduce:hidden" />
+)
 const eyebrow = 'eyebrow !text-[18px] !tracking-[0.24em]'
 const Dot = ({ pulse = false }: { pulse?: boolean }) => (
   <span className={`inline-block h-3 w-3 rounded-full bg-lime shadow-[0_0_18px_rgba(185,243,106,0.8)] ${pulse ? 'animate-pulse' : ''}`} />
@@ -194,18 +200,19 @@ export function panelContent(id: string, narrow = false): ReactNode {
     }
     case 'expertise':
       return (
-        <div className={glass}>
+        <div className={holoCls}>
+          <Sweep />
           <Head no="02" label="Our expertise" />
           <h2 id="expertise-title" className="display text-[80px] leading-[0.95]">
-            Five crafts. <span className="text-lime">One crew.</span>
+            Five crafts. <span className="text-[#8be4ff]">One crew.</span>
           </h2>
-          <ol className="mt-7 divide-y divide-paper/10 border-y border-paper/10">
+          <ol className="mt-7 divide-y divide-[#4fd1ff]/20 border-y border-[#4fd1ff]/20">
             {SERVICES.map((s) => (
               <li key={s.no} className="grid grid-cols-[64px_1fr] gap-x-5 py-4">
-                <span className={`${eyebrow} pt-2 text-lime`}>{s.no}</span>
+                <span className={`${eyebrow} pt-2 text-[#8be4ff]`}>{s.no}</span>
                 <div>
                   <h3 className="display text-[38px]">{s.title}</h3>
-                  <p className="mt-1 text-[22px] leading-snug text-paper/65">{s.short}</p>
+                  <p className="mt-1 text-[22px] leading-snug text-paper/75">{s.short}</p>
                 </div>
               </li>
             ))}
@@ -240,56 +247,6 @@ export function panelContent(id: string, narrow = false): ReactNode {
           </div>
         </div>
       )
-    case 'ips':
-      return (
-        <div className={glass}>
-          <Head no="05" label="Our IPs" />
-          <h2 id="ips-title" className="display text-[80px] leading-[0.95]">
-            Ideas we <span className="text-lime">own.</span>
-          </h2>
-          <div className={`mt-7 grid gap-5 ${narrow ? 'grid-cols-1' : 'grid-cols-3'}`}>
-            {IPS.map((p) => {
-              const film = p.media.find((m) => /\.(mp4|webm)$/i.test(m.src))
-              const still = p.media.find((m) => !/\.(mp4|webm)$/i.test(m.src))
-              return (
-                <div key={p.slug} id={`ip-${p.slug}`} className={`overflow-hidden rounded-2xl border border-paper/10 bg-ink/50 ${narrow ? 'grid grid-cols-[200px_1fr] items-center' : ''}`} style={{ boxShadow: `0 0 50px ${p.tones[0]}26` }}>
-                  <div className={`relative overflow-hidden bg-ink-2 ${narrow ? 'aspect-square' : 'aspect-[4/3]'}`}>
-                    {film ? (
-                      <Loop src={ipImage(p, film.src)} poster={film.poster ? ipImage(p, film.poster) : undefined} label={film.alt} />
-                    ) : still ? (
-                      <img src={ipImage(p, still.src)} alt={still.alt} loading="lazy" className="h-full w-full object-cover" />
-                    ) : (
-                      <div className="grid h-full w-full place-items-center" style={{ background: `radial-gradient(70% 70% at 50% 40%, ${p.tones[0]}40, transparent 70%), radial-gradient(60% 60% at 70% 80%, ${p.tones[1]}26, transparent 70%)` }}>
-                        <IpBadge ip={p} decorative className="h-28 w-28" />
-                      </div>
-                    )}
-                    {p.media.length === 0 && (
-                      <span className="absolute left-3 top-3 rounded-full border border-paper/25 bg-ink/70 px-3 py-1 text-[13px] uppercase tracking-[0.16em] text-paper/75">Imagery coming soon</span>
-                    )}
-                  </div>
-                  <div className="p-5">
-                    <h3 className="display flex items-center gap-3 text-[34px] leading-tight">
-                      <IpBadge ip={p} decorative className="h-10 w-10 shrink-0" />
-                      {p.name}
-                    </h3>
-                    <a
-                      href={igUrl(p.handle)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-cursor="hover"
-                      className="mt-4 inline-flex items-center gap-2 text-[19px] text-paper/70 transition-colors hover:text-lime"
-                    >
-                      <InstagramIcon size={18} strokeWidth={1.7} /> @{p.handle}
-                      <ArrowUpRight size={18} />
-                      <span className="sr-only">(opens Instagram in a new tab)</span>
-                    </a>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )
     case 'events':
       return (
         <div className={glass}>
@@ -304,10 +261,21 @@ export function panelContent(id: string, narrow = false): ReactNode {
       return (
         <div className={glass}>
           <Head no="06" label="Why Rainlife Media" />
-          <h2 id="approach-title" className="display text-[72px] leading-[0.95]">
+          <h2 id="approach-title" className="display text-[64px] leading-[0.95]">
             Good ideas deserve great <span className="text-lime">execution.</span>
           </h2>
-          <p className="mt-5 text-[26px] leading-snug text-paper/65">Five steps, one standard. Follow them round the garden.</p>
+          <p className="mt-4 text-[24px] leading-snug text-paper/65">Five steps, one standard.</p>
+          <ol className="mt-6 grid gap-3">
+            {APPROACH.map((a) => (
+              <li key={a.no} className="grid grid-cols-[72px_1fr] items-baseline gap-x-5 rounded-2xl border border-paper/10 bg-ink/40 px-5 py-4">
+                <span className="display text-[40px] leading-none text-lime">{a.no}</span>
+                <div>
+                  <h3 className="display text-[32px] leading-none">{a.title}</h3>
+                  <p className="mt-2 text-[20px] leading-snug text-paper/70">{a.text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
         </div>
       )
     case 'contact':
@@ -348,20 +316,53 @@ export function panelContent(id: string, narrow = false): ReactNode {
         </div>
       )
   }
-  const step = /^step-(\d)$/.exec(id)
-  if (step) {
-    const a = APPROACH[+step[1]]
+  const ip = /^ip-(\d)$/.exec(id)
+  if (ip) {
+    const n = +ip[1]
+    const p = IPS[n]
+    const film = p.media.find((m) => /\.(mp4|webm)$/i.test(m.src))
+    const still = p.media.find((m) => !/\.(mp4|webm)$/i.test(m.src))
     return (
-      <article className={`${glass} relative overflow-hidden`}>
-        <span aria-hidden="true" className="display pointer-events-none absolute -right-3 -top-5 text-[200px] text-transparent [-webkit-text-stroke:2px_rgba(245,244,239,0.12)]">
-          {a.no}
-        </span>
-        <p className={`${eyebrow} relative mb-3 text-lime`}>
-          Step {a.no} / 0{APPROACH.length}
-        </p>
-        <h3 className="display relative text-[68px] leading-none">{a.title}</h3>
-        <p className="relative mt-4 text-[26px] leading-snug text-paper/72">{a.text}</p>
-      </article>
+      <div className={`${glass} !p-0 overflow-hidden`} style={{ boxShadow: `0 0 80px ${p.tones[0]}30` }}>
+        <div className="px-8 pb-5 pt-7">
+          <Head no="05" label={`Our IPs · ${String(n + 1).padStart(2, '0')}/${String(IPS.length).padStart(2, '0')}`} />
+          {n === 0 && (
+            <h2 id="ips-title" className="display -mt-1 mb-2 text-[56px] leading-none">
+              Ideas we <span className="text-lime">own.</span>
+            </h2>
+          )}
+        </div>
+        <div className="relative aspect-[16/10] overflow-hidden bg-ink-2">
+          {film ? (
+            <Loop src={ipImage(p, film.src)} poster={film.poster ? ipImage(p, film.poster) : undefined} label={film.alt} />
+          ) : still ? (
+            <img src={ipImage(p, still.src)} alt={still.alt} loading="lazy" className="h-full w-full object-cover" />
+          ) : (
+            <div className="grid h-full w-full place-items-center" style={{ background: `radial-gradient(70% 70% at 50% 40%, ${p.tones[0]}40, transparent 70%), radial-gradient(60% 60% at 70% 80%, ${p.tones[1]}26, transparent 70%)` }}>
+              <IpBadge ip={p} decorative className="h-28 w-28" />
+            </div>
+          )}
+          {p.media.length === 0 && (
+            <span className="absolute left-4 top-4 rounded-full border border-paper/25 bg-ink/70 px-3 py-1 text-[13px] uppercase tracking-[0.16em] text-paper/75">Imagery coming soon</span>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-4 px-8 py-6">
+          <h3 className="display flex items-center gap-3 text-[40px] leading-tight">
+            <IpBadge ip={p} decorative className="h-12 w-12 shrink-0" />
+            {p.name}
+          </h3>
+          <a
+            href={igUrl(p.handle)}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-cursor="hover"
+            aria-label={`@${p.handle} on Instagram (opens in a new tab)`}
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-full border border-paper/25 transition-colors hover:border-lime hover:bg-lime hover:text-ink"
+          >
+            <InstagramIcon size={22} strokeWidth={1.7} />
+          </a>
+        </div>
+      </div>
     )
   }
   return null
@@ -370,5 +371,7 @@ export function panelContent(id: string, narrow = false): ReactNode {
 /** page anchors a panel carries besides its room's (links elsewhere on the site point at these) */
 export function panelAnchor(id: string) {
   if (id === 'fresh') return 'winteryard'
+  const ip = /^ip-(\d)$/.exec(id)
+  if (ip) return `ip-${IPS[+ip[1]].slug}`
   return undefined
 }

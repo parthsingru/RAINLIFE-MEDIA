@@ -205,3 +205,9 @@
     padding-right: max(clamp(1.25rem, 4vw, 3.5rem), 6rem);
   }
 }
+
+/* the studio hologram: one slow, soft band of light rising through it (no flicker) */
+@keyframes holo-sweep {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(400%); }
+}

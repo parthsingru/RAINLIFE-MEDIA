@@ -40,7 +40,6 @@ export const HQ_LINKS: [number, number][][] = [
   [[58, -57], [58, -63]],
   [[58, -81], [58, -89], [50, -89]],
   [[32, -89], [26, -89]],
-  [[29, -89], [29, -81]], // the branch out of the last link into the garden
 ]
 /** the garden inside the loop */
 export const HQ_COURT = { x0: 8, x1: 50, z0: -81, z1: -39 }

@@ -8,9 +8,9 @@
  *
  *   0  plaza            z  +24 → 0      glass facade, canopy with the logo, holo welcome
  *   1  lobby            About           reception desk, holographic logo, gallery wall, lounge
- *   2  studio           Expertise       five workstations, a hologram card per discipline
+ *   2  studio           Expertise       five workstations; the expertise projected as a hologram
  *   3  screening room   Work            curved LED wall (labelled placeholders), tiered seats
- *   4  IP hall          IPs             three holo pedestals with the IP logos, the posters
+ *   4  IP hall          IPs             each IP's card behind its own holo pedestal, the posters
  *   5  events room      Events          holo city table, the Winter Yard poster, a calendar
  *   6  workshop         Approach        glass boards with the five steps, the idea core
  *   7  brand room       Contact         the original logo on a light wall, a portal ring
@@ -37,10 +37,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Reflector } from 'three/addons/objects/Reflector.js'
-import { APPROACH, EVENTS, IPS, SERVICES, WORK_CATEGORIES, ipImage } from '../lib/site'
+import { APPROACH, EVENTS, IPS, SERVICES, ipImage } from '../lib/site'
 import { HQ_ROOM_LIST } from '../lib/hqRooms'
 import { D, DECK_Y, HEIGHT, HQ_COURT, HQ_FOOT, HQ_LINKS, HQ_PLAN, ROOF_Y, RW, STAIR, W, WELL, ZONE_GARDEN, ZONE_ROOF, blocked, zBot, zMid, zTop, zoneAt, type V3 } from '../lib/hqPlan'
-import { K_FLY, PANELS, hqFov, panelPlace, panelShape, station, walkKeys, type Key } from '../lib/hqPanels'
+import { K_FLY, PANELS, hqFov, panelIndex, panelPlace, panelShape, station, walkKeys, type Key } from '../lib/hqPanels'
 
 export type Hq = {
   canvas: HTMLCanvasElement
@@ -372,7 +372,7 @@ export function buildHq(
     })
   const holoMats: THREE.ShaderMaterial[] = []
   /** a projector puck with a cone of light and an image floating over it, swaying slowly */
-  const holo = (map: THREE.Texture | null, w: number, h: number, p: V3, tint: string, opts: { ry?: number; mix?: number; rings?: boolean; puck?: boolean; k?: number } = {}) => {
+  const holo = (map: THREE.Texture | null, w: number, h: number, p: V3, tint: string, opts: { ry?: number; mix?: number; rings?: boolean; puck?: boolean; k?: number; cone?: number; coneR?: number } = {}) => {
     const g = new THREE.Group()
     g.position.set(...p)
     dyn.add(g)
@@ -394,8 +394,9 @@ export function buildHq(
         vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
         fragmentShader: /* glsl */ `uniform vec3 c; varying vec2 vUv; void main(){ float a = (1.0 - vUv.y) * (1.0 - vUv.y) * 0.08; gl_FragColor = vec4(c * a * 1.6, a); }`,
       })
-      const cone = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.42, 0.42, h * 0.5 + lift, 40, 1, true), coneMat)
-      cone.position.y = 0.15 + (h * 0.5 + lift) / 2
+      const ch = opts.cone ?? h * 0.5 + lift
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(opts.coneR ?? w * 0.42, 0.42, ch, 40, 1, true), coneMat)
+      cone.position.y = 0.15 + ch / 2
       g.add(cone)
     }
     const pivot = new THREE.Group()
@@ -830,13 +831,22 @@ export function buildHq(
     const t = zTop(i)
     const s = SIDE(i)
     sign(['Our expertise'], 3.6, [s * (W - 0.1), 4.3, t - 9], -s * Math.PI / 2, { size: 120, weight: 800, sub: 'What we do', subColor: CYAN }, 1.2)
-    // five workstations along the feature wall, a discipline hologram over each
-    SERVICES.forEach((sv, n) => {
-      const z = t - 2.6 - n * 3.2
-      desk([s * 5.6, 0, z], -s * Math.PI / 2, CYAN, n * 11 + 3)
-      const card = text([sv.title], { size: 96, weight: 700, sub: sv.no, subColor: CYAN, w: 1600 })
-      holo(card.t, 2.6, 2.6 / card.aspect, [s * 3.4, 0, z], CYAN, { ry: -s * 0.5, mix: 0.15, k: 1.3 })
-    })
+    // five workstations along the feature wall
+    SERVICES.forEach((_, n) => desk([s * 5.6, 0, t - 2.6 - n * 3.2], -s * Math.PI / 2, CYAN, n * 11 + 3))
+    // the projector the expertise stands over as a hologram (the panel is the page's own words)
+    {
+      const P = PANELS[panelIndex('expertise')]
+      if (P) {
+        const { h } = panelPlace(P)
+        const [x, y, z] = P.p
+        const foot = y - h / 2
+        holo(null, 3.2, h, [x, 0, z], CYAN, { cone: foot - 0.12, coneR: 1.5 })
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.03, 8, 80), accentMat[CYAN] ?? emit(CYAN, 1.6))
+        halo.rotation.x = Math.PI / 2
+        place(halo, [x, foot - 0.04, z], 0, dyn)
+        wash(CYAN, 6, 5, [x, y, z - 0.3], 0, 0.12)
+      }
+    }
     // hexagon felt acoustic tiles and frames on the opposite wall
     for (let r = 0; r < 3; r++)
       for (let c = 0; c < 6; c++) {
@@ -846,8 +856,6 @@ export function buildHq(
       }
     framed(null, 1.4, 1.8, [-s * (W - 0.12), 2.5, t - 4], s * Math.PI / 2)
     framed(null, 1.4, 1.8, [-s * (W - 0.12), 2.5, t - 16], s * Math.PI / 2)
-    rbox(2.4, 0.9, 1.2, 0.1, M.white, [-s * 3.8, 0.45, t - 9.5], 0) // a stand-up table
-    for (const dz of [-1, 0, 1]) cyl(0.2, 0.2, 0.75, M.dark, [-s * 4.7, 0.37, t - 9.5 + dz * 0.6], 16)
     plant([-s * 6.9, 0, t - 1.4], 1.3)
     plant([s * 6.9, 0, t - 17], 1.3)
   }
@@ -858,55 +866,23 @@ export function buildHq(
     room(i, VIOLET)
     const t = zTop(i)
     const s = SIDE(i)
-    // a curved LED wall with the four categories, each a labelled placeholder
-    const R = 9
-    const seg = 4
-    WORK_CATEGORIES.forEach((cat, n) => {
-      const tile = tex(800, 480, (g, w, h) => {
-        const gr = g.createLinearGradient(0, 0, w, h)
-        gr.addColorStop(0, '#120e22')
-        gr.addColorStop(1, '#0a0a12')
-        g.fillStyle = gr
-        g.fillRect(0, 0, w, h)
-        g.strokeStyle = LIME
-        g.lineWidth = 6
-        const c = 40
-        for (const [x, y, dx, dy] of [
-          [24, 24, 1, 1],
-          [w - 24, 24, -1, 1],
-          [24, h - 24, 1, -1],
-          [w - 24, h - 24, -1, -1],
-        ]) {
-          g.beginPath()
-          g.moveTo(x, y + dy * c)
-          g.lineTo(x, y)
-          g.lineTo(x + dx * c, y)
-          g.stroke()
-        }
-        g.textAlign = 'center'
-        g.fillStyle = LIME
-        g.font = `700 30px ${FONT}`
-        g.fillText(cat.toUpperCase(), w / 2, 150)
-        g.fillStyle = PAPER
-        g.font = `800 58px ${FONT}`
-        g.fillText('PROJECT FILM', w / 2, 240)
-        g.fillText('COMING SOON', w / 2, 305)
-        g.fillStyle = 'rgba(245,244,239,0.5)'
-        g.font = `500 24px ${FONT}`
-        g.fillText('Placeholder', w / 2, 370)
-      })
-      const a0 = -0.42 + (n / seg) * 0.84
-      const a1 = a0 + 0.84 / seg - 0.012
-      const geo = new THREE.CylinderGeometry(R, R, 2.6, 16, 1, true, a0, a1 - a0)
-      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tile, side: THREE.BackSide, toneMapped: false }))
-      // a cylinder segment's uv runs right→left from inside: flip it
-      tile.wrapS = THREE.RepeatWrapping
-      tile.repeat.x = -1
-      tile.offset.x = 1
-      place(mesh, [s * (W - 0.7 - R), 2.9, t - 9.5], s > 0 ? Math.PI / 2 : -Math.PI / 2)
-    })
+    // the big screen the seats face: the work is shown on it (the panel is the page's own words)
+    {
+      const P = PANELS[panelIndex('work')]
+      if (P) {
+        const { w, h } = panelPlace(P)
+        const [x, y, z] = P.p
+        const sw = w + 0.5
+        const sh = h + 0.5
+        box(0.16, sh, sw, std('#040406', 0.5, 0.2), [x + 0.2, y, z])
+        for (const dy of [-1, 1]) box(0.06, 0.05, sw, M.violet, [x + 0.1, y + (dy * sh) / 2, z])
+        for (const dz of [-1, 1]) box(0.06, sh, 0.05, M.violet, [x + 0.1, y, z + (dz * sw) / 2])
+        // a low stage under it
+        box(1.4, 0.3, sw + 0.6, M.dark, [x - 0.2, 0.15, z])
+        box(0.05, 0.04, sw + 0.6, M.violet, [x - 0.92, 0.3, z])
+      }
+    }
     wash(VIOLET, 12, 6, [s * (W - 0.4), 3, t - 9.5], -s * Math.PI / 2, 0.2)
-    sign(['Our work, in lights.'], 4.2, [s * (W - 0.25), 5.1, t - 9.5], -s * Math.PI / 2, { size: 110, weight: 800, align: 'center' }, 1.1)
     // three rising rows of seats facing it
     for (let r = 0; r < 3; r++) {
       const x = -s * (3.2 + r * 1.5)
@@ -934,16 +910,18 @@ export function buildHq(
     const t = zTop(i)
     const s = SIDE(i)
     sign(['Our IPs'], 2.6, [s * (W - 0.1), 4.6, t - 9.5], -s * Math.PI / 2, { size: 130, weight: 800, sub: 'Built in-house', subColor: PINK }, 1.2)
+    // each IP's card stands against the wall, its logo hologram on a pedestal in front of it
     IPS.forEach((ip, n) => {
-      const z = t - 4 - n * 5
+      const P = PANELS[panelIndex(`ip-${n}`)]
+      if (!P?.prop) return
+      const [px, , pz] = P.prop
       const lt = ipLogos[n] ? imgTex(ipLogos[n], 0, 0, 0, 0, 512) : null
-      cyl(0.75, 0.9, 0.9, M.white, [s * 3.6, 0.45, z], 48)
-      const inlay = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.04, 8, 64), emit(ip.tones[0], 1.6))
+      cyl(0.5, 0.62, 0.7, M.white, [px, 0.35, pz], 48)
+      const inlay = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.04, 8, 64), emit(ip.tones[0], 1.6))
       inlay.rotation.x = Math.PI / 2
-      place(inlay, [s * 3.6, 0.02, z], 0)
-      holo(lt, 1.8, 1.8, [s * 3.6, 0.9, z], ip.tones[0], { ry: -s * 0.45, mix: 0.1, rings: true })
-      sign([ip.name], 1.6, [s * 4.45, 0.62, z], -s * Math.PI / 2 + s * 0.4, { size: 90, weight: 700, sub: `@${ip.handle}`, subColor: ip.tones[0] }, 0.9)
-      wash(ip.tones[0], 4, 4, [s * (W - 0.3), 2.6, z], -s * Math.PI / 2, 0.16)
+      place(inlay, [px, 0.02, pz], 0)
+      holo(lt, 1.3, 1.3, [px, 0.7, pz], ip.tones[0], { ry: Math.PI / 2 - 0.3, mix: 0.1, rings: true })
+      wash(ip.tones[0], 4, 4.5, [-(W - 0.3), 2.4, P.p[2]], Math.PI / 2, 0.18)
     })
     // the posters we have, framed big on the opposite wall
     framed(holiPoster ? imgTex(holiPoster, 0, 0, 0, 0, 900) : null, 2.0, 2.0 * (holiPoster ? holiPoster.naturalHeight / holiPoster.naturalWidth : 1.3), [-s * (W - 0.12), 2.9, t - 2.6], s * Math.PI / 2)
@@ -1299,36 +1277,20 @@ export function buildHq(
           }
       }
     }
-    const [bx, bz0] = HQ_LINKS[6][0]
-    HQ_LINKS.forEach((pts, li) => {
-      if (li === 6) return
+    HQ_LINKS.forEach((pts) => {
       for (let n = 0; n < pts.length - 1; n++) {
         const [x0, z0] = pts[n]
         const [x1, z1] = pts[n + 1]
-        run(x0, z0, x1, z1, LINK_W / 2, LINK_W / 2, li === 5 ? [bx, bz0 + 3] : undefined)
+        run(x0, z0, x1, z1, LINK_W / 2, LINK_W / 2)
       }
     })
-    // the branch out into the garden, from the last link's side
-    const [, bz1] = HQ_LINKS[6][1]
-    run(bx, bz0 + LINK_W / 2 + 0.2, bx, bz1, 0, LINK_W / 2)
 
-    /* the garden: a lawn round a long lime-edged pool, a stone path looping round it past
-       five standing stones (the approach's five steps), trees at its edges, benches by the
-       water, low bollards; lit softly from above, as if by the dusk and the rooms round it */
+    /* the courtyard, seen through the glass: a lawn round a long lime-edged pool, trees
+       at its edges, low bollards; lit softly from above, as if by the dusk and the rooms */
     const { x0, x1, z0, z1 } = HQ_COURT
     const cx = (x0 + x1) / 2
     const cz = (z0 + z1) / 2
     box(x1 - x0, 0.06, z1 - z0, std('#1d361b', 0.9, 0, { emissive: '#0b1a0a' }), [cx, 0, cz])
-    const path = std('#36373c', 0.75, 0.05, { emissive: '#141519' })
-    const LOOP: [number, number][] = [
-      [29, -79.5], [36, -76], [41.5, -70], [43, -60], [41.5, -50], [36, -44.5], [29, -43], [22, -44.5], [16.5, -50], [15, -60], [16.5, -70], [22, -76], [29, -79.5],
-    ]
-    for (let n = 0; n < LOOP.length - 1; n++) {
-      const [ax, az] = LOOP[n]
-      const [bx2, bz2] = LOOP[n + 1]
-      const l = Math.hypot(bx2 - ax, bz2 - az)
-      box(2, 0.05, l + 0.9, path, [(ax + bx2) / 2, 0.03, (az + bz2) / 2], Math.atan2(bx2 - ax, bz2 - az))
-    }
     box(16, 0.3, 6, stoneDark, [cx, 0.15, cz])
     box(15.2, 0.05, 5.2, phys({ color: '#0b1a22', roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03 }), [cx, 0.29, cz])
     for (const sd of [-1, 1]) {
@@ -1356,30 +1318,19 @@ export function buildHq(
       g.position.set(x, 0.6, z)
       statics.add(g)
     }
-    for (const [x, z] of [[29, -54.6], [29, -65.4]]) rbox(2.4, 0.45, 0.6, 0.06, M.walnut, [x, 0.22, z])
     for (let x = 10; x < 50; x += 6)
       for (const z of [z1 - 1.6, z0 + 1.6]) {
-        if (z < cz && Math.abs(x - bx) < 3) continue // clear of the way in from the link
         cyl(0.09, 0.09, 0.7, blackMetal, [x, 0.35, z], 12)
         cyl(0.07, 0.07, 0.08, M.strip, [x, 0.66, z], 12)
       }
-    // a standing stone behind each of the garden's panels, a lime line along its top
-    for (const P of PANELS) {
-      if (!P.slab) continue
-      const { c, yaw, w, h } = panelPlace(P)
-      const top = c[1] + h / 2 + 0.25
-      const back = 0.22
-      const sx = c[0] - Math.sin(yaw) * back
-      const sz = c[2] - Math.cos(yaw) * back
-      box(w + 0.4, top, 0.3, stoneDark, [sx, top / 2, sz], yaw)
-      box(w + 0.2, 0.04, 0.06, M.lime, [sx + Math.sin(yaw) * 0.16, top - 0.06, sz + Math.cos(yaw) * 0.16], yaw)
-    }
   }
 
   /** furniture in the walk's way (or between a stop and its panel) is left out */
   const clearWay = () => {
     const segs: [THREE.Vector3, THREE.Vector3, number][] = []
-    for (const a of [window.innerWidth / Math.max(1, window.innerHeight), 0.46, 1.78]) {
+    // the screen's own shape and its class's range (a phone's walk is laid out for the phone's panels)
+    const cur = window.innerWidth / Math.max(1, window.innerHeight)
+    for (const a of cur < 0.8 ? [cur, 0.46, 0.75] : [cur, 1.25, 1.78]) {
       const cv = walkCurves(a)
       const pts = cv.p.getPoints(cv.K.length * 12)
       for (let n = 0; n < pts.length - 1; n++) if (pts[n].z < -0.5 && pts[n].y < 12) segs.push([pts[n], pts[n + 1], 0.55])
@@ -1431,7 +1382,7 @@ export function buildHq(
       if (size.x > 6 || size.z > 6 || bb.max.y > 4.2 || size.y < 0.12 || bb.min.y > 3) continue
       const gone = segs.some(([a, b, r]) => {
         lo.set(bb.min.x - r, bb.min.y - (r > 0.3 ? 0.45 : 0.2), bb.min.z - r)
-        hi.set(bb.max.x + r, bb.max.y + (r > 0.3 ? 0.9 : 0.2), bb.max.z + r)
+        hi.set(bb.max.x + r, bb.max.y + (r > 0.3 ? 0.55 : 0.2), bb.max.z + r)
         if (Math.max(a.x, b.x) < lo.x || Math.min(a.x, b.x) > hi.x || Math.max(a.z, b.z) < lo.z || Math.min(a.z, b.z) > hi.z) return false
         return hit(a, b)
       })
