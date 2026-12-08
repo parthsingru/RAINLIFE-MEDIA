@@ -709,6 +709,16 @@ export function buildHq(
     wash('#ffe2bf', 24, 8, [0, top0 + 3.6, 0.62], 0, 0.05)
     box(22.4, 0.3, 0.5, blackMetal, [0, top0 + 0.75, 0.45])
     box(22.4, 0.3, 0.5, blackMetal, [0, top0 + 8.1, 0.45])
+    // the upper floor carries the name big: the original logo (as supplied, its own
+    // proportions), backlit on a black plate standing proud of the fins, a lime rule under it
+    if (logoT) {
+      const lw = 12
+      const lh = (lw * 135) / 402
+      rbox(lw + 1.6, lh + 1.2, 0.16, 0.05, std('#060709', 0.4, 0.4), [0, top0 + 4.4, 0.72], 0)
+      shown(logoT, lw, lh, [0, top0 + 4.45, 0.81], 0, 1.25)
+      box(lw * 0.5, 0.06, 0.04, M.lime, [0, top0 + 4.4 - (lh + 1.2) / 2 + 0.3, 0.82])
+      wash('#ffffff', lw + 8, lh + 6, [0, top0 + 4.4, 0.66], 0, 0.06)
+    }
     // the soffit over the doors: a row of warm downlights and a lit front edge
     for (let x = -10.8; x <= 10.9; x += 2.4)
       for (const z of [0.9, 2.2]) cyl(0.1, 0.1, 0.02, M.strip, [x, fh - 0.01, z], 16)
