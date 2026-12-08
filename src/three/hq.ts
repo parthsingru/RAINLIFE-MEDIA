@@ -1994,8 +1994,17 @@ function buildRoofView(scene: THREE.Scene, mobile: boolean) {
 }
 
 export async function createHq({ mobile, base }: { mobile: boolean; base: string }): Promise<Hq> {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5))
+  // (desktop draws through the bloom composer's own buffers, where canvas MSAA never applies)
+  const renderer = new THREE.WebGLRenderer({ antialias: mobile, powerPreference: 'high-performance' })
+  // the resolution adapts to the machine: it steps down after a run of slow frames and back
+  // up once things are smooth again (never below the screen's own on desktop)
+  const MAX_DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5)
+  const MIN_DPR = mobile ? 0.8 : Math.min(1, MAX_DPR)
+  let dpr = MAX_DPR
+  let slowFor = 0
+  let fastFor = 0
+  let drops = 0
+  renderer.setPixelRatio(dpr)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 0.95
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -2154,10 +2163,30 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     hq.update(t, dt)
     if (composer) composer.render()
     else renderer.render(scene, camera)
+    // adapt the resolution (dt is clamped at 0.05 upstream; over ~22 ms we miss 60 fps)
+    if (dt > 0.022) {
+      slowFor += dt
+      fastFor = 0
+    } else if (dt > 0 && dt < 0.0175) {
+      fastFor += dt
+      slowFor = 0
+    }
+    let want = dpr
+    if (slowFor > 1.5 && dpr > MIN_DPR) {
+      want = Math.max(MIN_DPR, +(dpr - 0.2).toFixed(2))
+      drops++
+    } else if (fastFor > 10 && dpr < MAX_DPR && drops < 3) want = Math.min(MAX_DPR, +(dpr + 0.1).toFixed(2))
+    if (want !== dpr) {
+      dpr = want
+      slowFor = fastFor = 0
+      renderer.setPixelRatio(dpr)
+      resize(css.w, css.h)
+    }
   }
 
   const resize = (w: number, h: number) => {
     renderer.setSize(w, h, false)
+    composer?.setPixelRatio(dpr)
     composer?.setSize(w, h)
     bloom?.resolution.set(w / 2, h / 2)
     camera.aspect = w / h

@@ -28,7 +28,9 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
       target.y = -(e.clientY / window.innerHeight - 0.5) * 2
     }
 
-    import('../three/venue')
+    // (StrictMode mounts this twice in development: wait a tick, so only the mount that
+    // stays builds the venue, rather than two built side by side doubling the wait)
+    const go = window.setTimeout(() => import('../three/venue')
       .then(async ({ createVenue }) => {
         venueLoad.p = Math.max(venueLoad.p, 0.2)
         const venue = await createVenue({ mobile, logoUrl: LOGO_SRC })
@@ -140,10 +142,11 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
         if (!alive) return
         setFailed(true)
         setVenueStatus('failed')
-      })
+      }), 0)
 
     return () => {
       alive = false
+      window.clearTimeout(go)
       dispose?.()
     }
   }, [])

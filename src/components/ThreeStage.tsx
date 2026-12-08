@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { isTouch, prefersReducedMotion } from "../lib/gsap";
 import { readBeat } from "../lib/soundtrack";
+import { whenSite } from "../lib/venue";
 import type { SceneApi, SceneKind, SceneOpts } from "../three/scenes";
 
 /**
@@ -190,6 +191,9 @@ export default function ThreeStage({
       if (stage || building || !ctx) return;
       building = true;
       try {
+        // never while the intro walk-in plays (its frames must not stall)
+        await whenSite();
+        if (!alive) return;
         const { mod, renderer } = await getShared();
         const slot = buildQueue.then(idle);
         buildQueue = slot;

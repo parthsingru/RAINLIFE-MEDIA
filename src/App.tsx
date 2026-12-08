@@ -12,6 +12,7 @@ import BeatGlow from './components/BeatGlow'
 import Hero from './sections/Hero'
 import HomeJourney from './components/HomeJourney'
 import HqWalk from './components/HqWalk'
+import { markSiteReady } from './lib/venue'
 import Manifesto from './sections/Manifesto'
 import Footer from './sections/Footer'
 
@@ -57,6 +58,9 @@ export default function App() {
   const [active, setActive] = useState<Route>(landed)
 
   useEffect(() => initSmoothScroll(), [])
+  useEffect(() => {
+    if (ready) markSiteReady()
+  }, [ready])
 
   // links to sections scroll there (and keep the address), back/forward too
   useEffect(() => {

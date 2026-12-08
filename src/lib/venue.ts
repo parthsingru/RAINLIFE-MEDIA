@@ -17,6 +17,23 @@ export const venueInput = { intro: 1, scroll: 0, drone: 0, home: 1, hq: 0 }
 export const venueRun = { paused: false }
 
 /**
+ * The site is handed over (the intro has finished, or was skipped / not shown). Heavy
+ * extras (the HQ walk's 3D office, the panels' 3D concept visuals) wait for this, so
+ * nothing is built while the walk-in plays: a build there freezes frames, and the walk's
+ * clock would carry the camera on past them.
+ */
+let siteOn = false
+let siteResolve: () => void = () => {}
+const sitePromise = new Promise<void>((r) => (siteResolve = r))
+export const markSiteReady = () => {
+  if (siteOn) return
+  siteOn = true
+  siteResolve()
+}
+export const siteReady = () => siteOn
+export const whenSite = () => sitePromise
+
+/**
  * The site's finale borrows the festival's canvas: while `el` is set, the venue draws
  * there (sized to it) the very frame the intro ends on (the aerial with the fireworks),
  * and goes back home when it is cleared. `wake` restarts its loop after a change.

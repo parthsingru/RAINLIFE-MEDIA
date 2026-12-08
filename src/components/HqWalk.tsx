@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { gsap, isTouch, prefersReducedMotion, ScrollTrigger } from '../lib/gsap'
 import { scrollToTarget } from '../lib/scroll'
-import { venueInput, whenVenue } from '../lib/venue'
+import { siteReady, venueInput, whenSite } from '../lib/venue'
 import { HQ_ROOM_LIST } from '../lib/hqRooms'
 import { HQ_COURT, HQ_FOOT, HQ_LINKS, HQ_PLAN, ZONE_GARDEN, ZONE_LINK, ZONE_ROOF, zoneAt } from '../lib/hqPlan'
 import { K_END, K_FLY, K_ROOF, K_VIEW, PANELS, kOf, panelPlace, setPanelAspect, walkLegs } from '../lib/hqPanels'
@@ -416,12 +416,12 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         .catch(() => alive && setFailed(true))
     }
     // build it as you near it, or anyway once the show has loaded (it takes well under a second)
-    const near = new IntersectionObserver(([e]) => e.isIntersecting && start(), { rootMargin: '150% 0px' })
+    const near = new IntersectionObserver(([e]) => e.isIntersecting && siteReady() && start(), { rootMargin: '150% 0px' })
     near.observe(wrap)
     // never during the intro walk-in (building it there froze the walk for over a second):
     // only once the site is handed over, and then in a quiet moment
     let idle = 0
-    whenVenue().then(() => {
+    whenSite().then(() => {
       if (!alive) return
       idle = window.setTimeout(() => {
         const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback

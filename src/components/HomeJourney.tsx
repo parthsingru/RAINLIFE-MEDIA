@@ -43,8 +43,13 @@ export default function HomeJourney({ ready, children }: { ready: boolean; child
 
       // the camera eases after the scroll (Lenis already smooths the page itself)
       const toScroll = gsap.quickTo(venueInput, 'scroll', { duration: 0.9, ease: 'power3.out' })
+      // (only when the journey has moved: setting a timeline's progress restyles its elements)
+      let shownAt = -1
       const tick = () => {
-        looks.progress(venueInput.scroll)
+        const v = Math.round(venueInput.scroll * 10000) / 10000
+        if (v === shownAt) return
+        shownAt = v
+        looks.progress(v)
       }
       gsap.ticker.add(tick)
 

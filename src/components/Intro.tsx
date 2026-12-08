@@ -67,6 +67,7 @@ export default function Intro({ onDone }: { onDone: () => void }) {
 
     const finish = () => {
       venueRun.paused = false
+      gsap.ticker.lagSmoothing(500, 33)
       if (done.current) return
       done.current = true
       // mark as seen only once it has actually played (StrictMode runs effects twice in dev)
@@ -207,6 +208,9 @@ export default function Intro({ onDone }: { onDone: () => void }) {
     const begin = (withSound: boolean) => {
       setPhase('playing')
       venueRun.paused = false
+      // a stalled frame (the GPU's first frames of the venue, a busy main thread) must not
+      // carry the walk on past what was seen: any gap over 1/10 s counts as one frame
+      gsap.ticker.lagSmoothing(100, 33)
       // start walking at once; the music joins in parallel (it re-syncs itself to the
       // walk if the first notes take a moment), so Enter never feels stuck
       if (withSound && soundOk) void playSoundtrack(leadIn())
