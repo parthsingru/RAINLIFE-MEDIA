@@ -83,6 +83,19 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
   // no canvas MSAA: on desktop the bloom composer renders off-screen (where MSAA never applies)
   // and an FXAA pass smooths the final image; on mobile it costs more than it gives
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
+  /** every animated person's root: a hidden one skips its ~80 bones' matrix updates */
+  const actorRoots: THREE.Object3D[] = []
+  const mkActor: typeof makeActor = (src, h) => {
+    const a = makeActor(src, h)
+    const o = a.obj
+    const base = o.updateMatrixWorld.bind(o)
+    // three still walks every bone of a hidden person: skip the whole subtree
+    o.updateMatrixWorld = (force?: boolean) => {
+      if (!o.userData.offstage) base(force)
+    }
+    actorRoots.push(o)
+    return a
+  }
   const MAX_DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1 : 1.5)
   // never drop below the screen's own resolution on desktop: under 1.0 the neon signs go soft
   const MIN_DPR = mobile ? 0.75 : Math.min(1, MAX_DPR)
@@ -1449,7 +1462,7 @@ varying float vLaserFade;`)
     near.forEach(({ i }, n) => {
       const p = people[i]
       const c = n % crowdSrc.length
-      const a = makeActor(crowdSrc[c], 1.75 * p.s)
+      const a = mkActor(crowdSrc[c], 1.75 * p.s)
       if (c === SUIT) dressGuest(a, GUEST_SUIT)
       a.obj.position.set(p.x, 0, p.z)
       a.obj.rotation.y = Math.PI + rnd(-0.3, 0.3) // facing the stage (models face +z)
@@ -1459,7 +1472,7 @@ varying float vLaserFade;`)
       crowdActors.push(a)
     })
     guests.forEach((g, i) => {
-      const a = makeActor(cast.guests[(i + 1) % 4], 1.75 * g.s)
+      const a = mkActor(cast.guests[(i + 1) % 4], 1.75 * g.s)
       a.obj.rotation.y = Math.PI // walking toward the gate
       play(a, 'Walk', { offset: rnd(0, 1), speed: 1 })
       scene.add(a.obj)
@@ -1467,7 +1480,7 @@ varying float vLaserFade;`)
     })
     guestMesh.visible = guestLimbs.visible = false
     for (const sx of [-1, 1]) {
-      const a = makeActor(cast.staff, 1.86)
+      const a = mkActor(cast.staff, 1.86)
       addLogoPatches(a, logoCrop)
       a.obj.position.set(sx * 2.55, 0, GATE_Z + 1.2)
       a.obj.rotation.y = -sx * 0.35 // facing the arrivals
@@ -1476,7 +1489,7 @@ varying float vLaserFade;`)
       staffActors.push(a)
     }
     doorFigures.forEach((m) => (m.visible = false))
-    crewActor = makeActor(cast.staff, 1.78)
+    crewActor = mkActor(cast.staff, 1.78)
     addLogoPatches(crewActor, logoCrop)
     crewActor.obj.position.set(boothCrew.x + 0.15, 0, boothCrew.z - 0.1)
     crewActor.obj.rotation.y = -Math.PI / 2 // facing out of the window
@@ -1484,14 +1497,14 @@ varying float vLaserFade;`)
     scene.add(crewActor.obj)
     // his colleague at the window: she hands over your ticket and wristband
     dressStaffF(cast.staffF, LIME)
-    crewFActor = makeActor(cast.staffF, 1.68)
+    crewFActor = mkActor(cast.staffF, 1.68)
     addLogoPatches(crewFActor, logoCrop, { y: 1.2, front: [0.06, 0.18], back: -0.035 })
     crewFActor.obj.position.set(BX - 0.35, 0, BOOTH_Z - 0.3)
     crewFActor.obj.rotation.y = -Math.PI / 2
     play(crewFActor, 'Idle', { offset: 0.8 })
     scene.add(crewFActor.obj)
     // the DJ behind the decks, headphones on, facing the crowd (models face +z)
-    djActor = makeActor(cast.guests[0], 1.78)
+    djActor = mkActor(cast.guests[0], 1.78)
     addHeadphones(djActor, LIME)
     djActor.obj.position.set(0, 2.1, DJ_Z - 0.05)
     play(djActor, 'Interact')
@@ -2168,7 +2181,7 @@ varying float vLaserFade;`)
   let walkSpeed = 0
   let stepPh = 0
   const frame = (t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }) => {
-    if (import.meta.env.DEV) Object.assign(window, { __three: { frame, scene, camera } }) // dev-only inspection hook
+    if (import.meta.env.DEV) Object.assign(window, { __three: { frame, scene, camera, renderer } }) // dev-only inspection hook
     const intro = clamp01(input.intro)
     const scroll = clamp01(input.scroll)
     const home = clamp01(input.home ?? 0)
@@ -2744,6 +2757,13 @@ varying float vLaserFade;`)
     }
     // world size of one screen pixel at 1 m away (for the lasers' minimum width)
     laserPx.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, lastH * dpr)
+    // three updates the matrices of hidden objects too: a hidden person's whole skeleton was
+    // recomputed every frame (over 90% of the bones on the home page). Skip them until seen.
+    for (const o of actorRoots) {
+      let on = o.visible
+      for (let p = o.parent; on && p; p = p.parent) on = p.visible
+      o.userData.offstage = !on
+    }
     if (composer) composer.render(dt)
     else renderer.render(scene, camera)
 
