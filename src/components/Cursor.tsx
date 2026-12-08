@@ -27,6 +27,7 @@ const CSS = `
 export default function Cursor() {
   const [enabled] = useState(() => !isTouch())
   const [label, setLabel] = useState('')
+  const [play, setPlay] = useState('')
   const pill = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -48,7 +49,11 @@ export default function Cursor() {
 
     window.addEventListener('pointermove', move, { passive: true })
     window.addEventListener('pointerover', over, { passive: true })
+    // the HQ's garden and roof name what the pointer is over in the 3D scene (body[data-hq-play])
+    const mo = new MutationObserver(() => setPlay(document.body.dataset.hqPlay ?? ''))
+    mo.observe(document.body, { attributes: true, attributeFilter: ['data-hq-play'] })
     return () => {
+      mo.disconnect()
       root.classList.remove('has-cursor')
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerover', over)
@@ -60,8 +65,8 @@ export default function Cursor() {
     <>
       <style>{CSS}</style>
       <div ref={pill} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[201] will-change-transform">
-        {label && (
-          <span className="eyebrow absolute left-6 top-6 whitespace-nowrap rounded-full bg-lime px-2 py-0.5 text-[0.55rem] text-ink">{label}</span>
+        {(label || play) && (
+          <span className="eyebrow absolute left-6 top-6 whitespace-nowrap rounded-full bg-lime px-2 py-0.5 text-[0.55rem] text-ink">{label || play}</span>
         )}
       </div>
     </>

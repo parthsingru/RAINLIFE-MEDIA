@@ -42,9 +42,14 @@ import { HQ_ROOM_LIST } from '../lib/hqRooms'
 import { D, DECK_Y, HEIGHT, HQ_COURT, HQ_FOOT, HQ_LINKS, HQ_PLAN, ROOF_Y, RW, STAIR, W, WELL, ZONE_GARDEN, ZONE_ROOF, blocked, zBot, zMid, zTop, zoneAt, type V3 } from '../lib/hqPlan'
 import { APPROACH_BOARDS, K_FLY, PANELS, ROOF_PLATE, hqFov, panelIndex, panelPlace, panelShape, station, walkKeys, type Key } from '../lib/hqPanels'
 
+/** the pointer: x, y eased for the head turn; nx, ny its spot on the canvas (-1…1, absent
+ * when off it); clicks counts taps */
+export type HqPointer = { x: number; y: number; nx?: number; ny?: number; clicks?: number }
 export type Hq = {
   canvas: HTMLCanvasElement
-  frame(t: number, dt: number, k: number, pointer: { x: number; y: number }): void
+  frame(t: number, dt: number, k: number, pointer: HqPointer): void
+  /** what the pointer is over in the garden or on the roof ('Tap', 'Touch' or '') */
+  hover(): string
   /** panel i's corners (TL, TR, BR, BL) on the canvas, in CSS px; false when behind the camera */
   panelQuad(i: number, out: number[]): boolean
   /** how much of panel i should show from where the camera stands: 0 (hidden: behind a wall, far, passed) … 1 */
@@ -193,6 +198,9 @@ export function buildHq(
   /* ---------------------------------------------------- shared bits */
   const textures: THREE.Texture[] = []
   const dynamic: { tick: (t: number, dt: number) => void }[] = []
+  /** where the walk's camera is, which way it faces, the pointer's ray (null when it is off
+   * the canvas) and its tap count; `hover`: what the pointer is over, for the cursor's label */
+  const view = { cam: new THREE.Vector3(0, -99, 0), quat: new THREE.Quaternion(), ray: null as THREE.Ray | null, clicks: 0, hover: '' }
   const tex = (w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, srgb = true) => {
     const c = document.createElement('canvas')
     c.width = w
@@ -1310,7 +1318,22 @@ export function buildHq(
             g.stroke()
           }
         })
-      const fx: { mats: THREE.MeshBasicMaterial[]; wash: THREE.MeshBasicMaterial; ic: THREE.Object3D; z: number }[] = []
+      /** each board's moving parts: built as you walk in, then woken by the pulse */
+      type Fx = { g: THREE.Group; z: number; lit: THREE.MeshBasicMaterial; halo: THREE.MeshBasicMaterial; text: THREE.MeshBasicMaterial[]; num: THREE.MeshBasicMaterial; ic: THREE.Object3D; flash: THREE.MeshBasicMaterial; sweep: THREE.Mesh; node: THREE.Object3D; chev: THREE.Object3D[] }
+      const fx: Fx[] = []
+      const addGlow = (w: number, h: number, p: V3, parent: THREE.Object3D, map: THREE.Texture | null = null) => {
+        const m = new THREE.MeshBasicMaterial({ map, color: limeC.clone(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
+        return plane(w, h, m, p, 0, parent)
+      }
+      // a soft vertical gradient for the light that sweeps down each board as it is built
+      const sweepTex = tex(8, 128, (g, w, h) => {
+        const gr = g.createLinearGradient(0, 0, 0, h)
+        gr.addColorStop(0, 'rgba(255,255,255,0)')
+        gr.addColorStop(0.5, 'rgba(255,255,255,1)')
+        gr.addColorStop(1, 'rgba(255,255,255,0)')
+        g.fillStyle = gr
+        g.fillRect(0, 0, w, h)
+      })
       APPROACH.forEach((st, n) => {
         const z = B.z0 + n * B.dz
         const halo = wash(LIME, bw + 1.6, bh + 1.4, [wx(0.18), B.y, z], ry, 0.08).material as THREE.MeshBasicMaterial
@@ -1320,11 +1343,10 @@ export function buildHq(
         box(bw + 0.02, 0.05, 0.08, lit, [0, bh / 2, 0.005], 0, g) // the top rule
         box(0.035, bh - 0.3, 0.075, lit, [-bw / 2 + 0.02, -0.15, 0.005], 0, g) // the lit edge
         const big = text([st.no], { size: 300, weight: 800, color: 'rgba(185,243,106,0.16)', w: 700, align: 'right' })
-        glyphs(big.t, 1.0, 1.0 / big.aspect, [bw / 2 - 0.6, -bh / 2 + 0.42, 0.045], g, 1)
+        const num = glyphs(big.t, 1.0, 1.0 / big.aspect, [bw / 2 - 0.6, -bh / 2 + 0.42, 0.045], g, 1)
         const ic = glyphs(icon(n), 0.62, 0.62, [bw / 2 - 0.52, bh / 2 - 0.5, 0.05], g, 1)
-        fx.push({ mats: [lit], wash: halo, ic, z })
         const tt = text([st.title], { size: 140, weight: 800, sub: `Step ${st.no}`, subColor: LIME, w: 1400 })
-        glyphs(tt.t, 2.7, 2.7 / tt.aspect, [0.06, 0.4, 0.045], g, 1.1)
+        const title = glyphs(tt.t, 2.7, 2.7 / tt.aspect, [0.06, 0.4, 0.045], g, 1.1)
         const words = st.text.split(' ')
         const lines: string[] = []
         let cur = ''
@@ -1336,23 +1358,30 @@ export function buildHq(
         }
         if (cur) lines.push(cur)
         const body = text(lines, { size: 64, weight: 500, color: 'rgba(245,244,239,0.9)', w: 1400 })
-        glyphs(body.t, 2.7, 2.7 / body.aspect, [0.06, -0.55, 0.045], g, 1)
+        const bodyM = glyphs(body.t, 2.7, 2.7 / body.aspect, [0.06, -0.55, 0.045], g, 1)
+        // the light that fills the board's face when the pulse arrives, and the bar that
+        // sweeps down it as it is built
+        const flash = addGlow(bw - 0.06, bh - 0.06, [0, 0, 0.06], g)
+        const sweep = addGlow(bw + 0.3, 0.7, [0, 0, 0.07], g, sweepTex)
         g.position.set(B.x, B.y, z)
         g.rotation.y = ry
         g.userData.keep = true
         dyn.add(g) // the glyphs are additive: not merged
         // the flow line's node under this board
-        const node = box(0.05, 0.16, 0.16, emit(LIME, 1.05), [B.x, B.y - bh / 2 - 0.35, z])
+        const node = box(0.05, 0.16, 0.16, lit, [B.x, B.y - bh / 2 - 0.35, z])
         node.userData.keep = true
-        fx[n].mats.push(node.material as THREE.MeshBasicMaterial)
         // and a chevron on to the next
+        const chev: THREE.Object3D[] = []
         if (n < APPROACH.length - 1) {
           for (const e of [-1, 1]) {
             const c = box(0.04, 0.035, 0.24, M.lime, [B.x, B.y - bh / 2 - 0.35 + e * 0.065, z + B.dz / 2 - 0.06])
             c.rotation.x = -e * 0.75
             c.userData.keep = true
+            chev.push(c)
           }
         }
+        const mats = (o: THREE.Object3D) => (o as THREE.Mesh).material as THREE.MeshBasicMaterial
+        fx.push({ g, z, lit, halo, text: [mats(title), mats(bodyM), mats(ic)], num: mats(num), ic, flash: mats(flash), sweep, node, chev })
       })
       // a deep matte rug before the wall (the polished floor would only glare there), a lime
       // line inset along its edge
@@ -1364,38 +1393,96 @@ export function buildHq(
         for (const e of [-1, 1]) box(rw - 0.56, 0.004, 0.04, M.lime, [rx, 0.046, zm + e * ((L - 0.6) / 2 - 0.3)])
       }
       const zEnd = B.z0 + (APPROACH.length - 1) * B.dz
-      box(0.03, 0.025, B.z0 - zEnd, M.lime, [B.x - nx * 0.02, B.y - bh / 2 - 0.35, (B.z0 + zEnd) / 2]).userData.keep = true
-      // a pulse of light runs along the flow line from step to step; each board wakes as it
-      // passes (its rule, edge and node brighten, its halo swells, its icon lifts), then
-      // settles. One slow pass, a rest, again: soft, never a flash
+      const ly = B.y - bh / 2 - 0.35
+      const line = box(0.03, 0.025, B.z0 - zEnd, M.lime, [B.x - nx * 0.02, ly, (B.z0 + zEnd) / 2])
+      line.userData.keep = true
+      /*
+       * The approach builds itself as you walk into the workshop, in order: the flow line
+       * draws along the wall, each board in turn unfolds out of the wall, a band of light
+       * sweeps down its face and its words come up, its icon pops in. Once all five stand,
+       * a comet runs along the line from step to step and each board lights up as it
+       * arrives: its face fills with lime, its number and edges flare, its icon turns once.
+       * Leave the room and it resets, so it builds again next time. Calm mode: built, still.
+       */
       {
-        const ly = B.y - bh / 2 - 0.35
         const pulse = new THREE.Group()
         pulse.userData.keep = true
         dyn.add(pulse)
-        const core = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), emit(LIME, 2.2))
-        const glowM = new THREE.MeshBasicMaterial({ map: glowTex, color: limeC.clone(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
-        const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), glowM)
-        glow.rotation.y = ry
-        pulse.add(core, glow)
-        const RUN = 8
-        const CYCLE = 10.5
+        const TRAIL = 7
+        const comet: { m: THREE.Mesh; mat: THREE.MeshBasicMaterial }[] = []
+        for (let n = 0; n < TRAIL; n++) {
+          const mat = new THREE.MeshBasicMaterial({ map: glowTex, color: limeC.clone().multiplyScalar(n ? 1.2 : 2.4), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat)
+          m.rotation.y = ry
+          pulse.add(m)
+          comet.push({ m, mat })
+        }
+        const coreM = emit(LIME, 3)
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), coreM)
+        pulse.add(core)
+        const calm = typeof document !== 'undefined' && !document.documentElement.classList.contains('force-motion')
+        const cl = (x: number) => Math.min(1, Math.max(0, x))
+        const ss = (x: number) => (x = cl(x)) * x * (3 - 2 * x)
+        const back = (x: number) => {
+          x = cl(x)
+          const c1 = 1.70158
+          return 1 + (c1 + 1) * (x - 1) ** 3 + c1 * (x - 1) ** 2
+        }
+        let arrive = -1
+        const BUILD = 0.55 // s between boards
+        const RUN = 6
+        const CYCLE = 8.5
+        const zAt = (u: number) => B.z0 + u * (zEnd - B.z0)
         dynamic.push({
           tick: (tt) => {
-            const c = tt % CYCLE
-            const u = Math.min(1, c / RUN)
-            const e = u * u * (3 - 2 * u)
-            const zp = B.z0 + e * (zEnd - B.z0)
-            const on = Math.min(1, c * 2) * (c < RUN ? 1 : Math.max(0, 1 - (c - RUN) * 1.5))
-            pulse.position.set(B.x - nx * 0.06, ly, zp)
-            pulse.scale.setScalar(0.4 + 0.6 * on)
-            glowM.opacity = on
-            fx.forEach((f) => {
-              const d = (zp - f.z) / 1.6
-              const k = 1 + 1.2 * Math.exp(-d * d) * on
-              f.mats.forEach((m) => m.color.copy(limeC).multiplyScalar(1.05 * k))
-              f.wash.color.copy(limeC).multiplyScalar(0.08 * (1 + 1.6 * (k - 1)))
-              f.ic.scale.setScalar(1 + 0.12 * (k - 1))
+            const inRoom = zoneAt(view.cam.x, view.cam.y, view.cam.z) === 6
+            if (inRoom && arrive < 0) arrive = tt
+            if (!inRoom && view.cam.y > -50) arrive = -1
+            const a = calm ? 99 : arrive < 0 ? 0 : tt - arrive
+            // the line draws first, along the whole row
+            const lp = ss(a / (BUILD * 4 + 1.2))
+            line.scale.z = Math.max(0.001, lp)
+            line.position.z = B.z0 + ((zEnd - B.z0) * lp) / 2
+            const built = a > BUILD * 4 + 2.2
+            // the comet, once everything stands
+            const c = built ? (a - BUILD * 4 - 2.2) % CYCLE : -1
+            const u = c < 0 ? 0 : ss(c / RUN)
+            const on = c < 0 || calm ? 0 : cl(c * 2) * (c < RUN ? 1 : cl(1 - (c - RUN) * 1.6))
+            const zp = zAt(u)
+            core.position.set(B.x - nx * 0.07, ly, zp)
+            core.visible = on > 0.01
+            comet.forEach(({ m, mat }, n) => {
+              const lag = n * 0.035
+              m.position.set(B.x - nx * 0.07, ly, zAt(ss((c - lag * RUN) / RUN)))
+              const s = (n ? 0.75 - n * 0.08 : 1.6) * (0.5 + 0.5 * on)
+              m.scale.setScalar(s)
+              mat.opacity = on * (n ? 0.55 * (1 - n / TRAIL) : 1)
+            })
+            fx.forEach((f, n) => {
+              // building: unfold out of the wall, the sweep, the words, the icon
+              const b0 = a - 0.5 - n * BUILD
+              const p = back(b0 / 0.75)
+              f.g.scale.set(1, Math.max(0.001, p), 1)
+              f.g.position.x = B.x - nx * 0.35 * (1 - ss(b0 / 0.75))
+              const sw = cl((b0 - 0.35) / 0.7)
+              f.sweep.position.y = bh / 2 - sw * bh
+              ;(f.sweep.material as THREE.MeshBasicMaterial).opacity = Math.sin(sw * Math.PI) * 0.75
+              const q = ss((b0 - 0.6) / 0.6)
+              f.node.scale.setScalar(Math.max(0.001, ss(b0 / 0.4)))
+              f.chev.forEach((ch) => ch.scale.setScalar(Math.max(0.001, ss((b0 - 0.4) / 0.4))))
+              // the pulse: how close the comet is to this board
+              const d = (zp - f.z) / 1.3
+              const hit = Math.exp(-d * d) * on
+              f.text[0].color.setScalar(1.1 * q * (1 + 0.5 * hit))
+              f.text[1].color.setScalar(q * (1 + 0.25 * hit))
+              f.text[2].color.setScalar(q * (1 + 1.4 * hit))
+              f.num.color.setScalar(q * (1 + 4.5 * hit))
+              f.lit.color.copy(limeC).multiplyScalar(1.05 * ss(b0 / 0.5) * (1 + 2.2 * hit))
+              f.halo.color.copy(limeC).multiplyScalar(0.08 * q * (1 + 3.5 * hit))
+              f.flash.opacity = 0.2 * hit
+              f.ic.scale.setScalar(Math.max(0.001, back((b0 - 0.8) / 0.5)) * (1 + 0.22 * hit))
+              // the icon turns once as the comet passes under it
+              f.ic.rotation.z = -Math.PI * 2 * ss((zp - f.z) / B.dz + 0.5) * (on > 0 ? 1 : 0)
             })
           },
         })
@@ -1787,6 +1874,392 @@ export function buildHq(
     }
   }
 
+  /* ---------------------------------------------------- the garden and roof you can play with */
+  /*
+   * Seen from the roof and from over the courtyard (built straight into the plan):
+   *  - a field of glowing fibre-optic stalks across the lawn: point at it and light ripples
+   *    out from where you point; click or tap for a big ring of colour;
+   *  - lanterns floating over the pool: point at one and it swells; tap it and it rises,
+   *    changes colour and drops a ring on the water;
+   *  - light pads on the roof deck: tap one and it bounces, changes colour and throws sparks;
+   *  - fireflies over the deck and the garden that drift toward where you point;
+   *  - festoon strings across the courtyard and soft uplights under its trees.
+   * Everything eases in and out: no flashes.
+   */
+  const buildPlay = () => {
+    const PAL = [LIME, CYAN, VIOLET, PINK, WARM].map((c) => new THREE.Color(c))
+    const C = HQ_COURT
+    const gcx = (C.x0 + C.x1) / 2
+    const gcz = (C.z0 + C.z1) / 2
+    const POOL = { x0: gcx - 8, x1: gcx + 8, z0: gcz - 3, z1: gcz + 3 }
+    const TREES = [[11, -42], [47, -42], [11, -78], [47, -78], [9.8, -60], [48.2, -60], [18.6, -60], [39.4, -60]]
+    const additive = (c: THREE.Color | string, extra: THREE.MeshBasicMaterialParameters = {}) =>
+      new THREE.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, ...extra })
+    const ptsMat = (size: number, extra: THREE.PointsMaterialParameters = {}) =>
+      new THREE.PointsMaterial({ map: glowTex, size, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, vertexColors: true, ...extra })
+    const keep = (o: THREE.Object3D) => ((o.userData.keep = true), dyn.add(o), o)
+    const r = rng(123)
+
+    // --- the stalks
+    const NS = mobile ? 170 : 340
+    const base: number[] = []
+    while (base.length < NS * 4) {
+      const x = C.x0 + 1.2 + r() * (C.x1 - C.x0 - 2.4)
+      const z = C.z0 + 1.2 + r() * (C.z1 - C.z0 - 2.4)
+      if (x > POOL.x0 - 1 && x < POOL.x1 + 1 && z > POOL.z0 - 1 && z < POOL.z1 + 1) continue
+      if (TREES.some(([tx, tz]) => Math.hypot(x - tx, z - tz) < 1.5)) continue
+      base.push(x, 0.55 + r() * 0.55, z, r() * Math.PI * 2)
+    }
+    const tipP = new Float32Array(NS * 3)
+    const tipC = new Float32Array(NS * 3)
+    const stemP = new Float32Array(NS * 6)
+    for (let i = 0; i < NS; i++) {
+      stemP.set([base[i * 4], 0.06, base[i * 4 + 2], base[i * 4], base[i * 4 + 1], base[i * 4 + 2]], i * 6)
+    }
+    const tipG = new THREE.BufferGeometry()
+    tipG.setAttribute('position', new THREE.BufferAttribute(tipP, 3))
+    tipG.setAttribute('color', new THREE.BufferAttribute(tipC, 3))
+    const tips = keep(new THREE.Points(tipG, ptsMat(0.7))) as THREE.Points
+    tips.frustumCulled = false
+    const stemG = new THREE.BufferGeometry()
+    stemG.setAttribute('position', new THREE.BufferAttribute(stemP, 3))
+    const stems = keep(new THREE.LineSegments(stemG, new THREE.LineBasicMaterial({ color: new THREE.Color('#2c4a26'), transparent: true, opacity: 0.7 }))) as THREE.LineSegments
+    stems.frustumCulled = false
+    // ripples running out through them
+    type Ripple = { x: number; z: number; t0: number; amp: number; c: THREE.Color; speed: number }
+    const ripples: Ripple[] = []
+    const ripple = (x: number, z: number, t0: number, amp: number, c: THREE.Color, speed = 6) => {
+      ripples.push({ x, z, t0, amp, c, speed })
+      if (ripples.length > 14) ripples.shift()
+    }
+    // a glow on the lawn under the pointer
+    const aimMat = additive(new THREE.Color(LIME).multiplyScalar(0.5), { map: glowTex, opacity: 0 })
+    const aim = keep(new THREE.Mesh(new THREE.PlaneGeometry(5, 5), aimMat))
+    aim.rotation.x = -Math.PI / 2
+
+    // --- lanterns over the pool
+    type Lantern = { g: THREE.Group; mat: THREE.MeshBasicMaterial; halo: THREE.MeshBasicMaterial; hit: THREE.Mesh; x: number; y: number; z: number; ph: number; ci: number; col: THREE.Color; lift: number; t0: number; over: number }
+    const lanterns: Lantern[] = []
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false })
+    for (let i = 0; i < 9; i++) {
+      const x = POOL.x0 + 2 + (i % 5) * 3 + (i >= 5 ? 1.5 : 0)
+      const z = gcz + (i >= 5 ? 1.3 : -1.1)
+      const ci = i % PAL.length
+      const col = PAL[ci].clone()
+      const g = new THREE.Group()
+      const mat = new THREE.MeshBasicMaterial({ color: col.clone(), toneMapped: false })
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), mat))
+      const halo = additive(col.clone().multiplyScalar(0.6), { map: glowTex })
+      const hp = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), halo)
+      g.add(hp)
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), hitMat)
+      g.add(hit)
+      keep(g)
+      lanterns.push({ g, mat, halo, hit, x, y: 1.7 + r() * 0.7, z, ph: r() * 6, ci, col, lift: 0, t0: -99, over: 0 })
+    }
+    // rings on the water
+    const rings: { m: THREE.Mesh; mat: THREE.MeshBasicMaterial; t0: number }[] = []
+    for (let i = 0; i < 8; i++) {
+      const mat = additive(new THREE.Color(LIME), { opacity: 0, side: THREE.DoubleSide })
+      const m = keep(new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), mat)) as THREE.Mesh
+      m.rotation.x = -Math.PI / 2
+      m.visible = false
+      rings.push({ m, mat, t0: -99 })
+    }
+    let ringN = 0
+    const splash = (x: number, z: number, c: THREE.Color, t: number) => {
+      const R = rings[ringN++ % rings.length]
+      R.m.position.set(x, 0.33, z)
+      R.mat.color.copy(c)
+      R.t0 = t
+      R.m.visible = true
+    }
+
+    // --- festoons across the courtyard and uplights under the trees
+    const bulbs: number[] = []
+    const bulbC: number[] = []
+    const warmB = new THREE.Color('#ffc98a')
+    for (const z of [C.z0 + 9, gcz, C.z1 - 9]) {
+      for (let n = 0; n <= 36; n++) {
+        const u = n / 36
+        bulbs.push(C.x0 + 1 + u * (C.x1 - C.x0 - 2), 4.6 - 1.1 * (1 - (u * 2 - 1) ** 2), z)
+        bulbC.push(warmB.r * 2.2, warmB.g * 2.2, warmB.b * 2.2)
+      }
+      for (const x of [C.x0 + 1, C.x1 - 1]) cyl(0.06, 0.06, 4.7, blackMetal, [x, 2.35, z], 8, dyn).userData.keep = true
+    }
+    const bG = new THREE.BufferGeometry()
+    bG.setAttribute('position', new THREE.Float32BufferAttribute(bulbs, 3))
+    bG.setAttribute('color', new THREE.Float32BufferAttribute(bulbC, 3))
+    keep(new THREE.Points(bG, ptsMat(0.55)))
+    for (const [x, z] of TREES) {
+      const m = keep(new THREE.Mesh(new THREE.PlaneGeometry(4.5, 4.5), additive(new THREE.Color('#ffd7a0').multiplyScalar(0.18), { map: glowTex })))
+      m.rotation.x = -Math.PI / 2
+      m.position.set(x, 0.62, z)
+    }
+    // a soft light on the lawn all round, so it reads from above
+    {
+      const m = keep(new THREE.Mesh(new THREE.PlaneGeometry(C.x1 - C.x0, C.z1 - C.z0), additive(new THREE.Color('#9fd08a').multiplyScalar(0.05), { map: glowTex })))
+      m.rotation.x = -Math.PI / 2
+      m.position.set(gcx, 0.07, gcz)
+    }
+
+    // --- light pads on the roof deck (by the parapet on the lounge's side)
+    type Pad = { g: THREE.Group; mat: THREE.MeshBasicMaterial; halo: THREE.MeshBasicMaterial; hit: THREE.Mesh; p: V3; ci: number; col: THREE.Color; t0: number; over: number }
+    const pads: Pad[] = []
+    for (let i = 0; i < 5; i++) {
+      const p = RW(7, -6.3, DECK_Y + 0.12, -110.3 - i * 1.15)
+      const ci = (i + 1) % PAL.length
+      const col = PAL[ci].clone()
+      const g = new THREE.Group()
+      g.position.set(...p)
+      const mat = new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.8), toneMapped: false })
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(0.34, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat))
+      cyl(0.4, 0.42, 0.06, blackMetal, [0, 0.03, 0], 32, g)
+      const halo = additive(col.clone().multiplyScalar(0.35), { map: glowTex })
+      const hp = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.8), halo)
+      hp.rotation.x = -Math.PI / 2
+      hp.position.y = 0.02
+      g.add(hp)
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), hitMat)
+      hit.position.y = 0.2
+      g.add(hit)
+      keep(g)
+      pads.push({ g, mat, halo, hit, p, ci, col, t0: -99, over: 0 })
+    }
+
+    // --- sparks (bursts) and fireflies
+    const NSP = 160
+    const spP = new Float32Array(NSP * 3)
+    const spC = new Float32Array(NSP * 3)
+    const spV = new Float32Array(NSP * 3)
+    const spL = new Float32Array(NSP).fill(0)
+    const spK: THREE.Color[] = Array.from({ length: NSP }, () => new THREE.Color())
+    const spG = new THREE.BufferGeometry()
+    spG.setAttribute('position', new THREE.BufferAttribute(spP, 3))
+    spG.setAttribute('color', new THREE.BufferAttribute(spC, 3))
+    const sparks = keep(new THREE.Points(spG, ptsMat(0.16))) as THREE.Points
+    sparks.frustumCulled = false
+    let spN = 0
+    const burst = (x: number, y: number, z: number, c: THREE.Color, n = 26) => {
+      for (let k = 0; k < n; k++) {
+        const i = spN++ % NSP
+        const a = r() * Math.PI * 2
+        const up = 2.2 + r() * 2.4
+        const out = 0.8 + r() * 1.6
+        spP.set([x, y, z], i * 3)
+        spV.set([Math.cos(a) * out, up, Math.sin(a) * out], i * 3)
+        spL[i] = 1
+        spK[i].copy(c).lerp(new THREE.Color('#ffffff'), r() * 0.4)
+      }
+    }
+    const NF = mobile ? 40 : 80
+    const ffP = new Float32Array(NF * 3)
+    const ffC = new Float32Array(NF * 3)
+    const ffHome: number[] = []
+    const ffSeed: number[] = []
+    const deckC = RW(7, 0, 0, zMid(7))
+    for (let i = 0; i < NF; i++) {
+      const onDeck = i < NF * 0.4
+      const x = onDeck ? deckC[0] + (r() - 0.5) * 16 : C.x0 + 2 + r() * (C.x1 - C.x0 - 4)
+      const z = onDeck ? deckC[2] + (r() - 0.5) * 14 : C.z0 + 2 + r() * (C.z1 - C.z0 - 4)
+      const y = onDeck ? DECK_Y + 0.8 + r() * 2 : 0.8 + r() * 3
+      ffHome.push(x, y, z)
+      ffP.set([x, y, z], i * 3)
+      ffSeed.push(r() * 10, 0.5 + r())
+      const c = r() < 0.7 ? new THREE.Color('#d8ff9a') : new THREE.Color('#ffd28a')
+      ffC.set([c.r, c.g, c.b], i * 3)
+    }
+    const ffG = new THREE.BufferGeometry()
+    ffG.setAttribute('position', new THREE.BufferAttribute(ffP, 3))
+    ffG.setAttribute('color', new THREE.BufferAttribute(ffC.slice(), 3))
+    const flies = keep(new THREE.Points(ffG, ptsMat(0.24))) as THREE.Points
+    flies.frustumCulled = false
+
+    // --- the pointer: what it is over, and taps
+    const rc = new THREE.Raycaster()
+    const hitList = [...lanterns.map((l) => l.hit), ...pads.map((p) => p.hit)]
+    const lawnPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.8)
+    const deckPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(DECK_Y + 1.0))
+    const hitP = new THREE.Vector3()
+    const aimAt = new THREE.Vector3(0, -99, 0)
+    let lastClicks = -1
+    let lastRipple = 0
+    const roofFoot = HQ_FOOT[7]
+    const tmpC = new THREE.Color()
+    const base0 = new THREE.Color()
+
+    dynamic.push({
+      tick: (t, dt) => {
+        // only up on the roof and over the courtyard: the pointer plays with the garden
+        const up = view.cam.y > HEIGHT[7] + 0.4
+        const clicked = view.clicks !== lastClicks && lastClicks >= 0
+        lastClicks = view.clicks
+        let overObj: THREE.Object3D | null = null
+        let onLawn = false
+        let onDeck = false
+        if (up && view.ray) {
+          rc.ray.copy(view.ray)
+          const hits = rc.intersectObjects(hitList, false)
+          if (hits.length) overObj = hits[0].object
+          else if (rc.ray.intersectPlane(deckPlane, hitP) && hitP.x > roofFoot[0] && hitP.x < roofFoot[1] && hitP.z > roofFoot[2] && hitP.z < roofFoot[3]) {
+            onDeck = true
+            aimAt.copy(hitP)
+          } else if (rc.ray.intersectPlane(lawnPlane, hitP) && hitP.x > C.x0 && hitP.x < C.x1 && hitP.z > C.z0 && hitP.z < C.z1) {
+            onLawn = true
+            aimAt.copy(hitP)
+          }
+        }
+        if (!onLawn && !onDeck && !overObj) aimAt.y = -99
+        view.hover = overObj ? 'Tap' : onLawn ? 'Touch' : ''
+
+        // lawn: ripples follow the pointer, a tap sends a big ring of colour
+        if (onLawn && t - lastRipple > 0.22) {
+          lastRipple = t
+          ripple(hitP.x, hitP.z, t, 0.7, PAL[0], 5)
+        }
+        if (onLawn && clicked) {
+          const c = PAL[Math.floor(r() * PAL.length)]
+          ripple(hitP.x, hitP.z, t, 2.4, c, 7)
+          if (hitP.x > POOL.x0 && hitP.x < POOL.x1 && hitP.z > POOL.z0 && hitP.z < POOL.z1) splash(hitP.x, hitP.z, c, t)
+        }
+        aim.position.set(aimAt.x, 0.09, aimAt.z)
+        aimMat.opacity += ((onLawn ? 1 : 0) - aimMat.opacity) * Math.min(1, dt * 6)
+
+        // stalks: a slow wave of lime and cyan, ripples on top, a little sway
+        for (let i = 0; i < NS; i++) {
+          const x = base[i * 4]
+          const h = base[i * 4 + 1]
+          const z = base[i * 4 + 2]
+          const ph = base[i * 4 + 3]
+          const sx = Math.sin(t * 0.9 + ph) * 0.06
+          tipP[i * 3] = x + sx
+          tipP[i * 3 + 1] = h
+          tipP[i * 3 + 2] = z + Math.cos(t * 0.7 + ph) * 0.05
+          const w = 0.5 + 0.5 * Math.sin((x - gcx) * 0.25 + (z - gcz) * 0.18 - t * 0.6)
+          base0.copy(PAL[0]).lerp(PAL[1], w).multiplyScalar(0.5 + 0.15 * Math.sin(t * 1.3 + ph))
+          let rr = base0.r
+          let gg = base0.g
+          let bb = base0.b
+          for (const R of ripples) {
+            const age = t - R.t0
+            if (age < 0 || age > 5) continue
+            const d = Math.hypot(x - R.x, z - R.z) - age * R.speed
+            const k = R.amp * Math.exp(-d * d * 0.5) * Math.exp(-age * 0.8)
+            if (k < 0.01) continue
+            rr += R.c.r * k
+            gg += R.c.g * k
+            bb += R.c.b * k
+          }
+          tipC[i * 3] = rr
+          tipC[i * 3 + 1] = gg
+          tipC[i * 3 + 2] = bb
+        }
+        tipG.attributes.position.needsUpdate = true
+        tipG.attributes.color.needsUpdate = true
+
+        // lanterns: bob, swell under the pointer, rise when tapped
+        for (const L of lanterns) {
+          const isOver = overObj === L.hit
+          L.over += ((isOver ? 1 : 0) - L.over) * Math.min(1, dt * 8)
+          if (isOver && clicked) {
+            L.t0 = t
+            L.ci = (L.ci + 1) % PAL.length
+            splash(L.x, L.z, PAL[L.ci], t)
+            ripple(L.x, L.z, t, 1.8, PAL[L.ci], 7)
+            burst(L.x, L.y + 0.2, L.z, PAL[L.ci], 18)
+          }
+          const age = t - L.t0
+          const lift = age < 5 ? Math.sin(Math.min(1, age / 5) * Math.PI) * 3.2 : 0
+          L.col.lerp(PAL[L.ci], Math.min(1, dt * 2.5))
+          L.g.position.set(L.x, L.y + lift + Math.sin(t * 0.8 + L.ph) * 0.18, L.z)
+          L.g.scale.setScalar(1 + 0.35 * L.over)
+          L.mat.color.copy(L.col).multiplyScalar(1.2 + 0.9 * L.over)
+          L.halo.color.copy(L.col).multiplyScalar(0.5 + 0.6 * L.over)
+          L.g.children[1].quaternion.copy(view.quat)
+        }
+        // rings on the water
+        for (const R of rings) {
+          const age = t - R.t0
+          if (!R.m.visible) continue
+          if (age > 2.6) {
+            R.m.visible = false
+            continue
+          }
+          R.m.scale.setScalar(0.3 + age * 1.6)
+          R.mat.opacity = (1 - age / 2.6) * 0.9
+        }
+
+        // pads: glow, swell under the pointer, bounce and spark when tapped
+        for (const P of pads) {
+          const isOver = overObj === P.hit
+          P.over += ((isOver ? 1 : 0) - P.over) * Math.min(1, dt * 8)
+          if (isOver && clicked) {
+            P.t0 = t
+            P.ci = (P.ci + 1) % PAL.length
+            burst(P.p[0], P.p[1] + 0.4, P.p[2], PAL[P.ci], 30)
+          }
+          const age = t - P.t0
+          const hop = age < 1.2 ? Math.abs(Math.sin(age * Math.PI * 2.2)) * 0.45 * (1 - age / 1.2) : 0
+          P.col.lerp(PAL[P.ci], Math.min(1, dt * 3))
+          P.g.children[0].position.y = hop
+          P.g.children[0].scale.setScalar(1 + 0.18 * P.over)
+          const breathe = 0.75 + 0.15 * Math.sin(t * 1.4 + P.p[2])
+          P.mat.color.copy(P.col).multiplyScalar(breathe + 0.8 * P.over)
+          P.halo.color.copy(P.col).multiplyScalar(0.35 + 0.4 * P.over + (age < 1 ? 0.6 * (1 - age) : 0))
+        }
+
+        // sparks
+        for (let i = 0; i < NSP; i++) {
+          if (spL[i] <= 0) {
+            spC[i * 3] = spC[i * 3 + 1] = spC[i * 3 + 2] = 0
+            continue
+          }
+          spL[i] -= dt * 0.7
+          spV[i * 3 + 1] -= 4.5 * dt
+          spP[i * 3] += spV[i * 3] * dt
+          spP[i * 3 + 1] += spV[i * 3 + 1] * dt
+          spP[i * 3 + 2] += spV[i * 3 + 2] * dt
+          const k = Math.max(0, spL[i]) * 1.6
+          tmpC.copy(spK[i]).multiplyScalar(k)
+          spC.set([tmpC.r, tmpC.g, tmpC.b], i * 3)
+        }
+        spG.attributes.position.needsUpdate = true
+        spG.attributes.color.needsUpdate = true
+
+        // fireflies: drift round home, lean toward where you point
+        const pull = aimAt.y > -50
+        for (let i = 0; i < NF; i++) {
+          const [s0, sp] = [ffSeed[i * 2], ffSeed[i * 2 + 1]]
+          let hx = ffHome[i * 3] + Math.sin(t * 0.3 * sp + s0) * 1.2
+          let hy = ffHome[i * 3 + 1] + Math.sin(t * 0.5 * sp + s0 * 2) * 0.4
+          let hz = ffHome[i * 3 + 2] + Math.cos(t * 0.27 * sp + s0) * 1.2
+          if (pull) {
+            const dx = aimAt.x - hx
+            const dz = aimAt.z - hz
+            const d = Math.hypot(dx, dz)
+            if (d < 7) {
+              const k = (1 - d / 7) * 0.8
+              hx += dx * k + Math.cos(t * 2 * sp + s0) * 0.6 * k
+              hz += dz * k + Math.sin(t * 2 * sp + s0) * 0.6 * k
+              hy += (aimAt.y + 0.4 - hy) * k * 0.6
+            }
+          }
+          const e = Math.min(1, dt * 2.2)
+          ffP[i * 3] += (hx - ffP[i * 3]) * e
+          ffP[i * 3 + 1] += (hy - ffP[i * 3 + 1]) * e
+          ffP[i * 3 + 2] += (hz - ffP[i * 3 + 2]) * e
+          const tw = 0.55 + 0.45 * Math.sin(t * 1.7 * sp + s0)
+          const col = ffG.attributes.color.array as Float32Array
+          col[i * 3] = ffC[i * 3] * tw
+          col[i * 3 + 1] = ffC[i * 3 + 1] * tw
+          col[i * 3 + 2] = ffC[i * 3 + 2] * tw
+        }
+        ffG.attributes.position.needsUpdate = true
+        ffG.attributes.color.needsUpdate = true
+      },
+    })
+  }
+
   /* ---------------------------------------------------- merge statics */
   const merged_: THREE.Mesh[] = []
   {
@@ -1822,6 +2295,7 @@ export function buildHq(
       for (let i = 2; i <= Math.min(rooms, 7); i++) wallZ(zTop(i), HEIGHT[i], true, M.wall, pivot(statics, i))
       buildLinks()
       clearWay()
+      if (rooms >= 7) buildPlay()
     }
     statics.updateMatrixWorld(true)
     const groups = new Map<THREE.Material, THREE.BufferGeometry[]>()
@@ -1945,7 +2419,13 @@ export function buildHq(
     }
   }
 
-  const update = (t: number, dt: number) => {
+  const update = (t: number, dt: number, v?: { cam: THREE.Vector3; quat: THREE.Quaternion; ray: THREE.Ray | null; clicks: number }) => {
+    if (v) {
+      view.cam.copy(v.cam)
+      view.quat.copy(v.quat)
+      view.ray = v.ray
+      view.clicks = v.clicks
+    }
     holoMats.forEach((m) => (m.uniforms.uTime.value = t))
     dynamic.forEach((d) => d.tick(t, dt))
   }
@@ -1962,7 +2442,7 @@ export function buildHq(
     parent.remove(dyn, ...merged_, ...pool)
     textures.forEach((t) => t.dispose())
   }
-  return { setLights, setLightsAt, update, dispose }
+  return { setLights, setLightsAt, update, dispose, view }
 }
 
 /* ------------------------------------------------------------- the view from the roof */
@@ -2396,7 +2876,9 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const sway = new THREE.Vector3()
   const fwd = new THREE.Vector3()
   let firstFrame = true
-  const frame = (t: number, dt: number, k: number, pointer: { x: number; y: number }) => {
+  const rayc = new THREE.Raycaster()
+  const ndc = new THREE.Vector2()
+  const frame = (t: number, dt: number, k: number, pointer: HqPointer) => {
     if (import.meta.env.DEV) Object.assign(window, { __hq: { frame, scene, camera } }) // dev-only inspection hook
     const kk = Math.max(0, k)
     hqPose(kk, cp, cl)
@@ -2449,7 +2931,12 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       ;(mirror.material as THREE.ShaderMaterial).uniforms.uK.value = mirrorK
     }
     firstFrame = false
-    hq.update(t, dt)
+    let ray: THREE.Ray | null = null
+    if (pointer.nx !== undefined && pointer.ny !== undefined) {
+      rayc.setFromCamera(ndc.set(pointer.nx, pointer.ny), camera)
+      ray = rayc.ray
+    }
+    hq.update(t, dt, { cam: camera.position, quat: camera.quaternion, ray, clicks: pointer.clicks ?? 0 })
     if (composer) composer.render()
     else renderer.render(scene, camera)
     // adapt the resolution (dt is clamped at 0.05 upstream; over ~22 ms we miss 60 fps)
@@ -2541,5 +3028,5 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     renderer.dispose()
   }
 
-  return { canvas, frame, panelQuad, panelVis, resize, dispose, cam: camera.position }
+  return { canvas, frame, panelQuad, panelVis, resize, dispose, cam: camera.position, hover: () => hq.view.hover }
 }

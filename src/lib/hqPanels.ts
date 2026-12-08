@@ -215,7 +215,10 @@ export function walkKeys(aspect: number): Key[] {
   k.push([K_ROOF, r7(sx, DECK_Y * 0.42 + 1.7, STAIR.z0 - 5), r7(sx, DECK_Y + 2.6, STAIR.z1 - 1)])
   k.push([LAST + 1.1, r7(sx - 0.2, DECK_Y + 1.68, STAIR.z1 - 1.6), r7(sx - 3, DECK_Y + 1.8, STAIR.z1 - 4)])
   k.push([LAST + 1.6, r7(3.2, DECK_Y + 1.7, STAIR.z1 - 2.2), [26, DECK_Y - 2.5, -64]])
-  k.push([K_VIEW, r7(1.4, DECK_Y + 2.1, STAIR.z1 + 0.4), [8, DECK_Y - 0.6, -20]])
+  // then up off the deck and out over the courtyard: the garden from above, its lights and
+  // the things in it you can play with (hq.ts), the building round it
+  k.push([LAST + 1.9, [24, DECK_Y + 7, -95], [29, 1, -66], true])
+  k.push([K_VIEW, [29, 31, -90], [29, 0, -61.5]])
   // then across the deck and round to the logo plate by the front parapet: the last frame,
   // square on, the logo in the middle of the screen
   const L = ROOF_PLATE

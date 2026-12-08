@@ -116,6 +116,8 @@ export default function HqWalk({ ready }: { ready: boolean }) {
     const reduced = prefersReducedMotion()
     const bar = el.querySelector<HTMLElement>('[data-hq-bar]')
     const rail = el.querySelector<HTMLElement>('[data-hq-rail]')
+    const hint = el.querySelector<HTMLElement>('[data-hq-hint]')
+    let hintOn = -1
     const fin = finale.current
     const ctx = gsap.context(() => {
       const toK = gsap.quickTo(hq, 'k', { duration: reduced ? 0.01 : 1.0, ease: 'power3.out' })
@@ -134,13 +136,16 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         })
         // then up the stair to the roof terrace, a moment there, and out over the show
         const r0 = layoutTop(el.querySelector<HTMLElement>('[data-hq-roof]'))
-        // (the roof block is 4 screens: 3 of scroll once its top reaches the top of the screen):
-        // the view, then up over the logo in the deck, a beat on it, then into the footer
+        // (the roof block is 4.8 screens: 3.8 of scroll once its top reaches the top of the
+        // screen): up the stair, a pause on the deck looking over the garden, up over it (a long
+        // hold there, to play with it), then down round to the logo on the deck
         push(r0 + vh * 0.1, LAST + 0.3)
-        push(r0 + vh * 0.75, K_VIEW)
-        push(r0 + vh * 1.0, K_VIEW)
-        push(r0 + vh * 1.6, K_FLY)
-        push(r0 + vh * 2.2, K_END)
+        push(r0 + vh * 0.6, LAST + 1.6)
+        push(r0 + vh * 0.8, LAST + 1.6)
+        push(r0 + vh * 1.2, K_VIEW)
+        push(r0 + vh * 1.75, K_VIEW)
+        push(r0 + vh * 2.35, K_FLY)
+        push(r0 + vh * 2.95, K_END)
         push(self.end, K_END)
         pts = p
         fadeY = [self.end - vh * 0.6, self.end]
@@ -204,6 +209,13 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         }
         if (bar) bar.style.transform = `scaleY(${Math.min(1, k / K_END)})`
         if (rail) rail.style.opacity = String(Math.min(1, Math.max(0, (LAST + 0.4 - k) / 0.3)))
+        if (hint) {
+          const h = Math.round(Math.min(smooth((k - (LAST + 1.3)) / 0.4), smooth((K_FLY - 0.25 - k) / 0.3)) * 1000) / 1000
+          if (h !== hintOn) {
+            hintOn = h
+            hint.style.opacity = String(h)
+          }
+        }
         // the finale: over the logo in the roof deck, the screen settles into the footer's ink
         if (fin) {
           const f = Math.round(smooth((window.scrollY - fadeY[0]) / (fadeY[1] - fadeY[0])) * 1000) / 1000
@@ -256,12 +268,32 @@ export default function HqWalk({ ready }: { ready: boolean }) {
     let alive = true
     let started = false
     let dispose: (() => void) | null = null
-    const pointer = { x: 0, y: 0 }
+    const pointer: { x: number; y: number; nx?: number; ny?: number; clicks: number } = { x: 0, y: 0, clicks: 0 }
     const target = { x: 0, y: 0 }
+    /** where the pointer is on the canvas, for the garden and the roof you can play with */
+    const aim = { x: 0, y: 0, on: false }
+    let aimOff = 0
+    const setAim = (e: PointerEvent) => {
+      aim.x = e.clientX
+      aim.y = e.clientY
+      aim.on = true
+    }
     const onMove = (e: PointerEvent) => {
       target.x = (e.clientX / window.innerWidth - 0.5) * 2
       target.y = -(e.clientY / window.innerHeight - 0.5) * 2
+      if (e.pointerType === 'mouse') setAim(e)
     }
+    const onDown = (e: PointerEvent) => {
+      // a tap on a link, a button, the rail or a panel is theirs, not the garden's
+      if ((e.target as Element | null)?.closest?.('a,button,input,textarea,select,nav,[data-hq-panel]')) return
+      setAim(e)
+      pointer.clicks++
+      if (e.pointerType !== 'mouse') {
+        window.clearTimeout(aimOff)
+        aimOff = window.setTimeout(() => (aim.on = false), 700)
+      }
+    }
+    const onLeave = () => (aim.on = false)
     const panels = Array.from(wrap.querySelectorAll<HTMLElement>('[data-hq-panel]'))
     /** each panel's shape as laid out (the 3D panel takes it) */
     const sizes: { w: number; h: number }[] = []
@@ -367,16 +399,29 @@ export default function HqWalk({ ready }: { ready: boolean }) {
           let onScreen = false
           let last = performance.now()
           let time = 0
+          let hovering = ''
+          const hostEl = host.current
           const frame = (now: number) => {
             const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
             last = now
             time += dt
             pointer.x += (target.x - pointer.x) * 0.05
             pointer.y += (target.y - pointer.y) * 0.05
+            if (aim.on && hostEl) {
+              const b = hostEl.getBoundingClientRect()
+              pointer.nx = ((aim.x - b.left) / b.width) * 2 - 1
+              pointer.ny = -((aim.y - b.top) / b.height) * 2 + 1
+            } else pointer.nx = pointer.ny = undefined
             // dev only: window.__hqK = 3.8 pins the camera anywhere on the walk, for checking views
             const dk = import.meta.env.DEV ? (window as unknown as { __hqK?: number }).__hqK : undefined
             const k = dk ?? hq.k
             scene.frame(time, dt, k, pointer)
+            const hv = scene.hover()
+            if (hv !== hovering) {
+              hovering = hv
+              if (hv) document.body.dataset.hqPlay = hv
+              else delete document.body.dataset.hqPlay
+            }
             cam.x = scene.cam.x
             cam.y = scene.cam.y
             cam.z = scene.cam.z
@@ -401,6 +446,9 @@ export default function HqWalk({ ready }: { ready: boolean }) {
           const onVis = () => play()
           document.addEventListener('visibilitychange', onVis)
           if (!mobile) window.addEventListener('pointermove', onMove, { passive: true })
+          window.addEventListener('pointerdown', onDown, { passive: true })
+          document.documentElement.addEventListener('pointerleave', onLeave)
+          window.addEventListener('blur', onLeave)
           dispose = () => {
             cam.live = false
             cancelAnimationFrame(raf)
@@ -408,6 +456,11 @@ export default function HqWalk({ ready }: { ready: boolean }) {
             ro.disconnect()
             document.removeEventListener('visibilitychange', onVis)
             window.removeEventListener('pointermove', onMove)
+            window.removeEventListener('pointerdown', onDown)
+            document.documentElement.removeEventListener('pointerleave', onLeave)
+            window.removeEventListener('blur', onLeave)
+            window.clearTimeout(aimOff)
+            delete document.body.dataset.hqPlay
             panels.forEach((p) => (p.style.transform = p.style.opacity = p.style.pointerEvents = ''))
             scene.dispose()
             canvas.remove()
@@ -471,6 +524,16 @@ export default function HqWalk({ ready }: { ready: boolean }) {
       {/* the rail and the room counter, above the panels */}
       <div data-hq-layer className="pointer-events-none sticky top-0 z-30 h-0" style={{ opacity: 0 }}>
         <div className="absolute inset-x-0 top-0 h-[100svh]">
+          {/* up on the roof: the garden and the deck answer the pointer */}
+          <p
+            data-hq-hint
+            className="absolute bottom-[clamp(1.5rem,6vh,3.5rem)] left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-lime/25 bg-ink/55 px-4 py-2 text-[0.62rem] uppercase tracking-[0.2em] text-paper/80 backdrop-blur-md"
+            style={{ opacity: 0 }}
+          >
+            <span className="mr-2 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-lime align-middle" aria-hidden="true" />
+            <span className="hidden md:inline">Point at the garden · click the lanterns and light pads</span>
+            <span className="md:hidden">Tap the garden, lanterns and light pads</span>
+          </p>
           {/* the rooms rail */}
           <nav
             aria-label="Rooms of the RAINLIFE MEDIA HQ"
@@ -589,7 +652,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         ))}
       </div>
       {/* the climb to the roof terrace, the view from it, and out over the show */}
-      <div data-hq-roof aria-hidden="true" className={flat ? 'h-0' : 'h-[400svh]'} />
+      <div data-hq-roof aria-hidden="true" className={flat ? 'h-0' : 'h-[480svh]'} />
     </div>
   )
 }

@@ -1502,9 +1502,19 @@ varying float vLaserFade;`)
   scannerMat.userData.live = true // changes every frame: keep its box separate
   const scanner = box(0.12, 0.18, 0.05, scannerMat, 2.2, 1.12, GATE_Z + 1.45)
   scanner.rotation.y = 0.5
-  const scanLight = new THREE.PointLight(LIME, 0, 3.5, 2)
-  scanLight.position.set(2.1, 1.2, GATE_Z + 1.6)
+  // the scanner's own light: a soft cool white, so the guard's face reads in it (a lime
+  // flash only turned him into a green silhouette)
+  const scanLight = new THREE.PointLight(0xe8f4ff, 0, 3.2, 2)
+  scanLight.position.set(2.0, 1.55, GATE_Z + 2.2)
   scene.add(scanLight)
+  // a warm key from the arrivals' side on each door guard: against the gate's lime pillars
+  // they were black shapes; now you see who scans your wristband
+  for (const sx of [-1, 1]) {
+    const key = new THREE.SpotLight(0xffe2c0, 22, 9, 0.42, 0.85, 1.6)
+    key.position.set(sx * 1.4, 3.9, GATE_Z + 4.6)
+    key.target.position.set(sx * 2.55, 1.35, GATE_Z + 1.2)
+    scene.add(key, key.target)
+  }
 
   /* ------------------------------------------------------------- confetti */
   const CONF = mobile ? 220 : 600
@@ -2420,8 +2430,9 @@ varying float vLaserFade;`)
     guestMesh.instanceMatrix.needsUpdate = true
     guestLimbs.instanceMatrix.needsUpdate = true
     const scan = sstep(SCAN_AT - 0.012, SCAN_AT, intro) * (1 - sstep(SCAN_AT + 0.04, SCAN_AT + 0.1, intro))
-    scannerMat.color.copy(LIME).multiplyScalar(0.5 + scan * 5 * (0.6 + 0.4 * Math.sin(t * 40)))
-    scanLight.intensity = scan * 6
+    // a steady glow while it reads (no fast pulse: gentle on the eyes)
+    scannerMat.color.copy(LIME).multiplyScalar(0.5 + scan * 2.2)
+    scanLight.intensity = scan * 4
 
     /* tunnel chase */
     tunnelCol.setRGB(0, 0, 0)
