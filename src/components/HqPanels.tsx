@@ -8,6 +8,8 @@ import ShowClip from './ShowClip'
 import ThreeStage from './ThreeStage'
 import IpBadge from './IpBadge'
 import InstagramIcon from './InstagramIcon'
+import { HQ_ROOM_LIST } from '../lib/hqRooms'
+import { PAGES } from '../lib/router'
 
 /**
  * The site's copy as panels for the HQ walk: each one stands somewhere in the building
@@ -293,21 +295,67 @@ function IpHolo({ n }: { n: number }) {
 /** the content of each panel, by its id in lib/hqPanels.ts */
 export function panelContent(id: string, narrow = false): ReactNode {
   switch (id) {
-    case 'about':
+    case 'about': {
+      // the entrance: a welcome over the reception, the building's directory beside it.
+      // It builds itself as you walk up to it (HqWalk sets data-in on the panel): the rule
+      // draws, the lines rise, the directory fills floor by floor, the disciplines follow
+      const d = (n: number) => ({ '--d': n }) as CSSProperties
+      const rooms = HQ_ROOM_LIST.slice(2).map((r, n) => ({ no: String(n + 2).padStart(2, '0'), name: r.name, what: PAGES.find((P) => P.id === r.id)?.title ?? '' }))
+      const lines: [ReactNode, number][] = [
+        ["Creativity isn't", 150],
+        ['just what we do.', 260],
+        [<>It's <span className="text-[color:var(--a)]">how we think.</span></>, 370],
+      ]
       return (
-        <Plate tone={TONE.lobby}>
+        <Plate tone={TONE.lobby} className="overflow-hidden">
+          {/* a soft lime light from the top left, as if the reception were lit */}
+          <span aria-hidden="true" className="rv pointer-events-none absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-[radial-gradient(circle,rgba(185,243,106,0.16),transparent_65%)]" style={d(0)} />
           <Strip no="01" label="Who we are" room="Lobby" />
-          <Title id="about-title" size="text-[88px]" lead="Creativity isn't just what we do. It's" hi="how we think." />
-          <p className="mt-7 max-w-[52ch] text-[29px] leading-snug text-paper/72">RAINLIFE MEDIA is a creative media agency that brings brands, people and culture together, from the first idea to the final detail.</p>
-          <ul className="mt-8 flex flex-wrap gap-2.5" aria-label="Our disciplines">
-            {DISCIPLINES.map((d) => (
-              <li key={d} className={`${mono} border border-paper/20 px-4 py-2 text-[14px] text-paper/80`}>
-                {d}
+          <div className={`relative grid gap-12 ${narrow ? 'grid-cols-1' : 'grid-cols-[1fr_330px]'}`}>
+            <div>
+              <p className={`${mono} rv flex items-center gap-4 text-[17px] text-[color:var(--a)]`} style={d(60)}>
+                <span className="rv-rule inline-block h-[2px] w-16 bg-[var(--a)]" style={d(60)} />
+                Welcome to Rainlife HQ
+              </p>
+              <h2 id="about-title" className={`display mt-6 leading-[0.94] tracking-[-0.035em] ${narrow ? "text-[72px]" : "whitespace-nowrap text-[78px]"}`}>
+                {lines.map(([l, n], k) => (
+                  <span key={k} className="rv-line">
+                    <span style={d(n)}>{l}</span>
+                  </span>
+                ))}
+              </h2>
+              <p className="rv mt-9 max-w-[40ch] text-[30px] leading-[1.4] text-paper/72" style={d(560)}>
+                RAINLIFE MEDIA is a creative media agency that brings brands, people and culture together, from the first idea to the final detail.
+              </p>
+            </div>
+            {/* the building's directory, as in any lobby */}
+            <div className={`rv border-[color:var(--a)]/25 ${narrow ? 'border-t pt-8' : 'border-l pl-10'}`} style={d(420)}>
+              <p className={`${mono} text-[14px] text-paper/45`}>Directory</p>
+              <p className={`${mono} mt-3 flex items-center gap-3 text-[15px] text-[color:var(--a)]`}>
+                <span className="h-2.5 w-2.5 rounded-full bg-[var(--a)] shadow-[0_0_12px_var(--a)]" />
+                You are here · Lobby
+              </p>
+              <ol className="mt-6 space-y-0" aria-label="Rooms of the RAINLIFE MEDIA HQ">
+                {rooms.map((r, n) => (
+                  <li key={r.no} className="rv flex items-baseline gap-4 border-b border-paper/10 py-[11px]" style={d(520 + n * 90)}>
+                    <span className="font-mono text-[15px] text-[color:var(--a)]/80">{r.no}</span>
+                    <span className="text-[22px] font-semibold tracking-tight">{r.name}</span>
+                    <span className={`${mono} ml-auto text-[12px] text-paper/45`}>{r.what}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+          <ul className="relative mt-11 flex flex-wrap gap-2.5" aria-label="Our disciplines">
+            {DISCIPLINES.map((x, n) => (
+              <li key={x} className={`${mono} rv border border-paper/20 bg-paper/[0.03] px-4 py-2 text-[14px] text-paper/80`} style={d(900 + n * 70)}>
+                {x}
               </li>
             ))}
           </ul>
         </Plate>
       )
+    }
     case 'fresh': {
       const clips = [
         { file: 'talam-dj', label: 'Talam at Raasta Nagpur: a DJ performing behind the decks', caption: 'Talam at Raasta Nagpur', ratio: 'aspect-[4/5]' },

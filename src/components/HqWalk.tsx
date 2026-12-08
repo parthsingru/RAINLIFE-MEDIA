@@ -47,7 +47,7 @@ const pct = (f: number) => `${(f * 100).toFixed(2)}%`
 const LAST = PANELS.length - 1
 /** the scroll spent standing still in front of each panel (in screens): the fuller boards a little more */
 const LONG = new Set(['about', 'expertise', 'work', 'events', 'approach'])
-const readFor = (i: number) => (LONG.has(PANELS[i].id) ? 0.4 : 0.28)
+const readFor = (i: number) => (i === 0 ? 0.22 : LONG.has(PANELS[i].id) ? 0.4 : 0.28)
 /**
  * then the walk on to the next one, paced by the distance: a screen of scroll for every
  * M_PER_SCREEN metres, so the long passages take their time instead of rushing past
@@ -129,7 +129,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         const push = (y: number, v: number) => p.push([Math.max(y, p[p.length - 1][0] + 1), v])
         el.querySelectorAll<HTMLElement>('[data-hq-station]').forEach((b, i) => {
           const y = layoutTop(b)
-          push(i === 0 ? y - vh * 0.3 : y, kOf(i))
+          push(i === 0 ? y - vh * 0.08 : y, kOf(i))
           push(y + vh * readFor(i), kOf(i))
         })
         // then up the stair to the roof terrace, a moment there, and out over the show
@@ -299,6 +299,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
             const p = panels[i]
             p.style.opacity = '0'
             p.style.pointerEvents = 'none'
+            delete p.dataset.in
           }
           const centres = PANELS.map((P) => panelPlace(P).c)
           const far = (i: number) => {
@@ -349,6 +350,8 @@ export default function HqWalk({ ready }: { ready: boolean }) {
                 p.style.pointerEvents = ''
               }
               p.style.opacity = op[i] > 0.995 ? '1' : op[i].toFixed(3)
+              // the panel builds itself once you are well in front of it, and resets when you leave
+              if (op[i] > 0.6 && !('in' in p.dataset)) p.dataset.in = ''
               // the DOM draws in page order: the nearer panel goes on top, as in the room
               p.style.zIndex = String(Math.max(1, 9000 - Math.round(d * 40)))
               p.style.transform = boxToQuad(quad, sizes[i].w, sizes[i].h)
@@ -573,6 +576,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
                 <div key={P.id} id={panelAnchor(P.id)} data-hq-station style={flat ? { padding: '8svh 16px' } : { height: `${(readFor(i) + walkFor(legs, i)) * 100}svh` }}>
                   <article
                     data-hq-panel
+                    data-in={flat ? '' : undefined}
                     className={flat ? 'mx-auto' : placed ? 'fixed left-0 top-0 origin-top-left will-change-transform' : 'invisible fixed left-0 top-0'}
                     style={{ width: panelPx(P, narrow), opacity: flat ? 1 : 0, ...(flat ? { zoom: fit(panelPx(P, narrow)) } : {}) }}
                   >

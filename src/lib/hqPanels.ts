@@ -55,7 +55,7 @@ const ipPanel = (n: number): Panel => ({
 
 export const PANELS: Panel[] = [
   // the lobby (About): one wall, straight ahead through the glass front
-  L('about', 1, [-7.5, 2.8, -10], [0, -10], 5.2, 1000),
+  { ...L('about', 1, [-7.5, 2.7, -9.5], [0, -9.5], 6.0, 1240), maxH: 3.5, fill: 0.88 },
   // the glass link to the studio: the floor's clips, hung across it (you walk on through)
   K('fresh', [0, 2.0, -22.5], [0, 0], 3.4, 1000),
   // the studio (Expertise): projected by a hologram over the floor, the desks behind you
