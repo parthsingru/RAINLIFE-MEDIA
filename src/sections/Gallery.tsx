@@ -15,6 +15,9 @@ export default function Gallery({ ready }: { ready: boolean }) {
     <section ref={root} id="gallery" data-theme="dark" className="relative h-[180vh] text-paper" aria-labelledby="gallery-title">
       {/* a slim caption along the top, over the sky: the screens below stay clear */}
       <div className="sticky top-0 h-[100svh]">
+        {/* the caption's shade over the sky, with a soft lead-in above it: scrolling up from
+            the manifesto it darkens in gradually, never a hard edge across the screen */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-[40svh] h-[40svh] bg-gradient-to-b from-transparent via-ink/30 to-ink/80" />
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[34svh] bg-gradient-to-b from-ink/80 via-ink/35 to-transparent" />
         <div className="container-x relative flex flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-24 md:pt-28">
           <div>
