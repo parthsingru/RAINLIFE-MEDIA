@@ -723,10 +723,7 @@ export function buildHq(
     for (let x = -10.8; x <= 10.9; x += 2.4)
       for (const z of [0.9, 2.2]) cyl(0.1, 0.1, 0.02, M.strip, [x, fh - 0.01, z], 16)
     box(25, 0.05, 0.05, M.strip, [0, fh - 0.03, 2.98])
-    // the original logo, backlit on the band
-    if (logoT) {
-      shown(logoT, 5.2, (5.2 * 135) / 402, [0, fh + band / 2 + 0.05, 3.02], 0, 1.1)
-    }
+    // (the logo is on the upper floor, big: the band over the doors stays plain stone)
     // the glass front, slim black frames, the middle pair of doors standing open
     for (const sx of [-1, 1]) plane(6.3, fh, M.glass, [sx * 4.85, fh / 2, 0.2])
     for (const x of [-8, -4.8, -1.7, 1.7, 4.8, 8]) box(0.14, fh, 0.18, blackMetal, [x, fh / 2, 0.2])
