@@ -1060,40 +1060,80 @@ export function buildHq(
     room(i, CYAN)
     const t = zTop(i)
     const s = SIDE(i)
-    // the feature wall is the approach's: the five steps, in order, on edge-lit boards hung
-    // on the wall, each with a soft halo behind it and its number large and faint in the corner;
-    // a lit line runs under them from step to step, chevrons pointing on (the page's copy of
-    // them stays unseen, for screen readers)
+    // the feature wall is the approach's. It is clad end to end in dark fluted oak (wide slats,
+    // so they never shimmer), lit by a lime cove along its top and a warm graze up its face;
+    // a long dark header carries the title; the five steps hang in order on matte, edge-lit
+    // boards, each with a soft halo behind it, its number large and faint in the corner; a lit
+    // line runs under them from step to step, chevrons pointing on (the page's copy of them
+    // stays unseen, for screen readers)
     {
       const B = APPROACH_BOARDS
+      const h6 = HEIGHT[i]
       const ry = -s * Math.PI / 2 // facing into the room
       const nx = -s // the wall's normal, into the room
+      const wx = (d: number) => s * W + nx * d // a point d metres out from the wall
+      const z0 = t - 0.45
+      const z1 = zBot(i) + 0.45
+      const zm = (z0 + z1) / 2
+      const L = z0 - z1
+      // the cladding: a dark back, fluted oak slats over it
+      box(0.04, h6 - 0.7, L, std('#07080a', 0.9, 0), [wx(0.06), (h6 - 0.7) / 2 + 0.1, zm])
+      const oak = std('#2a1d15', 0.7, 0.05)
+      const pitch = 0.22
+      const n0 = Math.floor(L / pitch)
+      for (let n = 0; n < n0; n++) box(0.05, h6 - 0.9, 0.16, oak, [wx(0.1), (h6 - 0.9) / 2 + 0.2, z0 - 0.1 - n * pitch - (L - n0 * pitch) / 2])
+      // a plinth with a lime line under it, and the cove along the top
+      box(0.12, 0.2, L, std('#0b0c0e', 0.5, 0.4), [wx(0.12), 0.1, zm])
+      box(0.03, 0.025, L - 0.2, M.lime, [wx(0.19), 0.22, zm])
+      box(0.1, 0.06, L, std('#0b0c0e', 0.5, 0.4), [wx(0.13), h6 - 0.5, zm])
+      box(0.03, 0.025, L - 0.2, M.lime, [wx(0.19), h6 - 0.55, zm])
+      wash(LIME, L, 1.6, [wx(0.16), h6 - 1.1, zm], ry, 0.06)
+      for (let z = z0 - 1.6; z > z1 + 1; z -= 3.4) wash('#ffdcb0', 3.0, h6 * 0.9, [wx(0.16), h6 * 0.42, z], ry, 0.13)
+
+      // the header: a dark fascia, the title big on it, a lime rule under
+      const hx = wx(0.17)
+      const hy = h6 - 1.15
+      box(0.05, 0.95, L - 0.6, std('#0a0b0d', 0.85, 0), [hx, hy, zm])
+      const title = text(['Our approach'], { size: 140, weight: 800, w: 1100 })
+      const tg = new THREE.Group()
+      tg.position.set(wx(0.2), hy, z0 - 0.6)
+      tg.rotation.y = ry
+      tg.userData.keep = true
+      dyn.add(tg)
+      const tw = 3.4
+      glyphs(title.t, tw, tw / title.aspect, [tw / 2, -0.04, 0], tg, 1.15)
+      const kick = text(['How an idea moves'], { size: 70, weight: 600, color: LIME, w: 1100, upper: true, track: 10 })
+      glyphs(kick.t, 2.6, 2.6 / kick.aspect, [tw + 0.5 + 1.3, 0.02, 0], tg, 1)
+      const steps = text(['Five steps · Understand → Impact'], { size: 60, weight: 500, color: 'rgba(245,244,239,0.55)', w: 1400, align: 'right' })
+      glyphs(steps.t, 3.4, 3.4 / steps.aspect, [L - 1.2 - 1.7, 0.0, 0], tg, 1)
+      box(0.02, 0.03, L - 0.8, M.lime, [hx + nx * 0.03, hy - 0.5, zm]).userData.keep = true
+
       const bw = 3.1
       const bh = 2.5
-      const face = std('#0b0d10', 0.4, 0.2)
+      const face = std('#0b0d10', 0.92, 0) // matte: no lamp shines back off it
       APPROACH.forEach((st, n) => {
         const z = B.z0 + n * B.dz
-        wash(LIME, bw + 1.6, bh + 1.4, [B.x - nx * 0.05, B.y, z], ry, 0.09)
+        wash(LIME, bw + 1.6, bh + 1.4, [wx(0.18), B.y, z], ry, 0.08)
         const g = new THREE.Group()
         rbox(bw, bh, 0.07, 0.03, face, [0, 0, 0], 0, g)
         box(bw + 0.02, 0.05, 0.08, M.lime, [0, bh / 2, 0.005], 0, g) // the top rule
         box(0.035, bh - 0.3, 0.075, M.lime, [-bw / 2 + 0.02, -0.15, 0.005], 0, g) // the lit edge
-        const big = text([st.no], { size: 300, weight: 800, color: 'rgba(185,243,106,0.17)', w: 700, align: 'right' })
+        const big = text([st.no], { size: 300, weight: 800, color: 'rgba(185,243,106,0.2)', w: 700, align: 'right' })
         glyphs(big.t, 1.1, 1.1 / big.aspect, [bw / 2 - 0.65, bh / 2 - 0.55, 0.045], g, 1)
-        const tt = text([st.title], { size: 130, weight: 800, sub: `Step ${st.no}`, subColor: LIME, w: 1400 })
-        glyphs(tt.t, 2.65, 2.65 / tt.aspect, [0.05, 0.42, 0.045], g, 1.1)
+        const tt = text([st.title], { size: 140, weight: 800, sub: `Step ${st.no}`, subColor: LIME, w: 1400 })
+        glyphs(tt.t, 2.7, 2.7 / tt.aspect, [0.06, 0.4, 0.045], g, 1.1)
         const words = st.text.split(' ')
         const lines: string[] = []
         let cur = ''
         for (const w of words) {
-          if ((cur + ' ' + w).length > 34) {
+          if ((cur + ' ' + w).length > 30) {
             lines.push(cur)
             cur = w
           } else cur = cur ? cur + ' ' + w : w
         }
         if (cur) lines.push(cur)
-        const body = text(lines, { size: 54, weight: 500, color: 'rgba(245,244,239,0.84)', w: 1400 })
-        glyphs(body.t, 2.65, 2.65 / body.aspect, [0.05, -0.5, 0.045], g, 1)
+        const body = text(lines, { size: 64, weight: 500, color: 'rgba(245,244,239,0.9)', w: 1400 })
+        glyphs(body.t, 2.7, 2.7 / body.aspect, [0.06, -0.55, 0.045], g, 1)
         g.position.set(B.x, B.y, z)
         g.rotation.y = ry
         g.userData.keep = true
@@ -1109,10 +1149,17 @@ export function buildHq(
           }
         }
       })
+      // a deep matte rug before the wall (the polished floor would only glare there), a lime
+      // line inset along its edge
+      {
+        const rw = 9.4
+        const rx = wx(0.5 + rw / 2)
+        box(rw, 0.02, L - 0.6, std('#141518', 1, 0), [rx, 0.035, zm]) // (above the floor's reflection plane)
+        for (const e of [-1, 1]) box(0.04, 0.004, L - 1.2, M.lime, [rx + e * (rw / 2 - 0.3), 0.046, zm])
+        for (const e of [-1, 1]) box(rw - 0.56, 0.004, 0.04, M.lime, [rx, 0.046, zm + e * ((L - 0.6) / 2 - 0.3)])
+      }
       const zEnd = B.z0 + (APPROACH.length - 1) * B.dz
-      box(0.03, 0.025, zEnd - B.z0 < 0 ? B.z0 - zEnd : zEnd - B.z0, M.lime, [B.x - nx * 0.02, B.y - bh / 2 - 0.35, (B.z0 + zEnd) / 2]).userData.keep = true
-      const zc = (B.z0 + zEnd) / 2
-      sign(['Our approach'], 5.2, [B.x, 4.45, zc], ry, { size: 120, weight: 800, sub: 'How an idea moves', subColor: LIME }, 1.1)
+      box(0.03, 0.025, B.z0 - zEnd, M.lime, [B.x - nx * 0.02, B.y - bh / 2 - 0.35, (B.z0 + zEnd) / 2]).userData.keep = true
     }
     // the idea core: a wireframe form turning slowly over a holo table
     const cx = -s * 4.6
@@ -1543,6 +1590,8 @@ export function buildHq(
       { p: [-s * 4.5, 3, zMid(i) - 3], c: '#ffe9cf', i: 40 },
     ])
   }
+  // the workshop's accent light stands back from its feature wall, so it does not shine off the boards
+  ROOM_LIGHTS[6][1] = { p: [1.5, 4.2, zMid(6) + 2], c: ACC[6], i: 14 }
   // the roof terrace: the festoons' warm light, a softer fill, a little lime by the stair
   ROOM_LIGHTS.push([
     { p: [-1, DECK_Y + 3.4, -116], c: '#ffd9a8', i: 70 },

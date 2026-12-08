@@ -70,14 +70,14 @@ export const PANELS: Panel[] = [
   R(5, 'events', 5, [3.2, 2.4, -84.5], [-1, -79], 3.6, 860),
   // the approach: the workshop's five step boards along its feature wall (hq.ts builds them
   // from APPROACH_BOARDS; the shot frames the row and the sign over it)
-  { ...R(6, 'approach', 6, [-7.8, 3.05, zTop(6) - 9], [0, zTop(6) - 9], 17.0, 1800), kind: 'boards', aspect: 3.9 / 17.0, maxH: 4, fill: 1.12 },
+  { ...R(6, 'approach', 6, [-7.7, 2.6, zTop(6) - 9], [0, zTop(6) - 9], 17.0, 1800), kind: 'boards', aspect: 4.3 / 17.0, maxH: 4.4, fill: 0.98 },
   // the brand room (Contact): standing across the room from it, by the stair
   R(7, 'contact', 7, [3.0, 2.6, -117.5], [-4, -112], 4, 860),
 ]
 export const panelIndex = (id: string) => PANELS.findIndex((p) => p.id === id)
 
 /** the workshop's step boards: x on its -x (feature) wall, the first board's z and the spacing (room 6 coordinates) */
-export const APPROACH_BOARDS = { x: -7.86, z0: zTop(6) - 2.2, dz: -3.4, y: 2.45 }
+export const APPROACH_BOARDS = { x: -7.72, z0: zTop(6) - 2.2, dz: -3.4, y: 2.2 }
 
 /** each panel's shape, height / width, as its content lays out (HqWalk measures it) */
 export const panelAspect: Record<string, number> = {}
