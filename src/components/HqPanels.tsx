@@ -28,7 +28,7 @@ const TONE = {
   lobby: '#b9f36a',
   link: '#b9f36a',
   studio: '#4fd1ff',
-  screening: '#9d86ff',
+  screening: '#b9f36a',
   events: '#ff9a4a',
   brand: '#b9f36a',
 } as const
@@ -82,9 +82,16 @@ const Title = ({ id, size, lead, hi }: { id?: string; size: string; lead: ReactN
 /** a hologram: the studio's cyan light, see-through, one slow soft sweep (no flicker) */
 const holoCls =
   'relative overflow-hidden rounded-[4px] border border-[#4fd1ff]/45 bg-[linear-gradient(180deg,rgba(79,209,255,0.10),rgba(79,209,255,0.03)_60%,rgba(79,209,255,0.14))] px-11 pb-11 pt-9 text-paper shadow-[0_0_90px_rgba(79,209,255,0.22),inset_0_0_60px_rgba(79,209,255,0.10)] [text-shadow:0_0_18px_rgba(79,209,255,0.55)]'
-const Sweep = () => (
-  <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-1/3 h-1/3 bg-[linear-gradient(180deg,transparent,rgba(79,209,255,0.10),transparent)] [animation:holo-sweep_9s_ease-in-out_infinite] motion-reduce:hidden" />
+const Sweep = ({ tone = 'rgba(79,209,255,0.10)' }: { tone?: string }) => (
+  <span
+    aria-hidden="true"
+    className="pointer-events-none absolute inset-x-0 -top-1/3 h-1/3 [animation:holo-sweep_9s_ease-in-out_infinite] motion-reduce:hidden"
+    style={{ background: `linear-gradient(180deg, transparent, ${tone}, transparent)` }}
+  />
 )
+/** the events room's hologram: the same, in its warm light */
+const holoWarm =
+  'relative overflow-hidden rounded-[4px] border border-[#ff9a4a]/45 bg-[linear-gradient(180deg,rgba(255,154,74,0.12),rgba(12,8,5,0.55)_55%,rgba(255,154,74,0.14))] px-11 pb-11 pt-9 text-paper shadow-[0_0_90px_rgba(255,154,74,0.22),inset_0_0_60px_rgba(255,154,74,0.10)] [text-shadow:0_0_18px_rgba(255,154,74,0.45)]'
 
 const DISCIPLINES = ['Events & Experiences', 'Digital Marketing', 'Photography', 'Videography', 'Social Media', 'Influencer Marketing', 'Brand Collaborations']
 
@@ -117,7 +124,7 @@ function status(e: SiteEvent, now: number) {
 }
 
 /** a muted looping clip that plays only while it shows */
-function Loop({ src, poster, label }: { src: string; poster?: string; label: string }) {
+function Loop({ src, poster, label, fit = 'cover' }: { src: string; poster?: string; label: string; fit?: 'cover' | 'contain' }) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     const v = ref.current
@@ -131,7 +138,7 @@ function Loop({ src, poster, label }: { src: string; poster?: string; label: str
     io.observe(v)
     return () => io.disconnect()
   }, [])
-  return <video ref={ref} src={src} poster={poster} muted loop playsInline preload="none" aria-label={label} className="h-full w-full object-cover" />
+  return <video ref={ref} src={src} poster={poster} muted loop playsInline preload="none" aria-label={label} className={`relative h-full w-full ${fit === 'contain' ? 'object-contain' : 'object-cover'}`} />
 }
 
 /** the upcoming nights, like a departures board: one row each */
@@ -232,15 +239,16 @@ function IpHolo({ n }: { n: number }) {
         <Corners />
         <div className="px-8 pt-7">
           <Strip no="05" label={`Our IPs · ${String(n + 1).padStart(2, '0')}/${String(IPS.length).padStart(2, '0')}`} room="IP hall" />
-          {n === 0 && (
-            <h2 id="ips-title" className="display -mt-2 mb-5 text-[56px] leading-none tracking-[-0.035em]">
-              Ideas we <span className="text-[color:var(--a)]">own.</span>
-            </h2>
-          )}
         </div>
         <div className="relative mx-8 aspect-[16/10] overflow-hidden rounded-[2px] bg-ink-2/60 ring-1 ring-paper/10">
           {film ? (
-            <Loop src={ipImage(p, film.src)} poster={film.poster ? ipImage(p, film.poster) : undefined} label={film.alt} />
+            <>
+              {/* a tall clip shown whole, over a soft blur of its own poster */}
+              {film.fit === 'contain' && film.poster && (
+                <img src={ipImage(p, film.poster)} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl" />
+              )}
+              <Loop src={ipImage(p, film.src)} poster={film.poster ? ipImage(p, film.poster) : undefined} label={film.alt} fit={film.fit} />
+            </>
           ) : still ? (
             <img src={ipImage(p, still.src)} alt={still.alt} loading="lazy" className="h-full w-full object-cover" />
           ) : (
@@ -438,12 +446,15 @@ export function panelContent(id: string, narrow = false): ReactNode {
         </Plate>
       )
     case 'events':
+      // projected over the round table: the room's warm light, see-through, one slow sweep
       return (
-        <Plate tone={TONE.events}>
+        <div className={holoWarm} style={accent(TONE.events)}>
+          <Sweep tone="rgba(255,154,74,0.12)" />
+          <Corners />
           <Strip label="Upcoming nights" room="Events room" />
           <Title id="events-title" size="text-[78px]" lead="Save the" hi="date." />
           <EventList />
-        </Plate>
+        </div>
       )
     case 'approach':
       // the workshop draws the five steps on its own boards; this copy stays unseen in

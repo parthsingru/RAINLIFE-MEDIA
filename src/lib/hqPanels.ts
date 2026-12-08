@@ -66,8 +66,8 @@ export const PANELS: Panel[] = [
   ipPanel(0),
   ipPanel(1),
   ipPanel(2),
-  // the events room
-  R(5, 'events', 5, [3.2, 2.4, -84.5], [-1, -79], 3.6, 860),
+  // the events room: "Save the date" stands over the round table as its hologram
+  { ...R(5, 'events', 5, [2.8, 2.78, -81], [-2.2, -77], 3.3, 860), kind: 'holo', maxH: 2.45 },
   // the approach: the workshop's five step boards along its feature wall (hq.ts builds them
   // from APPROACH_BOARDS; the shot frames the row and the sign over it)
   { ...R(6, 'approach', 6, [-7.7, 2.6, zTop(6) - 9], [0, zTop(6) - 9], 17.0, 1800), kind: 'boards', aspect: 4.3 / 17.0, maxH: 4.4, fill: 0.98 },
@@ -156,17 +156,17 @@ const crane = (i: number, p: V3, look: V3): Shot => ({ p: RW(i, ...p), look: RW(
 const ROUTES: Record<string, (V3 | Shot)[]> = {
   fresh: [exitOf(1), at(0, -18)],
   expertise: [at(0, -26), at(0, -29.3), at(0, -31), at(1.7, -31), at(8, -31), entryOf(2), crane(2, [-5.6, 3.7, -20.2], [2.6, 1.4, -28.5])],
-  work: [exitOf(2), at(26, -31), at(32, -31), entryOf(3), crane(3, [-7.3, 2.5, -38.6], [-4, 1.6, -46]), crane(3, [-7.4, 2.35, -44.2], [6, 0.9, -45.5])],
+  work: [exitOf(2), at(26, -31), at(32, -31), entryOf(3), crane(3, [-5.4, 2.5, -39.2], [-2, 1.6, -46]), crane(3, [-5.6, 2.35, -44.2], [6, 0.9, -45.5])],
   'ip-0': [
     exitOf(3), at(50, -31), at(56.2, -31), at(58, -31), at(58, -32.8), at(58, -39), entryOf(4),
-    crane(4, [5.6, 3.8, -55.6], [-6.5, 1.5, -64]),
+    crane(4, [0.6, 3.4, -55.9], [-5, 1.8, -63.2]),
   ],
   events: [exitOf(4), at(58, -57), at(58, -63), entryOf(5), crane(5, [-5, 3.4, -73.8], [3.5, 1.6, -84])],
   approach: [
     exitOf(5), at(58, -81), at(58, -87.2), at(58, -89), at(56.2, -89), at(50, -89), entryOf(6),
     crane(6, [4.6, 3.6, zTop(6) - 1.8], [-6.5, 2.2, zMid(6) - 1]),
   ],
-  contact: [exitOf(6), at(29, -89), entryOf(7), crane(7, [-5.2, 4.2, zTop(7) - 1.8], [3, 2.2, zBot(7) + 6])],
+  contact: [exitOf(6), at(29, -89), entryOf(7), crane(7, [0, 3.8, zTop(7) - 2.0], [1.5, 2.2, zBot(7) + 4])],
 }
 
 /** the walk value at panel i's stop: 0 is the drone's last frame of the building */
@@ -193,6 +193,8 @@ export function walkKeys(aspect: number): Key[] {
     const l = Math.hypot(q[0] - p[0], q[2] - p[2]) || 1
     return [p[0] + ((q[0] - p[0]) / l) * d, 2.0, p[2] + ((q[2] - p[2]) / l) * d]
   }
+  /** a point 7 m from p toward q, at eye height: the look as you walk through a door */
+  const towards = (p: V3, q: V3): V3 => ahead(p, q)
   PANELS.forEach((P, i) => {
     const [pos, look] = station(i, aspect)
     const route = ROUTES[P.id]
@@ -200,7 +202,7 @@ export function walkKeys(aspect: number): Key[] {
       const pts = [...route, pos]
       const posOf = (q: V3 | Shot) => (Array.isArray(q) ? q : q.p)
       route.forEach((q, n) =>
-        k.push([kOf(i - 1) + 0.22 + (0.66 * n) / route.length, posOf(q), Array.isArray(q) ? ahead(q, posOf(pts[n + 1])) : q.look, true]),
+        k.push([kOf(i - 1) + 0.22 + (0.66 * n) / route.length, posOf(q), Array.isArray(q) ? (Array.isArray(pts[n + 1]) ? ahead(q, posOf(pts[n + 1])) : towards(q, (pts[n + 1] as Shot).look)) : q.look, true]),
       )
     }
     k.push([kOf(i), pos, look])

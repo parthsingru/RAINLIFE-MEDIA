@@ -59,7 +59,8 @@ export const WORK_CATEGORIES = [
  * One full-screen frame of an IP. `src` is a file inside public/img/ips/<slug>/.
  * Images (.webp/.jpg) and muted looping clips (.mp4, with a `poster`) both work.
  */
-export type IpMedia = { src: string; alt: string; poster?: string }
+/** a file in the IP's own folder, or a path from the site's root (`img/...`) for one kept elsewhere; `fit: 'contain'` shows a tall clip whole */
+export type IpMedia = { src: string; alt: string; poster?: string; fit?: 'contain' }
 
 /**
  * RAINLIFE MEDIA's own properties. Every entry in `media` becomes a scroll
@@ -94,7 +95,14 @@ export const IPS: IP[] = [
     handle: 'winteryardfestival',
     logo: 'logo.webp',
     tones: ['#c0161f', '#f1dfc0'],
-    media: [],
+    media: [
+      {
+        src: 'img/ideas/winteryard-santa.mp4',
+        poster: 'img/ideas/winteryard-santa-poster.webp',
+        alt: 'Winter Yard Festival teaser: Santa is coming to Nagpur, 26 and 27 December',
+        fit: 'contain',
+      },
+    ],
   },
   {
     slug: 'rainlife-studios',
@@ -107,7 +115,7 @@ export const IPS: IP[] = [
 ]
 
 export const igUrl = (handle: string) => `https://www.instagram.com/${handle}/`
-export const ipImage = (ip: IP, file: string) => `${import.meta.env.BASE_URL}img/ips/${ip.slug}/${file}`
+export const ipImage = (ip: IP, file: string) => (file.startsWith('img/') ? `${import.meta.env.BASE_URL}${file}` : `${import.meta.env.BASE_URL}img/ips/${ip.slug}/${file}`)
 
 export const APPROACH = [
   {

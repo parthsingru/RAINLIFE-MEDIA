@@ -612,7 +612,7 @@ export function buildHq(
     box(0.08, dh, 0.36, M.strip, [-dw / 2 - 0.06, dh / 2, z], 0, g)
     box(0.08, dh, 0.36, M.strip, [dw / 2 + 0.06, dh / 2, z], 0, g)
   }
-  const room = (i: number, accent: string) => {
+  const room = (i: number, accent: string, am: THREE.Material = accentMat[accent]) => {
     const h = HEIGHT[i]
     const t = zTop(i)
     const b = zBot(i)
@@ -646,8 +646,8 @@ export function buildHq(
     // ceiling: two long light lines and a recessed accent cove along each wall
     for (const x of [-3, 3]) box(0.14, 0.05, D - 2, M.strip, [x, h - 0.03, m])
     for (const s of [-1, 1]) {
-      box(0.06, 0.06, D - 0.4, accentMat[accent], [s * (W - 0.05), h - 0.35, m])
-      if (s === SIDE(i)) box(0.05, 0.05, D - 0.4, accentMat[accent], [s * (W - 0.05), 0.06, m]) // floor skirting light
+      box(0.06, 0.06, D - 0.4, am, [s * (W - 0.05), h - 0.35, m])
+      if (s === SIDE(i)) box(0.05, 0.05, D - 0.4, am, [s * (W - 0.05), 0.06, m]) // floor skirting light
     }
     // wide wall panels with deep seams on both sides (wide enough never to shimmer)
     for (const s of [-1, 1])
@@ -888,13 +888,8 @@ export function buildHq(
         wash(CYAN, 6, 5, [x, y, z - 0.3], 0, 0.12)
       }
     }
-    // hexagon felt acoustic tiles and frames on the opposite wall
-    for (let r = 0; r < 3; r++)
-      for (let c = 0; c < 6; c++) {
-        const hx = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 6), r === 1 && c % 2 ? M.cyan : M.felt)
-        hx.rotation.z = Math.PI / 2
-        place(hx, [-s * (W - 0.06), 2.2 + r * 0.95, t - 9.5 - c * 1.0 - (r % 2) * 0.5], 0)
-      }
+    // frames on the opposite wall; the wall behind the hologram is left plain, so the
+    // projected words read clean
     framed(null, 1.4, 1.8, [-s * (W - 0.12), 2.5, t - 4], s * Math.PI / 2)
     framed(null, 1.4, 1.8, [-s * (W - 0.12), 2.5, t - 16], s * Math.PI / 2)
     plant([-s * 6.9, 0, t - 1.4], 1.3)
@@ -904,7 +899,7 @@ export function buildHq(
   /* ================================================================ 3 screening room (Work) */
   if (rooms >= 3) {
     const i = 3
-    room(i, VIOLET)
+    room(i, LIME)
     const t = zTop(i)
     const s = SIDE(i)
     // the big screen the seats face: the work is shown on it (the panel is the page's own words)
@@ -916,19 +911,19 @@ export function buildHq(
         const sw = w + 0.5
         const sh = h + 0.5
         box(0.16, sh, sw, std('#040406', 0.5, 0.2), [x + 0.2, y, z])
-        for (const dy of [-1, 1]) box(0.06, 0.05, sw, M.violet, [x + 0.1, y + (dy * sh) / 2, z])
-        for (const dz of [-1, 1]) box(0.06, sh, 0.05, M.violet, [x + 0.1, y, z + (dz * sw) / 2])
+        for (const dy of [-1, 1]) box(0.06, 0.05, sw, M.lime, [x + 0.1, y + (dy * sh) / 2, z])
+        for (const dz of [-1, 1]) box(0.06, sh, 0.05, M.lime, [x + 0.1, y, z + (dz * sw) / 2])
         // a low stage under it
         box(1.4, 0.3, sw + 0.6, M.dark, [x - 0.2, 0.15, z])
-        box(0.05, 0.04, sw + 0.6, M.violet, [x - 0.92, 0.3, z])
+        box(0.05, 0.04, sw + 0.6, M.lime, [x - 0.92, 0.3, z])
       }
     }
-    wash(VIOLET, 12, 6, [s * (W - 0.4), 3, t - 9.5], -s * Math.PI / 2, 0.2)
+    wash(LIME, 12, 6, [s * (W - 0.4), 3, t - 9.5], -s * Math.PI / 2, 0.2)
     // three rising rows of seats facing it
     for (let r = 0; r < 3; r++) {
       const x = -s * (3.2 + r * 1.5)
       box(1.5, 0.3 * r + 0.02, 10, M.dark, [x, 0.15 * r, t - 9.5])
-      box(0.05, 0.05, 9.6, M.violet, [x + s * 0.76, 0.3 * r + 0.02, t - 9.5])
+      box(0.05, 0.05, 9.6, M.lime, [x + s * 0.76, 0.3 * r + 0.02, t - 9.5])
       for (let n = 0; n < 6; n++) {
         const z = t - 5.4 - n * 1.65
         const g = new THREE.Group()
@@ -947,10 +942,47 @@ export function buildHq(
   /* ================================================================ 4 IP hall (IPs) */
   if (rooms >= 4) {
     const i = 4
-    room(i, PINK)
+    // the room's LED lines run through every colour of the IPs in it (their logos' tones),
+    // a slow wave travelling along them: no step, no flicker
+    const ipCols = IPS.flatMap((ip) => ip.tones)
+      .map((c) => new THREE.Color(c))
+      .filter((c) => Math.max(c.r, c.g, c.b) > 0.5)
+    const ipLed = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uC: { value: ipCols } },
+      vertexShader: /* glsl */ `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: /* glsl */ `
+        #define N ${ipCols.length}
+        uniform vec3 uC[N]; uniform float uTime; varying vec3 vW;
+        void main(){
+          float u = fract((vW.x + vW.z) * 0.045 + vW.y * 0.08 - uTime * 0.035) * float(N);
+          int a = int(floor(u));
+          vec3 c = mix(uC[a], uC[(a + 1) % N], smoothstep(0.0, 1.0, fract(u)));
+          gl_FragColor = vec4(c * 1.15, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    })
+    dynamic.push({ tick: (tt) => (ipLed.uniforms.uTime.value = tt) })
+    room(i, PINK, ipLed)
     const t = zTop(i)
     const s = SIDE(i)
-    sign(['Our IPs'], 2.6, [s * (W - 0.1), 4.6, t - 9.5], -s * Math.PI / 2, { size: 130, weight: 800, sub: 'Built in-house', subColor: PINK }, 1.2)
+    // the title over the holograms, on the wall behind them: a dark fascia, the words big
+    // across it, the IPs' colour wave along its top and bottom edges
+    {
+      const zc = t - 9.2
+      const nx = -s // into the room
+      const wx = (d: number) => s * W + nx * d
+      // high on the wall, so the IPs' panels (as they open over the holograms) never cover it
+      const fy = 4.92
+      box(0.06, 1.3, 10.4, std('#08090b', 0.85, 0), [wx(0.08), fy, zc])
+      box(0.04, 0.05, 10.4, ipLed, [wx(0.12), fy - 0.65, zc])
+      sign(['Our IPs'], 4.9, [wx(0.13), fy + 0.02, zc], -s * Math.PI / 2, { size: 230, weight: 800, align: 'center', w: 1400 }, 1.35)
+      // a kicker either side of it, in the signage face
+      const kick = (words: string, dz: number) =>
+        sign([words], 2.3, [wx(0.13), fy + 0.02, zc + dz], -s * Math.PI / 2, { size: 64, weight: 600, align: 'center', w: 1100, upper: true, track: 12, color: PINK }, 1.1)
+      kick('Built in-house', -s * 3.9)
+      kick(`${IPS.length} originals`, s * 3.9)
+      wash(PINK, 11, 2.6, [wx(0.1), fy, zc], -s * Math.PI / 2, 0.08)
+    }
     // each IP's hologram on its pedestal: the IP's content is inside it (the page's own panel, shown on hover)
     IPS.forEach((ip, n) => {
       const P = PANELS[panelIndex(`ip-${n}`)]
@@ -1024,12 +1056,19 @@ export function buildHq(
     dyn.add(city)
     const ev = EVENTS[0]
     if (ev) {
-      const d0 = new Date(ev.start)
-      const d1 = new Date(new Date(ev.end).getTime() - 1)
-      const mon = d0.toLocaleString('en-GB', { month: 'short', timeZone: 'Asia/Kolkata' })
-      const days = `${d0.toLocaleString('en-GB', { day: 'numeric', timeZone: 'Asia/Kolkata' })} & ${d1.toLocaleString('en-GB', { day: 'numeric', timeZone: 'Asia/Kolkata' })} ${mon}`
-      const card = text([ev.name], { size: 100, weight: 800, sub: `${ev.city} · ${days}`, subColor: WARM, w: 1800 })
-      holo(card.t, 2.8, 2.8 / card.aspect, [cx, 1.3, cz], WARM, { ry: -s * 0.45, mix: 0.12, puck: false, k: 1.3 })
+      // the "Save the date" panel (the page's own words) stands over the table as its
+      // hologram: a soft cone of warm light rises to it from the table top
+      const coneMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: { c: { value: new THREE.Color(WARM) } },
+        vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: /* glsl */ `uniform vec3 c; varying vec2 vUv; void main(){ float a = (1.0 - vUv.y) * 0.06; gl_FragColor = vec4(c * a * 1.6, a); }`,
+      })
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.75, 0.5, 48, 1, true), coneMat)
+      place(cone, [cx, 1.25, cz], 0, dyn)
       // a pin over the city
       const pin = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 16), M.warm)
       pin.rotation.x = Math.PI
@@ -1037,18 +1076,114 @@ export function buildHq(
       dynamic.push({ tick: (tt) => ((pin.position.y = 1.75 + Math.sin(tt * 1.4) * 0.06), (city.rotation.y = tt * 0.05)) })
     }
     if (wyPoster) framed(imgTex(wyPoster, 0, 0, 0, 0, 900), 2.2, (2.2 * wyPoster.naturalHeight) / wyPoster.naturalWidth, [s * (W - 0.12), 2.9, t - 9], -s * Math.PI / 2)
-    // a calendar wall: twelve months, December lit
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    months.forEach((mo, n) => {
-      const col = n % 4
-      const row = Math.floor(n / 4)
-      const on = mo === 'Dec'
-      const t2 = text([mo], { size: 150, weight: 700, color: on ? '#0b0b0b' : 'rgba(245,244,239,0.55)', align: 'center', w: 512 })
-      const tile = box(0.9, 0.7, 0.05, on ? M.warm : M.panel, [-s * (W - 0.1), 3.4 - row * 0.85, t - 6.8 - col * 1.05], s * Math.PI / 2)
-      tile.userData.keep = true
-      shown(t2.t, 0.6, 0.6 / t2.aspect, [-s * (W - 0.14), 3.4 - row * 0.85, t - 6.8 - col * 1.05], s * Math.PI / 2, on ? 1 : 0.9)
-    })
-    sign(['Events'], 2.4, [-s * (W - 0.12), 4.5, t - 8.4], s * Math.PI / 2, { size: 120, weight: 800, sub: 'Where to find us', subColor: WARM }, 1.1)
+    // the calendar wall: one lit board. The year down the left with the event's month lit,
+    // that month large on the right with the event's days filled in, its name under the
+    // year; a soft warm glow breathes over the lit days (all of it from the site's events)
+    if (ev) {
+      const TZ = 'Asia/Kolkata'
+      const part = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, ...o }).format(d)
+      const d0 = new Date(ev.start)
+      const d1 = new Date(new Date(ev.end).getTime() - 1)
+      const year = +part(d0, { year: 'numeric' })
+      const mon = +part(d0, { month: 'numeric' }) // 1–12
+      const first = +part(d0, { day: 'numeric' })
+      const last = part(d1, { month: 'numeric' }) === String(mon) ? +part(d1, { day: 'numeric' }) : new Date(Date.UTC(year, mon, 0)).getUTCDate()
+      const nDays = new Date(Date.UTC(year, mon, 0)).getUTCDate()
+      const lead = (new Date(Date.UTC(year, mon - 1, 1)).getUTCDay() + 6) % 7 // Monday first
+      const CW = 2048
+      const CH = 1024
+      const cell = { x0: 1040, y0: 300, w: 134, h: 104 }
+      const lit: [number, number][] = []
+      const board = tex(CW, CH, (g) => {
+        const L = g as CanvasRenderingContext2D & { letterSpacing: string }
+        g.fillStyle = '#0b0c10'
+        g.fillRect(0, 0, CW, CH)
+        g.textBaseline = 'alphabetic'
+        // the year, and its months
+        L.letterSpacing = '10px'
+        g.font = `600 34px ${FONT}`
+        g.fillStyle = WARM
+        g.fillText('CALENDAR', 80, 120)
+        L.letterSpacing = '0px'
+        g.font = `800 150px ${FONT}`
+        g.fillStyle = PAPER
+        g.fillText(String(year), 72, 260)
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+        months.forEach((m, n) => {
+          const x = 80 + (n % 3) * 262
+          const y = 320 + Math.floor(n / 3) * 112
+          const on = n + 1 === mon
+          g.fillStyle = on ? WARM : 'rgba(255,255,255,0.04)'
+          g.fillRect(x, y, 240, 92)
+          if (!on) {
+            g.strokeStyle = 'rgba(245,244,239,0.16)'
+            g.lineWidth = 2
+            g.strokeRect(x + 1, y + 1, 238, 90)
+          }
+          g.font = `700 46px ${FONT}`
+          g.textAlign = 'center'
+          g.fillStyle = on ? '#0b0b0b' : 'rgba(245,244,239,0.6)'
+          g.fillText(m, x + 120, y + 62)
+          g.textAlign = 'left'
+        })
+        // the event, under the year
+        g.font = `800 58px ${FONT}`
+        g.fillStyle = PAPER
+        g.fillText(ev.name, 80, 860)
+        g.font = `500 38px ${FONT}`
+        g.fillStyle = 'rgba(245,244,239,0.6)'
+        g.fillText(`${ev.venue ? ev.venue + ', ' : ''}${ev.city}`, 80, 920)
+        // a divider
+        g.fillStyle = 'rgba(255,154,74,0.35)'
+        g.fillRect(940, 80, 3, CH - 160)
+        // the month, large
+        L.letterSpacing = '10px'
+        g.font = `600 34px ${FONT}`
+        g.fillStyle = WARM
+        g.fillText('SAVE THE DATE', cell.x0, 120)
+        L.letterSpacing = '0px'
+        g.font = `800 104px ${FONT}`
+        g.fillStyle = PAPER
+        g.fillText(part(d0, { month: 'long' }), cell.x0, 230)
+        g.font = `600 32px ${FONT}`
+        g.textAlign = 'center'
+        ;['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach((d, n) => {
+          g.fillStyle = n > 4 ? 'rgba(255,154,74,0.75)' : 'rgba(245,244,239,0.45)'
+          g.fillText(d, cell.x0 + n * cell.w + cell.w / 2, cell.y0 - 18)
+        })
+        for (let d = 1; d <= nDays; d++) {
+          const k = lead + d - 1
+          const cxp = cell.x0 + (k % 7) * cell.w
+          const cyp = cell.y0 + Math.floor(k / 7) * cell.h
+          const on = d >= first && d <= last
+          if (on) {
+            g.fillStyle = WARM
+            g.fillRect(cxp + 8, cyp + 8, cell.w - 16, cell.h - 16)
+            lit.push([cxp + cell.w / 2, cyp + cell.h / 2])
+          }
+          g.font = `${on ? 800 : 600} 44px ${FONT}`
+          g.fillStyle = on ? '#0b0b0b' : k % 7 > 4 ? 'rgba(245,244,239,0.42)' : 'rgba(245,244,239,0.78)'
+          g.fillText(String(d), cxp + cell.w / 2, cyp + cell.h / 2 + 15)
+        }
+        g.textAlign = 'left'
+      })
+      const bw = 6.0
+      const bh = bw / 2
+      const gB = new THREE.Group()
+      gB.position.set(-s * (W - 0.12), 2.45, t - 8.4)
+      gB.rotation.y = s * Math.PI / 2
+      gB.userData.keep = true
+      dyn.add(gB)
+      rbox(bw + 0.3, bh + 0.3, 0.08, 0.04, M.dark, [0, 0, -0.03], 0, gB)
+      for (const dy of [-1, 1]) box(bw + 0.3, 0.035, 0.1, M.warm, [0, (dy * (bh + 0.3)) / 2, 0], 0, gB)
+      plane(bw, bh, new THREE.MeshBasicMaterial({ map: board, color: new THREE.Color(0.86, 0.86, 0.86), toneMapped: false }), [0, 0, 0.02], 0, gB)
+      // a breathing glow over the lit days
+      const haloMat = new THREE.MeshBasicMaterial({ map: glowTex, color: new THREE.Color(WARM), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
+      for (const [px, py] of lit) plane(0.75, 0.6, haloMat, [(px / CW - 0.5) * bw, (0.5 - py / CH) * bh, 0.04], 0, gB)
+      dynamic.push({ tick: (tt) => (haloMat.opacity = 0.35 + 0.25 * Math.sin(tt * 1.1)) })
+      wash(WARM, 9, 5, [-s * (W - 0.14), 2.45, t - 8.4], s * Math.PI / 2, 0.08)
+    }
+    sign(['Events'], 2.4, [-s * (W - 0.12), 4.55, t - 8.4], s * Math.PI / 2, { size: 120, weight: 800, sub: 'Where to find us', subColor: WARM }, 1.1)
     for (let n = 0; n < 4; n++) chair([s * 2.8 + Math.cos(n * 1.57) * 2.6, 0, cz + Math.sin(n * 1.57) * 2.6], -n * 1.57 - Math.PI / 2)
     plant([-s * 6.8, 0, t - 1.4], 1.3)
     plant([-s * 6.8, 0, t - 16.8], 1.3)
@@ -1111,15 +1246,83 @@ export function buildHq(
       const bw = 3.1
       const bh = 2.5
       const face = std('#0b0d10', 0.92, 0) // matte: no lamp shines back off it
+      const limeC = new THREE.Color(LIME)
+      /** a line icon for each step, drawn in lime (Understand, Strategise, Create, Execute, Impact) */
+      const icon = (n: number) =>
+        tex(256, 256, (g) => {
+          g.strokeStyle = LIME
+          g.fillStyle = LIME
+          g.lineWidth = 12
+          g.lineCap = 'round'
+          g.lineJoin = 'round'
+          g.beginPath()
+          g.arc(128, 128, 116, 0, Math.PI * 2)
+          g.globalAlpha = 0.35
+          g.stroke()
+          g.globalAlpha = 1
+          g.beginPath()
+          if (n === 0) {
+            // listening: a speech bubble with a question in it
+            g.roundRect(56, 62, 144, 104, 24)
+            g.moveTo(98, 166)
+            g.lineTo(86, 198)
+            g.lineTo(124, 166)
+            g.stroke()
+            g.font = `800 80px ${FONT}`
+            g.textAlign = 'center'
+            g.textBaseline = 'middle'
+            g.fillText('?', 128, 116)
+          } else if (n === 1) {
+            // strategy: a target
+            for (const r of [70, 42]) {
+              g.moveTo(128 + r, 128)
+              g.arc(128, 128, r, 0, Math.PI * 2)
+            }
+            g.stroke()
+            g.beginPath()
+            g.arc(128, 128, 12, 0, Math.PI * 2)
+            g.fill()
+          } else if (n === 2) {
+            // creation: a four-point spark
+            g.moveTo(128, 46)
+            g.quadraticCurveTo(140, 116, 210, 128)
+            g.quadraticCurveTo(140, 140, 128, 210)
+            g.quadraticCurveTo(116, 140, 46, 128)
+            g.quadraticCurveTo(116, 116, 128, 46)
+            g.stroke()
+          } else if (n === 3) {
+            // execution: play
+            g.moveTo(102, 74)
+            g.lineTo(186, 128)
+            g.lineTo(102, 182)
+            g.closePath()
+            g.stroke()
+          } else {
+            // impact: rising bars and an arrow up
+            ;[0, 1, 2].forEach((b) => g.rect(66 + b * 46, 178 - (b + 1) * 30, 28, (b + 1) * 30))
+            g.stroke()
+            g.beginPath()
+            g.moveTo(70, 104)
+            g.lineTo(186, 58)
+            g.moveTo(150, 54)
+            g.lineTo(186, 58)
+            g.lineTo(176, 92)
+            g.stroke()
+          }
+        })
+      const fx: { mats: THREE.MeshBasicMaterial[]; wash: THREE.MeshBasicMaterial; ic: THREE.Object3D; z: number }[] = []
       APPROACH.forEach((st, n) => {
         const z = B.z0 + n * B.dz
-        wash(LIME, bw + 1.6, bh + 1.4, [wx(0.18), B.y, z], ry, 0.08)
+        const halo = wash(LIME, bw + 1.6, bh + 1.4, [wx(0.18), B.y, z], ry, 0.08).material as THREE.MeshBasicMaterial
+        const lit = emit(LIME, 1.05) // this board's own lights, so the pulse can wake it alone
         const g = new THREE.Group()
         rbox(bw, bh, 0.07, 0.03, face, [0, 0, 0], 0, g)
-        box(bw + 0.02, 0.05, 0.08, M.lime, [0, bh / 2, 0.005], 0, g) // the top rule
-        box(0.035, bh - 0.3, 0.075, M.lime, [-bw / 2 + 0.02, -0.15, 0.005], 0, g) // the lit edge
-        const big = text([st.no], { size: 300, weight: 800, color: 'rgba(185,243,106,0.2)', w: 700, align: 'right' })
-        glyphs(big.t, 1.1, 1.1 / big.aspect, [bw / 2 - 0.65, bh / 2 - 0.55, 0.045], g, 1)
+        box(bw + 0.02, 0.05, 0.08, lit, [0, bh / 2, 0.005], 0, g) // the top rule
+        box(0.035, bh - 0.3, 0.075, lit, [-bw / 2 + 0.02, -0.15, 0.005], 0, g) // the lit edge
+        const big = text([st.no], { size: 300, weight: 800, color: 'rgba(185,243,106,0.16)', w: 700, align: 'right' })
+        glyphs(big.t, 1.0, 1.0 / big.aspect, [bw / 2 - 0.6, -bh / 2 + 0.42, 0.045], g, 1)
+        const ic = glyphs(icon(n), 0.62, 0.62, [bw / 2 - 0.52, bh / 2 - 0.5, 0.05], g, 1)
+        fx.push({ mats: [lit], wash: halo, ic, z })
         const tt = text([st.title], { size: 140, weight: 800, sub: `Step ${st.no}`, subColor: LIME, w: 1400 })
         glyphs(tt.t, 2.7, 2.7 / tt.aspect, [0.06, 0.4, 0.045], g, 1.1)
         const words = st.text.split(' ')
@@ -1139,7 +1342,9 @@ export function buildHq(
         g.userData.keep = true
         dyn.add(g) // the glyphs are additive: not merged
         // the flow line's node under this board
-        box(0.05, 0.16, 0.16, M.lime, [B.x, B.y - bh / 2 - 0.35, z]).userData.keep = true
+        const node = box(0.05, 0.16, 0.16, emit(LIME, 1.05), [B.x, B.y - bh / 2 - 0.35, z])
+        node.userData.keep = true
+        fx[n].mats.push(node.material as THREE.MeshBasicMaterial)
         // and a chevron on to the next
         if (n < APPROACH.length - 1) {
           for (const e of [-1, 1]) {
@@ -1160,6 +1365,41 @@ export function buildHq(
       }
       const zEnd = B.z0 + (APPROACH.length - 1) * B.dz
       box(0.03, 0.025, B.z0 - zEnd, M.lime, [B.x - nx * 0.02, B.y - bh / 2 - 0.35, (B.z0 + zEnd) / 2]).userData.keep = true
+      // a pulse of light runs along the flow line from step to step; each board wakes as it
+      // passes (its rule, edge and node brighten, its halo swells, its icon lifts), then
+      // settles. One slow pass, a rest, again: soft, never a flash
+      {
+        const ly = B.y - bh / 2 - 0.35
+        const pulse = new THREE.Group()
+        pulse.userData.keep = true
+        dyn.add(pulse)
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), emit(LIME, 2.2))
+        const glowM = new THREE.MeshBasicMaterial({ map: glowTex, color: limeC.clone(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), glowM)
+        glow.rotation.y = ry
+        pulse.add(core, glow)
+        const RUN = 8
+        const CYCLE = 10.5
+        dynamic.push({
+          tick: (tt) => {
+            const c = tt % CYCLE
+            const u = Math.min(1, c / RUN)
+            const e = u * u * (3 - 2 * u)
+            const zp = B.z0 + e * (zEnd - B.z0)
+            const on = Math.min(1, c * 2) * (c < RUN ? 1 : Math.max(0, 1 - (c - RUN) * 1.5))
+            pulse.position.set(B.x - nx * 0.06, ly, zp)
+            pulse.scale.setScalar(0.4 + 0.6 * on)
+            glowM.opacity = on
+            fx.forEach((f) => {
+              const d = (zp - f.z) / 1.6
+              const k = 1 + 1.2 * Math.exp(-d * d) * on
+              f.mats.forEach((m) => m.color.copy(limeC).multiplyScalar(1.05 * k))
+              f.wash.color.copy(limeC).multiplyScalar(0.08 * (1 + 1.6 * (k - 1)))
+              f.ic.scale.setScalar(1 + 0.12 * (k - 1))
+            })
+          },
+        })
+      }
     }
     // the idea core: a wireframe form turning slowly over a holo table
     const cx = -s * 4.6
@@ -1182,6 +1422,48 @@ export function buildHq(
       core.add(rr)
     }
     wash(CYAN, 4, 4, [cx, 2.1, cz], 0, 0.12).lookAt(0, 2.1, cz + 10)
+    const sparkMat = new THREE.PointsMaterial({ map: glowTex, size: 0.09, color: new THREE.Color(LIME).multiplyScalar(1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })
+    const orbitG = new THREE.BufferGeometry()
+    {
+      const r = rng(77)
+      const pts: number[] = []
+      for (let n = 0; n < 70; n++) {
+        const a = r() * Math.PI * 2
+        const rr = 1.25 + r() * 0.35
+        pts.push(Math.cos(a) * rr, (r() - 0.5) * 0.5, Math.sin(a) * rr)
+      }
+      orbitG.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
+    }
+    const orbit = new THREE.Points(orbitG, sparkMat)
+    orbit.position.set(cx, 2.1, cz)
+    dyn.add(orbit)
+    const RISE = 24
+    const riseG = new THREE.BufferGeometry()
+    const riseP = new Float32Array(RISE * 3)
+    const riseSeed: number[] = []
+    {
+      const r = rng(78)
+      for (let n = 0; n < RISE; n++) riseSeed.push(r() * Math.PI * 2, r() * 0.9, r())
+    }
+    riseG.setAttribute('position', new THREE.BufferAttribute(riseP, 3))
+    const rise = new THREE.Points(riseG, new THREE.PointsMaterial({ map: glowTex, size: 0.07, color: new THREE.Color(CYAN).multiplyScalar(1.3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }))
+    rise.position.set(cx, 0.95, cz)
+    rise.frustumCulled = false
+    dyn.add(rise)
+    dynamic.push({
+      tick: (tt) => {
+        orbit.rotation.y = -tt * 0.3
+        orbit.rotation.z = Math.sin(tt * 0.2) * 0.15
+        for (let n = 0; n < RISE; n++) {
+          const [a, rr, ph] = [riseSeed[n * 3], riseSeed[n * 3 + 1], riseSeed[n * 3 + 2]]
+          const f = (tt * 0.12 + ph) % 1
+          riseP[n * 3] = Math.cos(a + f * 2) * rr
+          riseP[n * 3 + 1] = f * 2.2
+          riseP[n * 3 + 2] = Math.sin(a + f * 2) * rr
+        }
+        riseG.attributes.position.needsUpdate = true
+      },
+    })
     dynamic.push({
       tick: (tt) => {
         core.rotation.y = tt * 0.22
@@ -1209,10 +1491,11 @@ export function buildHq(
     rbox(5.4, 3.0, 0.12, 0.08, M.dark, [0, 3.7, b + 0.25])
     if (logoT) shown(logoT, 4.6, (4.6 * 135) / 402, [0, 3.95, b + 0.33], 0, 1.5)
     sign(['@rainlifemedia'], 2.2, [0, 2.75, b + 0.34], 0, { size: 100, weight: 600, align: 'center', color: LIME }, 1)
-    const portal = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.07, 12, 128), M.lime)
-    place(portal, [0, 3.7, b + 0.5], 0, dyn)
-    const portal2 = new THREE.Mesh(new THREE.TorusGeometry(3.45, 0.035, 12, 128), M.strip)
-    place(portal2, [0, 3.7, b + 0.55], 0, dyn)
+    // the rings clear the ceiling (7 m) with room to spare: their tops stand at about 6.6 m
+    const portal = new THREE.Mesh(new THREE.TorusGeometry(2.95, 0.07, 12, 128), M.lime)
+    place(portal, [0, 3.62, b + 0.5], 0, dyn)
+    const portal2 = new THREE.Mesh(new THREE.TorusGeometry(3.1, 0.035, 12, 128), M.strip)
+    place(portal2, [0, 3.62, b + 0.55], 0, dyn)
     wash(LIME, 16, 10, [0, 3.7, b + 0.35], 0, 0.14)
     dynamic.push({ tick: (tt) => ((portal.rotation.z = tt * 0.05), (portal2.rotation.z = -tt * 0.03)) })
     for (const s of [-1, 1]) {
@@ -1581,7 +1864,7 @@ export function buildHq(
     // the forecourt under the band, the lobby glowing through the glass, a soft warm fill on the left pier
     [{ p: [0, 6.4, 5], c: '#fff1dc', i: 55 }, { p: [0, 5.6, -5], c: '#ffe6c4', i: 95 }, { p: [-10, 2.6, 3.5], c: '#ffe2bf', i: 6 }],
   ]
-  const ACC = ['', LIME, CYAN, VIOLET, PINK, WARM, CYAN, LIME]
+  const ACC = ['', LIME, CYAN, LIME, PINK, WARM, CYAN, LIME]
   for (let i = 1; i <= 7; i++) {
     const s = SIDE(i)
     ROOM_LIGHTS.push([
@@ -2117,6 +2400,12 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     if (import.meta.env.DEV) Object.assign(window, { __hq: { frame, scene, camera } }) // dev-only inspection hook
     const kk = Math.max(0, k)
     hqPose(kk, cp, cl)
+    // dev only: window.__hqCam = [[x, y, z], [lx, ly, lz]] places the camera anywhere, for checking views
+    const dc = import.meta.env.DEV ? (window as unknown as { __hqCam?: number[][] }).__hqCam : undefined
+    if (dc) {
+      cp.set(dc[0][0], dc[0][1], dc[0][2])
+      cl.set(dc[1][0], dc[1][1], dc[1][2])
+    }
     // up on the roof the world opens out: the sky, the city and the show far off; inside,
     // the rooms keep their close haze and the camera its short range
     const o = Math.min(1, Math.max(0, (cp.y - 5.2) / 2.5))
