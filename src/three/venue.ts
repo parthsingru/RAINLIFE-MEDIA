@@ -351,11 +351,43 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       box(1.2, 0.05, 0.05, glow(LIME, 1.4), sx * 5.0, 6.95, z)
     }
   }
-  // queue line: chrome stanchions with glowing ropes along the left of the walkway
-  for (let z = 57; z >= 25; z -= 2) {
-    box(0.06, 1.0, 0.06, metal, -1.75, 0.5, z)
-    box(0.16, 0.04, 0.16, metal, -1.75, 0.02, z)
-    if (z > 25) box(0.045, 0.045, 2, glow(LIME, 0.6), -1.75, 0.92, z - 1)
+  // the red carpet: from the far end of the plaza, past the box office, through the gate and
+  // down the tunnel to the arena, brass-edged and softly lit so it reads at night
+  {
+    const z0 = 2.2
+    const z1 = 63
+    const cw = 3.2
+    const zc = (z0 + z1) / 2
+    const carpet = new THREE.MeshStandardMaterial({ color: 0x8c111b, emissive: 0x2a0306, roughness: 0.95, metalness: 0 })
+    const brass = new THREE.MeshStandardMaterial({ color: 0xb8955c, emissive: 0x1c140a, metalness: 0.9, roughness: 0.3 })
+    box(cw, 0.016, z1 - z0, carpet, 0, 0.008, zc)
+    for (const sx of [-1, 1]) box(0.07, 0.02, z1 - z0, brass, sx * (cw / 2 + 0.03), 0.01, zc)
+    // a warm glow down its length
+    const pool = new THREE.Mesh(
+      new THREE.PlaneGeometry(cw + 2.4, z1 - z0),
+      new THREE.MeshBasicMaterial({ map: halo, color: new THREE.Color(0.32, 0.12, 0.1), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    )
+    pool.rotation.x = -Math.PI / 2
+    pool.position.set(0, 0.03, zc)
+    scene.add(pool)
+
+    // the queue line along its left: brass stanchions, red velvet ropes hanging between them
+    const velvet = new THREE.MeshStandardMaterial({ color: 0x6a0c16, emissive: 0x1a0205, roughness: 0.85 })
+    const posts: number[] = []
+    for (let z = 57; z >= 25; z -= 2) posts.push(z)
+    const x = -(cw / 2 + 0.35)
+    for (const z of posts) {
+      box(0.05, 0.94, 0.05, brass, x, 0.49, z)
+      box(0.3, 0.04, 0.3, brass, x, 0.02, z)
+      box(0.09, 0.09, 0.09, brass, x, 0.98, z)
+    }
+    for (let n = 0; n < posts.length - 1; n++) {
+      const a = new THREE.Vector3(x, 0.92, posts[n] - 0.05)
+      const b = new THREE.Vector3(x, 0.92, posts[n + 1] + 0.05)
+      const mid = a.clone().lerp(b, 0.5)
+      mid.y -= 0.3
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 14, 0.024, 6, false), velvet))
+    }
   }
 
   /* ------------------------------------------------------------ box office */
