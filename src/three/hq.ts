@@ -1060,8 +1060,60 @@ export function buildHq(
     room(i, CYAN)
     const t = zTop(i)
     const s = SIDE(i)
-    // the feature wall: the five step boards went on to the brand room; frames wait for the work
-    for (const dz of [-3.4, -9, -14.6]) framed(null, 1.5, 1.9, [s * (W - 0.12), 2.6, t + dz], -s * Math.PI / 2)
+    // the feature wall is the approach's: the five steps, in order, on edge-lit boards hung
+    // on the wall, each with a soft halo behind it and its number large and faint in the corner;
+    // a lit line runs under them from step to step, chevrons pointing on (the page's copy of
+    // them stays unseen, for screen readers)
+    {
+      const B = APPROACH_BOARDS
+      const ry = -s * Math.PI / 2 // facing into the room
+      const nx = -s // the wall's normal, into the room
+      const bw = 3.1
+      const bh = 2.5
+      const face = std('#0b0d10', 0.4, 0.2)
+      APPROACH.forEach((st, n) => {
+        const z = B.z0 + n * B.dz
+        wash(LIME, bw + 1.6, bh + 1.4, [B.x - nx * 0.05, B.y, z], ry, 0.09)
+        const g = new THREE.Group()
+        rbox(bw, bh, 0.07, 0.03, face, [0, 0, 0], 0, g)
+        box(bw + 0.02, 0.05, 0.08, M.lime, [0, bh / 2, 0.005], 0, g) // the top rule
+        box(0.035, bh - 0.3, 0.075, M.lime, [-bw / 2 + 0.02, -0.15, 0.005], 0, g) // the lit edge
+        const big = text([st.no], { size: 300, weight: 800, color: 'rgba(185,243,106,0.17)', w: 700, align: 'right' })
+        glyphs(big.t, 1.1, 1.1 / big.aspect, [bw / 2 - 0.65, bh / 2 - 0.55, 0.045], g, 1)
+        const tt = text([st.title], { size: 130, weight: 800, sub: `Step ${st.no}`, subColor: LIME, w: 1400 })
+        glyphs(tt.t, 2.65, 2.65 / tt.aspect, [0.05, 0.42, 0.045], g, 1.1)
+        const words = st.text.split(' ')
+        const lines: string[] = []
+        let cur = ''
+        for (const w of words) {
+          if ((cur + ' ' + w).length > 34) {
+            lines.push(cur)
+            cur = w
+          } else cur = cur ? cur + ' ' + w : w
+        }
+        if (cur) lines.push(cur)
+        const body = text(lines, { size: 54, weight: 500, color: 'rgba(245,244,239,0.84)', w: 1400 })
+        glyphs(body.t, 2.65, 2.65 / body.aspect, [0.05, -0.5, 0.045], g, 1)
+        g.position.set(B.x, B.y, z)
+        g.rotation.y = ry
+        g.userData.keep = true
+        dyn.add(g) // the glyphs are additive: not merged
+        // the flow line's node under this board
+        box(0.05, 0.16, 0.16, M.lime, [B.x, B.y - bh / 2 - 0.35, z]).userData.keep = true
+        // and a chevron on to the next
+        if (n < APPROACH.length - 1) {
+          for (const e of [-1, 1]) {
+            const c = box(0.04, 0.035, 0.24, M.lime, [B.x, B.y - bh / 2 - 0.35 + e * 0.065, z + B.dz / 2 - 0.06])
+            c.rotation.x = -e * 0.75
+            c.userData.keep = true
+          }
+        }
+      })
+      const zEnd = B.z0 + (APPROACH.length - 1) * B.dz
+      box(0.03, 0.025, zEnd - B.z0 < 0 ? B.z0 - zEnd : zEnd - B.z0, M.lime, [B.x - nx * 0.02, B.y - bh / 2 - 0.35, (B.z0 + zEnd) / 2]).userData.keep = true
+      const zc = (B.z0 + zEnd) / 2
+      sign(['Our approach'], 5.2, [B.x, 4.45, zc], ry, { size: 120, weight: 800, sub: 'How an idea moves', subColor: LIME }, 1.1)
+    }
     // the idea core: a wireframe form turning slowly over a holo table
     const cx = -s * 4.6
     const cz = t - 11.5
@@ -1117,42 +1169,8 @@ export function buildHq(
     wash(LIME, 16, 10, [0, 3.7, b + 0.35], 0, 0.14)
     dynamic.push({ tick: (tt) => ((portal.rotation.z = tt * 0.05), (portal2.rotation.z = -tt * 0.03)) })
     for (const s of [-1, 1]) {
-      if (s > 0) plant([s * 6.6, 0, b + 1.6], 1.6) // the -x side's would stand in front of the last step board
+      plant([s * 6.6, 0, b + 1.6], 1.6)
       rbox(2.6, 0.45, 0.6, 0.08, M.walnut, [s * 4.6, 0.22, t - 7.5], Math.PI / 2)
-    }
-    // the long -x wall is the approach's: the workshop's frosted glass boards, the five steps in
-    // order along it, under the room's sign (the page's copy of them stays unseen, for screen readers)
-    {
-      const B = APPROACH_BOARDS
-      APPROACH.forEach((st, n) => {
-        const z = B.z0 + n * B.dz
-        const g = new THREE.Group()
-        // bigger than the workshop's and dark, so the words read from across the room
-        box(3.1, 2.5, 0.04, std('#101215', 0.45, 0.15), [0, 0, 0], 0, g)
-        box(3.14, 0.05, 0.06, M.lime, [0, 1.25, 0], 0, g)
-        const tt = text([st.title], { size: 130, weight: 800, sub: st.no, subColor: LIME, w: 1400 })
-        glyphs(tt.t, 2.7, 2.7 / tt.aspect, [0, 0.6, 0.04], g, 1.1)
-        const words = st.text.split(' ')
-        const lines: string[] = []
-        let cur = ''
-        for (const w of words) {
-          if ((cur + ' ' + w).length > 34) {
-            lines.push(cur)
-            cur = w
-          } else cur = cur ? cur + ' ' + w : w
-        }
-        if (cur) lines.push(cur)
-        const body = text(lines, { size: 54, weight: 500, color: 'rgba(245,244,239,0.82)', w: 1400 })
-        glyphs(body.t, 2.7, 2.7 / body.aspect, [0, -0.4, 0.04], g, 1)
-        g.position.set(B.x, B.y, z)
-        g.rotation.y = Math.PI / 2
-        g.userData.keep = true
-        dyn.add(g) // transparent: not merged
-        for (const e of [-1.35, 1.35]) cyl(0.03, 0.03, B.y - 1.25, M.metal, [B.x, (B.y - 1.25) / 2, z + e], 8).userData.keep = true
-      })
-      const zc = B.z0 + 2 * B.dz
-      sign(['Our approach'], 5, [-(W - 0.1), 4.75, zc], Math.PI / 2, { size: 120, weight: 800, sub: 'How an idea moves', subColor: LIME }, 1.1)
-      wash(LIME, 17, 5, [-(W - 0.15), 2.8, zc], Math.PI / 2, 0.08)
     }
     // the stair to the roof: floating walnut treads along the +x wall, a dark stringer and
     // a glass balustrade on the open side, a warm light under each tread
@@ -1216,7 +1234,6 @@ export function buildHq(
     rbox(1.6, 0.36, 0.9, 0.06, stoneDark, [-3.4, DECK_Y + 0.18, -117.6])
     // planted trees in stone planters
     for (const [x, z] of [
-      [-7.0, t - 1.4],
       [5.4, t - 1.2],
       [-7.0, b + 1.4],
       [2.4, b + 1.4],

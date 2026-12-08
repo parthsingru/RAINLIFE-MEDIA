@@ -68,16 +68,16 @@ export const PANELS: Panel[] = [
   ipPanel(2),
   // the events room
   R(5, 'events', 5, [3.2, 2.4, -84.5], [-1, -79], 3.6, 860),
-  // the approach: the workshop's five glass step boards, stood along the brand room's long wall
-  // (hq.ts builds them from APPROACH_BOARDS; the shot frames the row, kept clear of the stair)
-  { ...R(7, 'approach', 6, [-7.4, 3.15, -116.8], [0, -116.8], 17.0, 1800), kind: 'boards', aspect: 3.9 / 17.0, maxH: 4, fill: 1.12 },
+  // the approach: the workshop's five step boards along its feature wall (hq.ts builds them
+  // from APPROACH_BOARDS; the shot frames the row and the sign over it)
+  { ...R(6, 'approach', 6, [-7.8, 3.05, zTop(6) - 9], [0, zTop(6) - 9], 17.0, 1800), kind: 'boards', aspect: 3.9 / 17.0, maxH: 4, fill: 1.12 },
   // the brand room (Contact): standing across the room from it, by the stair
   R(7, 'contact', 7, [3.0, 2.6, -117.5], [-4, -112], 4, 860),
 ]
 export const panelIndex = (id: string) => PANELS.findIndex((p) => p.id === id)
 
-/** the brand room's step boards: x on the -x wall, the first board's z and the spacing (room 7 coordinates) */
-export const APPROACH_BOARDS = { x: -7.4, z0: -110.0, dz: -3.4, y: 2.55 }
+/** the workshop's step boards: x on its -x (feature) wall, the first board's z and the spacing (room 6 coordinates) */
+export const APPROACH_BOARDS = { x: -7.86, z0: zTop(6) - 2.2, dz: -3.4, y: 2.45 }
 
 /** each panel's shape, height / width, as its content lays out (HqWalk measures it) */
 export const panelAspect: Record<string, number> = {}
@@ -164,10 +164,9 @@ const ROUTES: Record<string, (V3 | Shot)[]> = {
   events: [exitOf(4), at(58, -57), at(58, -63), entryOf(5), crane(5, [-5, 3.4, -73.8], [3.5, 1.6, -84])],
   approach: [
     exitOf(5), at(58, -81), at(58, -87.2), at(58, -89), at(56.2, -89), at(50, -89), entryOf(6),
-    crane(6, [-3, 3.5, zMid(6) + 3], [2, 1.5, zBot(6) - 2]),
-    exitOf(6), at(29, -89), entryOf(7),
-    crane(7, [4.6, 4.2, -109.8], [-7, 2.4, -117.5]),
+    crane(6, [4.6, 3.6, zTop(6) - 1.8], [-6.5, 2.2, zMid(6) - 1]),
   ],
+  contact: [exitOf(6), at(29, -89), entryOf(7), crane(7, [-5.2, 4.2, zTop(7) - 1.8], [3, 2.2, zBot(7) + 6])],
 }
 
 /** the walk value at panel i's stop: 0 is the drone's last frame of the building */
@@ -181,7 +180,7 @@ export const K_END = LAST + 3.8
 
 /** the logo plate by the roof terrace's front parapet, facing the deck (the brand room's own
  * coordinates; y above the deck): the walk ends on it */
-export const ROOF_PLATE = { x: -4.6, y: 1.85, z: zTop(7) - 0.6, w: 2.9 }
+export const ROOF_PLATE = { x: 0, y: 1.85, z: zTop(7) - 0.6, w: 2.9 }
 
 /** [k, position, look, pass]: the walk eases to a stop at every key but the "pass" ones */
 export type Key = [number, V3, V3, boolean?]

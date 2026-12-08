@@ -398,11 +398,11 @@ export function panelContent(id: string, narrow = false): ReactNode {
         </Plate>
       )
     case 'approach':
-      // the brand room draws the five steps on its own boards; this copy stays unseen in
+      // the workshop draws the five steps on its own boards; this copy stays unseen in
       // the walk (screen readers, and the plain page without WebGL)
       return (
         <Plate tone={TONE.brand}>
-          <Strip no="06" label="Why Rainlife Media" room="Brand room" />
+          <Strip no="06" label="Why Rainlife Media" room="Workshop" />
           <Title id="approach-title" size={narrow ? 'text-[72px]' : 'text-[96px]'} lead="Good ideas deserve great" hi="execution." />
           <ol className={`mt-10 grid gap-6 ${narrow ? 'grid-cols-1' : 'grid-cols-5'}`}>
             {APPROACH.map((a) => (
