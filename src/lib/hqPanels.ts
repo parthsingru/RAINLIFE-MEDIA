@@ -26,7 +26,7 @@ export type Panel = {
   w: number
   px: number
   /** what it is in the room: projected by a hologram, shown on the big screen */
-  kind?: 'holo' | 'screen'
+  kind?: 'holo' | 'screen' | 'wall'
   /** the tallest it may stand, in metres (default MAX_H) */
   maxH?: number
   /** a hologram standing in front of it, to one side (room coordinates, on the floor) */
@@ -66,10 +66,10 @@ export const PANELS: Panel[] = [
   ipPanel(2),
   // the events room
   R(5, 'events', 5, [3.2, 2.4, -84.5], [-1, -79], 3.6, 860),
-  // the approach, the five steps on one board across the glass passage from the workshop to the brand room
-  { ...K('approach', [27.6, 1.95, -89], [40, -89], 2.8, 1000), rail: 6 },
-  // the brand room (Contact)
-  R(7, 'contact', 7, [-2.6, 2.6, -116], [1.5, -110], 4, 860),
+  // the approach: the five steps take over the brand room's long wall
+  { ...R(7, 'approach', 6, [-7.84, 3.3, -116.6], [0, -116.6], 9.2, 1800), kind: 'wall', maxH: 4.6 },
+  // the brand room (Contact): standing across the room from it, by the stair
+  R(7, 'contact', 7, [3.0, 2.6, -117.5], [-4, -112], 4, 860),
 ]
 export const panelIndex = (id: string) => PANELS.findIndex((p) => p.id === id)
 
@@ -157,9 +157,9 @@ const ROUTES: Record<string, (V3 | Shot)[]> = {
   approach: [
     exitOf(5), at(58, -81), at(58, -87.2), at(58, -89), at(56.2, -89), at(50, -89), entryOf(6),
     crane(6, [-3, 3.5, zMid(6) + 3], [2, 1.5, zBot(6) - 2]),
-    exitOf(6),
+    exitOf(6), at(29, -89), entryOf(7),
+    crane(7, [4.6, 4.2, -109.8], [-7, 2.4, -117.5]),
   ],
-  contact: [at(26.4, -89), entryOf(7), crane(7, [5.2, 3.6, -110.4], [-3, 1.8, -117])],
 }
 
 /** the walk value at panel i's stop: 0 is the drone's last frame of the building */

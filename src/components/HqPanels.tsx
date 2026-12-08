@@ -360,21 +360,24 @@ export function panelContent(id: string, narrow = false): ReactNode {
         </div>
       )
     case 'approach':
+      // painted across the brand room's long wall: the headline, then the five steps side by side
       return (
-        <div className={glass}>
-          <Head no="06" label="Why Rainlife Media" />
-          <h2 id="approach-title" className="display text-[64px] leading-[0.95]">
-            Good ideas deserve great <span className="text-lime">execution.</span>
-          </h2>
-          <p className="mt-4 text-[24px] leading-snug text-paper/65">Five steps, one standard.</p>
-          <ol className="mt-6 grid gap-3">
+        <div className="p-10 text-paper [text-shadow:0_0_30px_rgba(8,8,8,0.9)]">
+          <div className={narrow ? '' : 'flex items-end justify-between gap-10'}>
+            <div>
+              <Head no="06" label="Why Rainlife Media" />
+              <h2 id="approach-title" className={`display leading-[0.92] ${narrow ? 'text-[72px]' : 'text-[104px]'}`}>
+                Good ideas deserve great <span className="text-lime">execution.</span>
+              </h2>
+            </div>
+            <p className={`text-[28px] leading-snug text-paper/70 ${narrow ? 'mt-5' : 'max-w-[16ch] pb-3 text-right'}`}>Five steps, one standard.</p>
+          </div>
+          <ol className={`mt-10 grid gap-5 ${narrow ? 'grid-cols-1' : 'grid-cols-5'}`}>
             {APPROACH.map((a) => (
-              <li key={a.no} className="grid grid-cols-[72px_1fr] items-baseline gap-x-5 rounded-2xl border border-paper/10 bg-ink/40 px-5 py-4">
-                <span className="display text-[40px] leading-none text-lime">{a.no}</span>
-                <div>
-                  <h3 className="display text-[32px] leading-none">{a.title}</h3>
-                  <p className="mt-2 text-[20px] leading-snug text-paper/70">{a.text}</p>
-                </div>
+              <li key={a.no} className="border-t-2 border-lime/70 pt-5">
+                <span className="display block text-[64px] leading-none text-lime/90">{a.no}</span>
+                <h3 className="display mt-3 text-[40px] leading-none">{a.title}</h3>
+                <p className="mt-3 text-[22px] leading-snug text-paper/72">{a.text}</p>
               </li>
             ))}
           </ol>

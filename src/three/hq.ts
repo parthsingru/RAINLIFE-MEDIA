@@ -1102,13 +1102,21 @@ export function buildHq(
     wash(LIME, 16, 10, [0, 3.7, b + 0.35], 0, 0.14)
     dynamic.push({ tick: (tt) => ((portal.rotation.z = tt * 0.05), (portal2.rotation.z = -tt * 0.03)) })
     for (const s of [-1, 1]) {
-      if (s < 0) {
-        // (the +x wall carries the stair instead)
-        framed(null, 1.5, 2.0, [s * (W - 0.12), 2.6, t - 5], -s * Math.PI / 2)
-        framed(null, 1.5, 2.0, [s * (W - 0.12), 2.6, t - 10], -s * Math.PI / 2)
-      }
       plant([s * 6.6, 0, b + 1.6], 1.6)
       rbox(2.6, 0.45, 0.6, 0.08, M.walnut, [s * 4.6, 0.22, t - 7.5], Math.PI / 2)
+    }
+    // the long -x wall is the approach's: a dark plate the length of it, a lime rule along the top
+    // (the words are the page's own panel, laid over it)
+    {
+      const P = PANELS[panelIndex('approach')]
+      if (P?.room === 7) {
+        const { w, h } = panelPlace(P)
+        const [x, y, z] = P.p
+        box(0.08, h + 0.7, w + 0.8, std('#0a0b0d', 0.55, 0.1), [x - 0.05, y, z])
+        box(0.05, 0.05, w + 0.8, M.lime, [x + 0.02, y + (h + 0.7) / 2, z])
+        box(0.05, 0.05, w + 0.8, M.lime, [x + 0.02, y - (h + 0.7) / 2, z])
+        wash(LIME, w + 3, h + 2.5, [x + 0.05, y, z], Math.PI / 2, 0.1)
+      }
     }
     // the stair to the roof: floating walnut treads along the +x wall, a dark stringer and
     // a glass balustrade on the open side, a warm light under each tread

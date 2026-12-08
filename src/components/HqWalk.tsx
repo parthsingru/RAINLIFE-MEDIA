@@ -378,6 +378,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
             last = performance.now()
             if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
           }
+          if (import.meta.env.DEV) Object.assign(window, { __hqScene: scene })
           scene.frame(0, 1 / 60, hq.k, pointer)
           place(1, hq.k)
           requestAnimationFrame(() => (canvas.style.opacity = '1'))
