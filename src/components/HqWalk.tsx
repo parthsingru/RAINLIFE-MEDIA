@@ -531,8 +531,8 @@ export default function HqWalk({ ready }: { ready: boolean }) {
             style={{ opacity: 0 }}
           >
             <span className="mr-2 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-lime align-middle" aria-hidden="true" />
-            <span className="hidden md:inline">Point at the garden · click the lanterns and light pads</span>
-            <span className="md:hidden">Tap the garden, lanterns and light pads</span>
+            <span className="hidden md:inline">Move across the name in the garden · click to send a swell through it</span>
+            <span className="md:hidden">Touch the name in the garden</span>
           </p>
           {/* the rooms rail */}
           <nav
