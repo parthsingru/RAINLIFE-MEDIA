@@ -180,8 +180,9 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
         // wet floor: streaky reflection of the LED wall toward the viewer
         float streak = 0.55 + 0.45 * hash(floor(vW.xz * vec2(5.0, 0.7)));
         c += uWall * exp(-abs(vW.x) / 8.0) * smoothstep(-2.0, -40.0, vW.z) * streak * 0.2;
-        // spill from the tunnel arches
-        c += uTunnel * step(abs(vW.x), 3.3) * step(2.0, vW.z) * step(vW.z, 21.0) * 0.16;
+        // spill from the tunnel arches: soft, fading out at its sides and both ends (a hard-edged
+        // patch read as a lit slab on the ground beside the carpet, cut off where it ends)
+        c += uTunnel * smoothstep(3.4, 1.4, abs(vW.x)) * smoothstep(2.0, 7.0, vW.z) * smoothstep(21.0, 16.0, vW.z) * 0.08;
         float f = exp(-uFogD * uFogD * vDepth * vDepth);
         gl_FragColor = vec4(mix(uFogCol, c, f), 1.0);
         #include <tonemapping_fragment>
@@ -2535,7 +2536,11 @@ varying float vLaserFade;`)
     /* lasers: on after the drop, then alternating sections */
     const laserTarget = reveal * (1 - build) * (showOn || Math.floor(beat / 32) % 2 === 0 || t - lastBurst < 8 ? 1 : 0)
     laserAmt = lerp(laserAmt, laserTarget, Math.min(1, dt * 3))
-    if (intro < DROP_AT - 0.15) laserAmt = 0 // outside the gate: no stray beams, even on a slow first frame
+    // never before the drop: in the walk-in they wait for it (the music's own drop, or the
+    // step out of the tunnel without music); later, with the music on, they rest through
+    // the half minute building up to the track's drop each time round
+    const preDrop = intro < 1 ? (music.active ? dropT < 0 : intro < DROP_AT) : music.active && dropT < 0 && dropT > -30
+    if (preDrop) laserAmt = 0
     const spread = 0.9 + 0.5 * Math.sin((beat * Math.PI) / 16)
     LASER_SRC.forEach((src, s) => {
       for (let j = 0; j < PER_SRC; j++) {
