@@ -19,7 +19,13 @@
     color: var(--color-paper);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
+    /* kerning without optimizeLegibility, which slows layout on a page this long */
+    font-kerning: normal;
+    /* no rubber-band bounce at the ends showing past the page */
+    overscroll-behavior-y: none;
+    /* a quiet dark scrollbar that matches the site */
+    scrollbar-color: rgba(245, 244, 239, 0.22) var(--color-ink);
+    scrollbar-width: thin;
   }
   html.lenis,
   html.lenis body {

@@ -2062,9 +2062,9 @@ varying float vLaserFade;`)
       fwPos[o] += fwVel[o] * dt
       fwPos[o + 1] += fwVel[o + 1] * dt
       fwPos[o + 2] += fwVel[o + 2] * dt
-      // sparks fade out and twinkle at the end; shells glow steadily on the way up
+      // sparks fade out smoothly (no twinkle: no flicker); shells glow steadily on the way up
       const f = fwLife[i] / fwMax[i]
-      const k = fwShell[i] ? 0.6 : Math.min(1, f * 1.6) * (f < 0.3 ? 0.6 + 0.4 * Math.sin(fwLife[i] * 60) : 1)
+      const k = fwShell[i] ? 0.6 : Math.min(1, f * 1.6) ** 1.4
       fwCol[o] = fwBase[o] * k
       fwCol[o + 1] = fwBase[o + 1] * k
       fwCol[o + 2] = fwBase[o + 2] * k

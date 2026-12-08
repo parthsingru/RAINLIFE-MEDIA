@@ -2567,7 +2567,7 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const renderer = new THREE.WebGLRenderer({ antialias: mobile, powerPreference: 'high-performance' })
   // the resolution adapts to the machine: it steps down after a run of slow frames and back
   // up once things are smooth again (never below the screen's own on desktop)
-  const MAX_DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5)
+  const MAX_DPR = Math.min(window.devicePixelRatio || 1, 1.25) // (desktop: 4x MSAA does the rest)
   const MIN_DPR = mobile ? 0.8 : Math.min(1, MAX_DPR)
   let dpr = MAX_DPR
   let slowFor = 0
@@ -2664,7 +2664,10 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   let composer: EffectComposer | null = null
   let bloom: UnrealBloomPass | null = null
   if (!mobile) {
-    composer = new EffectComposer(renderer)
+    // drawn into a multisampled buffer: without it the thin strips, rails and edges crawl and
+    // shimmer as the camera moves (the bloom chain never sees the canvas's own antialiasing)
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
+    composer = new EffectComposer(renderer, rt)
     composer.addPass(new RenderPass(scene, camera))
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.32, 0.35, 0.92)
     composer.addPass(bloom)
@@ -2753,11 +2756,13 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       fastFor += dt
       slowFor = 0
     }
+    // a change of resolution is a visible jump in sharpness: step down only after a good
+    // run of slow frames, at most twice, and never back up (no see-saw while you scroll)
     let want = dpr
-    if (slowFor > 1.5 && dpr > MIN_DPR) {
-      want = Math.max(MIN_DPR, +(dpr - 0.2).toFixed(2))
+    if (slowFor > 2.5 && dpr > MIN_DPR && drops < 2) {
+      want = Math.max(MIN_DPR, +(dpr - 0.25).toFixed(2))
       drops++
-    } else if (fastFor > 10 && dpr < MAX_DPR && drops < 3) want = Math.min(MAX_DPR, +(dpr + 0.1).toFixed(2))
+    }
     if (want !== dpr) {
       dpr = want
       slowFor = fastFor = 0
