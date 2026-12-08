@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { APPROACH, EVENTS, INSTAGRAM_URL, IPS, SERVICES, WORK_CATEGORIES, igUrl, ipImage, type SiteEvent } from '../lib/site'
-import { PAGES, pageHref } from '../lib/router'
 import { scrollToTarget } from '../lib/scroll'
 import { prefersReducedMotion } from '../lib/gsap'
 import type { SceneKind } from '../three/scenes'
 import ShowClip from './ShowClip'
 import ThreeStage from './ThreeStage'
-import Motif, { motifKeyframes } from './Motif'
 import IpBadge from './IpBadge'
 import InstagramIcon from './InstagramIcon'
 
@@ -19,8 +17,7 @@ import InstagramIcon from './InstagramIcon'
  */
 
 const glass =
-  'rounded-[28px] border border-lime/25 bg-[rgba(8,9,12,0.8)] p-11 text-paper shadow-[0_0_80px_rgba(185,243,106,0.10),inset_0_0_0_1px_rgba(245,244,239,0.04)]'
-const sign = 'p-6 text-paper [text-shadow:0_0_40px_rgba(8,8,8,0.9)]'
+  'rounded-[28px] border border-lime/25 bg-[rgba(8,9,12,0.84)] p-9 text-paper shadow-[0_0_80px_rgba(185,243,106,0.10),inset_0_0_0_1px_rgba(245,244,239,0.04)]'
 const eyebrow = 'eyebrow !text-[18px] !tracking-[0.24em]'
 const Dot = ({ pulse = false }: { pulse?: boolean }) => (
   <span className={`inline-block h-3 w-3 rounded-full bg-lime shadow-[0_0_18px_rgba(185,243,106,0.8)] ${pulse ? 'animate-pulse' : ''}`} />
@@ -74,23 +71,22 @@ function Loop({ src, poster, label }: { src: string; poster?: string; label: str
   return <video ref={ref} src={src} poster={poster} muted loop playsInline preload="none" aria-label={label} className="h-full w-full object-cover" />
 }
 
-function Events() {
+/** the upcoming nights, compact: one row each */
+function EventList() {
   const [now] = useState(() => Date.now())
   const upcoming = useMemo(() => EVENTS.filter((e) => Date.parse(e.end) > now).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)), [now])
   if (!upcoming.length)
     return (
-      <div className={glass}>
-        <p className="text-[26px] leading-relaxed text-paper/70">
-          New dates are on the way. They land on Instagram first:{' '}
-          <a href={INSTAGRAM_URL} target="_blank" rel="noreferrer" className="text-lime underline-offset-4 hover:underline">
-            @rainlifemedia
-          </a>
-          .
-        </p>
-      </div>
+      <p className="mt-8 text-[28px] leading-snug text-paper/70">
+        New dates are on the way. They land on Instagram first:{' '}
+        <a href={INSTAGRAM_URL} target="_blank" rel="noreferrer" className="text-lime underline-offset-4 hover:underline">
+          @rainlifemedia
+        </a>
+        .
+      </p>
     )
   return (
-    <ul className={`${glass} space-y-8`}>
+    <ul className="mt-8 space-y-5">
       {upcoming.map((e) => {
         const d = dateParts(e)
         const st = status(e, now)
@@ -106,29 +102,22 @@ function Events() {
               }}
               {...(local ? {} : { target: '_blank', rel: 'noreferrer' })}
               data-cursor={e.linkLabel ? 'View' : 'hover'}
-              className="group grid grid-cols-[auto_1fr] gap-8"
+              className="group grid grid-cols-[auto_1fr] items-center gap-7 rounded-2xl border border-paper/10 bg-ink/50 p-5 transition-colors hover:border-lime/60"
             >
               {e.poster && (
-                <img src={`${import.meta.env.BASE_URL}${e.poster}`} alt={`${e.name} poster`} loading="lazy" className="h-[260px] w-[208px] rounded-lg border border-paper/10 object-cover" />
+                <img src={`${import.meta.env.BASE_URL}${e.poster}`} alt={`${e.name} poster`} loading="lazy" className="h-[170px] w-[136px] rounded-lg object-cover" />
               )}
-              <div className="flex flex-col justify-between">
-                <div>
-                  <p className="display text-[88px] leading-none tabular-nums transition-colors duration-500 group-hover:text-lime">{d.days}</p>
-                  <p className={`${eyebrow} mt-3 text-paper/55`}>
-                    {d.month} · {d.weekdays}
-                  </p>
-                  <p className="display mt-6 text-[44px]">{e.name}</p>
-                  <p className="mt-2 text-[22px] text-paper/60">{e.venue ? `${e.venue}, ${e.city}` : e.city}</p>
-                </div>
-                <div className="mt-6 flex items-center justify-between gap-4">
-                  <span className={`rounded-full border px-4 py-2 text-[16px] font-medium uppercase tracking-[0.18em] ${st === 'On now' ? 'border-lime bg-lime text-ink' : 'border-lime/40 text-lime'}`}>{st}</span>
-                  <span className="flex items-center gap-3 whitespace-nowrap text-[20px] text-paper/75 transition-colors group-hover:text-lime">
-                    {e.linkLabel ?? 'Details'}
-                    <span className="grid h-12 w-12 place-items-center rounded-full border border-paper/25 transition-all duration-500 group-hover:rotate-45 group-hover:border-lime group-hover:bg-lime group-hover:text-ink">
-                      <ArrowUpRight size={20} />
-                    </span>
-                  </span>
-                </div>
+              <div>
+                <p className="flex items-baseline gap-4">
+                  <span className="display text-[64px] leading-none tabular-nums group-hover:text-lime">{d.days}</span>
+                  <span className={`${eyebrow} text-paper/55`}>{d.month}</span>
+                </p>
+                <p className="display mt-3 text-[36px]">{e.name}</p>
+                <p className="mt-3 flex items-center gap-4 text-[22px] text-paper/60">
+                  <span className={`rounded-full border px-3 py-1 text-[14px] font-medium uppercase tracking-[0.18em] ${st === 'On now' ? 'border-lime bg-lime text-ink' : 'border-lime/40 text-lime'}`}>{st}</span>
+                  {e.venue ? `${e.venue}, ${e.city}` : e.city}
+                  <ArrowUpRight size={22} className="ml-auto transition-transform duration-500 group-hover:rotate-45 group-hover:text-lime" />
+                </p>
               </div>
             </a>
           </li>
@@ -138,215 +127,209 @@ function Events() {
   )
 }
 
+/** a section's number and name, above its headline */
+const Head = ({ no, label }: { no?: string; label: string }) => (
+  <p className={`${eyebrow} mb-5 flex items-center gap-4 text-paper/55`}>
+    <Dot />
+    {no && <span className="text-lime">({no})</span>} {label}
+  </p>
+)
+
 /** the content of each panel, by its id in lib/hqPanels.ts */
-export function panelContent(id: string): ReactNode {
+export function panelContent(id: string, narrow = false): ReactNode {
   switch (id) {
-    case 'step':
+    case 'about':
       return (
         <div className={glass}>
-          <p className={`${eyebrow} mb-6 flex items-center gap-4 text-mist`}>
-            <Dot /> Explore
-          </p>
-          <h2 id="step-inside-title" className="display text-[96px] leading-none">
-            Step <span className="text-lime">inside.</span>
-          </h2>
-          <ul className="mt-10 flex flex-wrap gap-3">
-            {PAGES.map((p, i) => (
-              <li key={p.id}>
-                <a href={pageHref(p.id)} data-cursor="hover" className="group inline-flex items-center gap-3 rounded-full border border-line bg-ink/60 px-5 py-3 text-[20px] transition-colors hover:border-lime hover:text-lime">
-                  <span className="tabular-nums text-paper/40 group-hover:text-lime">0{i + 1}</span>
-                  {p.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-          <p className={`${eyebrow} mt-10 inline-flex items-center gap-3 text-paper/50`}>
-            <ArrowDown size={18} aria-hidden="true" /> Or keep scrolling
-          </p>
-        </div>
-      )
-    case 'about-title':
-      return (
-        <div className={sign}>
-          <p className={`${eyebrow} mb-10 flex items-center gap-4 text-paper/55`}>
-            <Dot pulse />
-            <span className="text-lime">(01)</span> Who we are
-          </p>
-          <h2 id="about-title" className="display text-[118px]">
+          <Head no="01" label="Who we are" />
+          <h2 id="about-title" className="display text-[92px] leading-[0.95]">
             Creativity isn't just what we do. It's <span className="text-lime">how we think.</span>
           </h2>
-          <div className="mt-12 h-[3px] w-full bg-lime shadow-[0_0_24px_rgba(185,243,106,0.7)]" />
-        </div>
-      )
-    case 'about-intro':
-      return (
-        <div className={glass}>
-          <p className={`${eyebrow} text-lime/85`}>A multidisciplinary creative partner</p>
-          <p className="mt-8 font-display text-[44px] font-semibold leading-[1.18] tracking-[-0.02em]">RAINLIFE MEDIA is a creative media agency that brings brands, people and culture together.</p>
-          <p className="mt-8 text-[24px] leading-relaxed text-paper/70">
-            We connect strategy, content and experiences under one roof — from the first idea to the final detail of execution. One partner for the moments people attend, the stories they watch and the
-            conversations they share.
-          </p>
-        </div>
-      )
-    case 'about-motion':
-      return (
-        <figure className={`${glass} !p-0 overflow-hidden`}>
-          <div className="relative aspect-[16/10] overflow-hidden">
-            <ThreeStage kind="beams" variant={1} className="h-full w-full" label="3D motion graphic: stage beams sweeping over a crowd" />
-            <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-10">
-              <span className={`${eyebrow} text-paper/65`}>Ideas in motion</span>
-              <p className="display text-[72px]">
-                One idea. <span className="text-lime">Every detail.</span>
-              </p>
-            </div>
-          </div>
-          <figcaption className="flex justify-between gap-6 px-10 py-7 text-[19px] text-paper/60">
-            <span>From the first concept to the final cue — produced under one roof.</span>
-            <span className={`${eyebrow} !text-[14px] whitespace-nowrap`}>Real-time 3D</span>
-          </figcaption>
-        </figure>
-      )
-    case 'disciplines':
-      return (
-        <div className={sign} aria-label="Our disciplines">
-          <ul className="flex flex-wrap items-center justify-center gap-x-8 gap-y-5">
-            {DISCIPLINES.map((d, i) => (
-              <li key={d} className="display flex items-center gap-8 whitespace-nowrap text-[64px]">
-                <span className={i % 2 ? 'text-outline !text-transparent [-webkit-text-stroke:2px_rgba(245,244,239,0.6)]' : ''}>{d}</span>
-                {i < DISCIPLINES.length - 1 && <span className="inline-block h-5 w-5 rounded-full bg-lime shadow-[0_0_18px_rgba(185,243,106,0.6)]" />}
+          <p className="mt-7 text-[30px] leading-snug text-paper/75">RAINLIFE MEDIA is a creative media agency that brings brands, people and culture together, from the first idea to the final detail.</p>
+          <ul className="mt-7 flex flex-wrap gap-2.5" aria-label="Our disciplines">
+            {DISCIPLINES.map((d) => (
+              <li key={d} className="rounded-full border border-paper/20 px-4 py-2 text-[18px] text-paper/80">
+                {d}
               </li>
             ))}
           </ul>
         </div>
       )
-    case 'fresh':
+    case 'fresh': {
+      const clips = [
+        { file: 'talam-dj', label: 'Talam at Raasta Nagpur: a DJ performing behind the decks', caption: 'Talam at Raasta Nagpur', ratio: 'aspect-[4/5]' },
+        { file: 'winteryard-santa', label: 'Winter Yard Festival teaser: Santa is coming to Nagpur, 26 and 27 December', caption: 'Winter Yard Festival, 26 & 27 Dec', ratio: 'aspect-[4/5]' },
+      ]
       return (
-        <div className={glass}>
-          <p className={`${eyebrow} flex items-center gap-4 text-lime/85`}>
-            <Dot pulse /> Ideas in motion — live
-          </p>
-          <p className="display mt-8 text-[72px]">
-            Fresh from <span className="text-lime">the floor.</span>
-          </p>
-          <p className="mt-7 text-[24px] leading-relaxed text-paper/65">Moments from our nights and our own festivals, as they happen.</p>
-          <a
-            href={INSTAGRAM_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-cursor="hover"
-            className="mt-9 inline-flex items-center gap-3 rounded-full border border-paper/25 px-7 py-4 text-[20px] font-medium transition-colors duration-300 hover:border-lime hover:bg-lime hover:text-ink"
-          >
-            Follow @rainlifemedia
-            <span className="sr-only">(opens Instagram in a new tab)</span>
-          </a>
+        <div className={`${glass} grid items-center gap-8 ${narrow ? 'grid-cols-1' : 'grid-cols-[1fr_auto]'}`}>
+          <div>
+            <p className={`${eyebrow} flex items-center gap-4 text-lime/85`}>
+              <Dot pulse /> Live
+            </p>
+            <p className="display mt-5 text-[72px] leading-[0.95]">
+              Fresh from <span className="text-lime">the floor.</span>
+            </p>
+            <p className="mt-5 text-[26px] leading-snug text-paper/65">Moments from our nights and our own festivals.</p>
+            <a
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-cursor="hover"
+              className="mt-7 inline-flex items-center gap-3 rounded-full border border-paper/25 px-6 py-3 text-[20px] font-medium transition-colors duration-300 hover:border-lime hover:bg-lime hover:text-ink"
+            >
+              <InstagramIcon size={20} strokeWidth={1.7} /> @rainlifemedia
+              <span className="sr-only">(opens Instagram in a new tab)</span>
+            </a>
+          </div>
+          <div className="flex gap-4">
+            {clips.map((c) => (
+              <figure key={c.file} className="w-[230px]">
+                <ShowClip src={`${import.meta.env.BASE_URL}img/ideas/${c.file}.mp4`} poster={`${import.meta.env.BASE_URL}img/ideas/${c.file}-poster.webp`} label={c.label} ratio={c.ratio} />
+                <figcaption className="mt-2 text-[15px] text-paper/60">{c.caption}</figcaption>
+              </figure>
+            ))}
+          </div>
         </div>
-      )
-    case 'talam':
-    case 'santa': {
-      const c =
-        id === 'talam'
-          ? { file: 'talam-dj', label: 'Talam at Raasta Nagpur: a DJ performing behind the decks', caption: 'Talam at Raasta Nagpur, with @raastanagpur', ratio: 'aspect-[720/902]' }
-          : { file: 'winteryard-santa', label: 'Winter Yard Festival teaser: Santa is coming to Nagpur, 26 and 27 December', caption: 'Winter Yard Festival, Santa is coming, 26 & 27 Dec', ratio: 'aspect-[9/16]' }
-      return (
-        <figure>
-          <ShowClip src={`${import.meta.env.BASE_URL}img/ideas/${c.file}.mp4`} poster={`${import.meta.env.BASE_URL}img/ideas/${c.file}-poster.webp`} label={c.label} ratio={c.ratio} />
-          <figcaption className="mt-4 flex items-center gap-3 rounded-full bg-ink/80 px-4 py-2 text-[15px] text-paper/75">
-            <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-lime" />
-            {c.caption}
-          </figcaption>
-        </figure>
       )
     }
-    case 'expertise-title':
-      return (
-        <div className={sign}>
-          <p className={`${eyebrow} mb-10 flex items-center gap-4 text-mist`}>
-            <span className="text-paper">(02)</span> Our expertise
-          </p>
-          <h2 id="expertise-title" className="display text-[112px]">
-            Five crafts. <span className="text-mist">One crew.</span> No <span className="text-lime">ordinary nights.</span>
-          </h2>
-        </div>
-      )
-    case 'work-title':
+    case 'expertise':
       return (
         <div className={glass}>
-          <p className={`${eyebrow} mb-8 flex items-center gap-4 text-paper/55`}>
-            <Dot pulse />
-            <span className="text-lime">(04)</span> Our work
-          </p>
-          <h2 id="work-title" className="display text-[100px]">
+          <Head no="02" label="Our expertise" />
+          <h2 id="expertise-title" className="display text-[80px] leading-[0.95]">
+            Five crafts. <span className="text-lime">One crew.</span>
+          </h2>
+          <ol className="mt-7 divide-y divide-paper/10 border-y border-paper/10">
+            {SERVICES.map((s) => (
+              <li key={s.no} className="grid grid-cols-[64px_1fr] gap-x-5 py-4">
+                <span className={`${eyebrow} pt-2 text-lime`}>{s.no}</span>
+                <div>
+                  <h3 className="display text-[38px]">{s.title}</h3>
+                  <p className="mt-1 text-[22px] leading-snug text-paper/65">{s.short}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )
+    case 'work':
+      return (
+        <div className={glass}>
+          <Head no="04" label="Our work" />
+          <h2 id="work-title" className="display text-[80px] leading-[0.95]">
             Work that moves <span className="text-lime">people.</span>
           </h2>
-          <p className="mt-9 text-[24px] leading-relaxed text-paper/68">
-            Events, campaigns, production and digital — four disciplines, one creative standard. Case studies are being prepared; until they're published, each discipline is shown as a real-time 3D
-            concept visual.
-          </p>
+          <p className="mt-4 text-[24px] leading-snug text-paper/65">Case studies are on the way. Until then, each discipline is a real-time 3D concept visual.</p>
+          <div className={`mt-7 grid gap-4 ${narrow ? 'grid-cols-2' : 'grid-cols-4'}`}>
+            {WORK_CATEGORIES.map((cat, n) => {
+              const c = CONCEPTS[cat]
+              return (
+                <figure key={cat} className="relative aspect-[4/5] overflow-hidden rounded-2xl border border-paper/10">
+                  <ThreeStage kind={c.kind} variant={0} className="h-full w-full" label={`3D concept visual for ${cat}: ${c.title}`} />
+                  <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-ink/90 via-transparent to-transparent p-5">
+                    <span className={`${eyebrow} !text-[12px] self-start rounded-full border border-paper/30 bg-ink/70 px-3 py-1.5 text-paper/85`}>Concept visual</span>
+                    <figcaption>
+                      <p className={`${eyebrow} !text-[13px] text-lime`}>{String(n + 1).padStart(2, '0')}</p>
+                      <p className="mt-1 text-[17px] leading-tight text-paper/75">{cat}</p>
+                      <p className="display mt-2 text-[34px] leading-none">{c.title}</p>
+                    </figcaption>
+                  </div>
+                </figure>
+              )
+            })}
+          </div>
         </div>
       )
-    case 'ips-title':
+    case 'ips':
       return (
         <div className={glass}>
-          <p className={`${eyebrow} mb-8 flex items-center gap-4 text-mist`}>
-            <span className="text-paper">(05)</span> Our IPs
-          </p>
-          <h2 id="ips-title" className="display text-[110px]">
+          <Head no="05" label="Our IPs" />
+          <h2 id="ips-title" className="display text-[80px] leading-[0.95]">
             Ideas we <span className="text-lime">own.</span>
           </h2>
-          <p className="mt-9 text-[24px] leading-relaxed text-paper/68">Beyond client work, RAINLIFE MEDIA builds its own properties. Scroll through them — and follow each one on Instagram.</p>
-        </div>
-      )
-    case 'events-title':
-      return (
-        <div className={sign}>
-          <p className={`${eyebrow} mb-8 flex items-center gap-4 text-paper/55`}>
-            <Dot pulse /> Upcoming nights
-          </p>
-          <h2 id="events-title" className="display text-[140px]">
-            Save the <span className="text-lime">date.</span>
-          </h2>
+          <div className={`mt-7 grid gap-5 ${narrow ? 'grid-cols-1' : 'grid-cols-3'}`}>
+            {IPS.map((p) => {
+              const film = p.media.find((m) => /\.(mp4|webm)$/i.test(m.src))
+              const still = p.media.find((m) => !/\.(mp4|webm)$/i.test(m.src))
+              return (
+                <div key={p.slug} id={`ip-${p.slug}`} className={`overflow-hidden rounded-2xl border border-paper/10 bg-ink/50 ${narrow ? 'grid grid-cols-[200px_1fr] items-center' : ''}`} style={{ boxShadow: `0 0 50px ${p.tones[0]}26` }}>
+                  <div className={`relative overflow-hidden bg-ink-2 ${narrow ? 'aspect-square' : 'aspect-[4/3]'}`}>
+                    {film ? (
+                      <Loop src={ipImage(p, film.src)} poster={film.poster ? ipImage(p, film.poster) : undefined} label={film.alt} />
+                    ) : still ? (
+                      <img src={ipImage(p, still.src)} alt={still.alt} loading="lazy" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="grid h-full w-full place-items-center" style={{ background: `radial-gradient(70% 70% at 50% 40%, ${p.tones[0]}40, transparent 70%), radial-gradient(60% 60% at 70% 80%, ${p.tones[1]}26, transparent 70%)` }}>
+                        <IpBadge ip={p} decorative className="h-28 w-28" />
+                      </div>
+                    )}
+                    {p.media.length === 0 && (
+                      <span className="absolute left-3 top-3 rounded-full border border-paper/25 bg-ink/70 px-3 py-1 text-[13px] uppercase tracking-[0.16em] text-paper/75">Imagery coming soon</span>
+                    )}
+                  </div>
+                  <div className="p-5">
+                    <h3 className="display flex items-center gap-3 text-[34px] leading-tight">
+                      <IpBadge ip={p} decorative className="h-10 w-10 shrink-0" />
+                      {p.name}
+                    </h3>
+                    <a
+                      href={igUrl(p.handle)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-cursor="hover"
+                      className="mt-4 inline-flex items-center gap-2 text-[19px] text-paper/70 transition-colors hover:text-lime"
+                    >
+                      <InstagramIcon size={18} strokeWidth={1.7} /> @{p.handle}
+                      <ArrowUpRight size={18} />
+                      <span className="sr-only">(opens Instagram in a new tab)</span>
+                    </a>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
       )
     case 'events':
-      return <Events />
-    case 'approach-title':
       return (
         <div className={glass}>
-          <p className={`${eyebrow} mb-8 text-mist`}>
-            <span className="text-paper">(06)</span> Why Rainlife Media
-          </p>
-          <h2 id="approach-title" className="display text-[92px]">
+          <Head label="Upcoming nights" />
+          <h2 id="events-title" className="display text-[80px] leading-[0.95]">
+            Save the <span className="text-lime">date.</span>
+          </h2>
+          <EventList />
+        </div>
+      )
+    case 'approach':
+      return (
+        <div className={glass}>
+          <Head no="06" label="Why Rainlife Media" />
+          <h2 id="approach-title" className="display text-[72px] leading-[0.95]">
             Good ideas deserve great <span className="text-lime">execution.</span>
           </h2>
-          <p className="mt-9 text-[24px] leading-relaxed text-paper/65">Five steps, one standard. This is how every RAINLIFE MEDIA project travels from first conversation to lasting impact.</p>
-          <p className={`${eyebrow} mt-9 flex items-center gap-4 text-mist`}>
-            Keep scrolling <span className="inline-block h-px w-14 bg-lime" />
-          </p>
+          <p className="mt-5 text-[26px] leading-snug text-paper/65">Five steps, one standard. Follow them round the garden.</p>
         </div>
       )
     case 'contact':
       return (
-        <div className={sign}>
-          <p className={`${eyebrow} mb-10 text-mist`}>
-            <span className="text-paper">(07)</span> Let's talk
-          </p>
-          <h2 id="contact-title" className="display text-[124px]">
-            Have an idea?
-            <br />
-            <span className="text-lime">Let's make</span>
-            <br />
-            it happen.
-          </h2>
-          <div className="mt-12 flex items-end justify-between gap-10">
-            <p className="max-w-[22ch] text-[28px] leading-relaxed text-paper/75">Every great collaboration starts with a conversation.</p>
+        <div className={glass}>
+          <Head no="07" label="Let's talk" />
+          <div className={`flex justify-between gap-8 ${narrow ? 'flex-col items-start' : 'items-center'}`}>
+            <div>
+              <h2 id="contact-title" className="display text-[88px] leading-[0.95]">
+                Have an idea?
+                <br />
+                <span className="text-lime">Let's make it happen.</span>
+              </h2>
+              <p className="mt-5 text-[26px] leading-snug text-paper/70">Every great collaboration starts with a conversation.</p>
+            </div>
             <a
               href={INSTAGRAM_URL}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Connect with us on Instagram (opens in a new tab)"
               data-cursor="hover"
-              className="group relative grid h-[200px] w-[200px] shrink-0 place-items-center rounded-full bg-lime text-ink shadow-[0_0_60px_rgba(185,243,106,0.45)]"
+              className="group relative grid h-[180px] w-[180px] shrink-0 place-items-center rounded-full bg-lime text-ink shadow-[0_0_60px_rgba(185,243,106,0.45)]"
             >
               <svg viewBox="0 0 200 200" aria-hidden="true" className="absolute inset-0 h-full w-full [animation:spin-slow_22s_linear_infinite]">
                 <defs>
@@ -357,120 +340,27 @@ export function panelContent(id: string): ReactNode {
                 </text>
               </svg>
               <span className="relative flex flex-col items-center gap-1 transition-transform duration-500 group-hover:scale-110">
-                <ArrowUpRight size={40} strokeWidth={1.4} className="transition-transform duration-500 group-hover:rotate-45" />
-                <span className="font-display text-[15px] font-bold uppercase tracking-tight">Connect with us</span>
+                <ArrowUpRight size={36} strokeWidth={1.4} className="transition-transform duration-500 group-hover:rotate-45" />
+                <span className="font-display text-[14px] font-bold uppercase tracking-tight">Connect with us</span>
               </span>
             </a>
           </div>
         </div>
       )
   }
-  const svc = /^service-(\d)$/.exec(id)
-  if (svc) {
-    const s = SERVICES[+svc[1]]
-    return (
-      <div className={glass}>
-        <style>{motifKeyframes}</style>
-        <div className="mb-7 h-[150px] border-b border-line pb-6">
-          <Motif kind={s.motif} on />
-        </div>
-        <p className={`${eyebrow} text-lime`}>{s.no}</p>
-        <h3 className="display mt-4 text-[58px]">{s.title}</h3>
-        <p className="mt-6 text-[25px] leading-snug text-paper">{s.short}</p>
-        <p className="mt-4 text-[20px] leading-relaxed text-paper/62">{s.long}</p>
-        <ul className="mt-6 flex flex-wrap gap-2">
-          {s.tags.map((t) => (
-            <li key={t} className={`${eyebrow} !text-[14px] border border-paper/20 px-4 py-2 text-paper/75`}>
-              {t}
-            </li>
-          ))}
-        </ul>
-      </div>
-    )
-  }
-  const work = /^work-(\d)$/.exec(id)
-  if (work) {
-    const n = +work[1]
-    const cat = WORK_CATEGORIES[n]
-    const c = CONCEPTS[cat]
-    return (
-      <figure className={`${glass} !p-0 overflow-hidden`}>
-        <div className="relative aspect-[4/5] overflow-hidden">
-          <ThreeStage kind={c.kind} variant={0} className="h-full w-full" label={`3D concept visual for ${cat}: ${c.title}`} />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink/90 to-transparent" />
-          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-9">
-            <div className="flex items-start justify-between">
-              <span className={`${eyebrow} !text-[13px] rounded-full border border-paper/30 bg-ink/70 px-4 py-2 text-paper/85`}>Concept visual</span>
-              <span className={`${eyebrow} !text-[14px] text-paper/55`}>{String(n + 1).padStart(2, '0')}</span>
-            </div>
-            <div>
-              <p className={`${eyebrow} !text-[15px] text-lime`}>{cat}</p>
-              <p className="display mt-4 text-[56px]">{c.title}</p>
-              <p className="mt-4 text-[17px] leading-relaxed text-paper/65">Real-time 3D concept. Project case study coming soon.</p>
-            </div>
-          </div>
-        </div>
-        <figcaption className="flex items-center justify-between px-9 py-6 text-[17px] text-paper/60">
-          <span>{cat}</span>
-          <span className={`${eyebrow} !text-[12px]`}>3D concept · case study soon</span>
-        </figcaption>
-      </figure>
-    )
-  }
-  const ip = /^ip-(\d)$/.exec(id)
-  if (ip) {
-    const n = +ip[1]
-    const p = IPS[n]
-    const film = p.media.find((m) => /\.(mp4|webm)$/i.test(m.src))
-    const still = p.media.find((m) => !/\.(mp4|webm)$/i.test(m.src))
-    return (
-      <div className={`${glass} !p-0 overflow-hidden`} style={{ boxShadow: `0 0 90px ${p.tones[0]}33` }}>
-        <div className="relative aspect-[16/10] overflow-hidden bg-ink-2">
-          {film ? (
-            <Loop src={ipImage(p, film.src)} poster={film.poster ? ipImage(p, film.poster) : undefined} label={film.alt} />
-          ) : still ? (
-            <img src={ipImage(p, still.src)} alt={still.alt} loading="lazy" className="h-full w-full object-cover" />
-          ) : (
-            <div className="grid h-full w-full place-items-center" style={{ background: `radial-gradient(70% 70% at 50% 40%, ${p.tones[0]}40, transparent 70%), radial-gradient(60% 60% at 70% 80%, ${p.tones[1]}26, transparent 70%)` }}>
-              <IpBadge ip={p} decorative className="h-40 w-40" />
-            </div>
-          )}
-        </div>
-        <div className="p-10">
-          <p className={`${eyebrow} flex flex-wrap items-center gap-4 text-lime`}>
-            <IpBadge ip={p} decorative className="h-14 w-14" />
-            <span>
-              Rainlife Media IP · {String(n + 1).padStart(2, '0')}/{String(IPS.length).padStart(2, '0')}
-            </span>
-            {p.media.length === 0 && <span className="rounded-full border border-paper/25 px-3 py-1 !text-[13px] text-paper/70">Imagery coming soon</span>}
-          </p>
-          <h3 className="display mt-6 text-[78px]">{p.name}</h3>
-          <a
-            href={igUrl(p.handle)}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-cursor="hover"
-            className="group mt-8 inline-flex items-center gap-3 rounded-full border border-paper/25 px-6 py-3.5 text-[20px] font-medium transition-colors duration-300 hover:border-lime hover:bg-lime hover:text-ink"
-          >
-            <InstagramIcon size={20} strokeWidth={1.7} /> @{p.handle}
-            <ArrowUpRight size={20} />
-            <span className="sr-only">(opens Instagram in a new tab)</span>
-          </a>
-        </div>
-      </div>
-    )
-  }
   const step = /^step-(\d)$/.exec(id)
   if (step) {
     const a = APPROACH[+step[1]]
     return (
       <article className={`${glass} relative overflow-hidden`}>
-        <span aria-hidden="true" className="display pointer-events-none absolute -right-4 -top-6 text-[260px] text-transparent [-webkit-text-stroke:2px_rgba(245,244,239,0.12)]">
+        <span aria-hidden="true" className="display pointer-events-none absolute -right-3 -top-5 text-[200px] text-transparent [-webkit-text-stroke:2px_rgba(245,244,239,0.12)]">
           {a.no}
         </span>
-        <p className={`${eyebrow} relative mb-6 text-lime`}>Step {a.no}</p>
-        <h3 className="display relative text-[76px]">{a.title}</h3>
-        <p className="relative mt-6 text-[23px] leading-relaxed text-paper/70">{a.text}</p>
+        <p className={`${eyebrow} relative mb-3 text-lime`}>
+          Step {a.no} / 0{APPROACH.length}
+        </p>
+        <h3 className="display relative text-[68px] leading-none">{a.title}</h3>
+        <p className="relative mt-4 text-[26px] leading-snug text-paper/72">{a.text}</p>
       </article>
     )
   }
@@ -479,8 +369,6 @@ export function panelContent(id: string): ReactNode {
 
 /** page anchors a panel carries besides its room's (links elsewhere on the site point at these) */
 export function panelAnchor(id: string) {
-  if (id === 'santa') return 'winteryard'
-  const ip = /^ip-(\d)$/.exec(id)
-  if (ip) return `ip-${IPS[+ip[1]].slug}`
+  if (id === 'fresh') return 'winteryard'
   return undefined
 }

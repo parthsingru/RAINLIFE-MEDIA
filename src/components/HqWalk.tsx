@@ -6,6 +6,10 @@ import { HQ_ROOM_LIST } from '../lib/hqRooms'
 import { HQ_COURT, HQ_FOOT, HQ_LINKS, HQ_PLAN, ZONE_GARDEN, ZONE_LINK, ZONE_ROOF, zoneAt } from '../lib/hqPlan'
 import { K_END, K_FLY, K_ROOF, K_VIEW, PANELS, kOf, panelPlace, setPanelAspect } from '../lib/hqPanels'
 import { panelAnchor, panelContent } from './HqPanels'
+import type { Panel } from '../lib/hqPanels'
+
+/** a panel's laid-out width in px: phones get a narrower, taller layout */
+const panelPx = (P: Panel, narrow: boolean) => (narrow ? Math.min(P.px, 640) : P.px)
 
 /**
  * The RAINLIFE MEDIA HQ walk: from "Step inside" to the end of the site, a sticky 3D
@@ -41,11 +45,11 @@ const mapX = (z: number) => (MAP.z0 - z) / MAP_W
 const mapY = (x: number) => (x - MAP.x0) / MAP_H
 const pct = (f: number) => `${(f * 100).toFixed(2)}%`
 const LAST = PANELS.length - 1
-/** the scroll each panel gets (in screens): the longer reads a little more */
-const LONG = new Set(['about-intro', 'events', 'work-title', 'approach-title', 'contact'])
-const screensFor = (i: number) => (i === 0 ? 0.9 : LONG.has(PANELS[i].id) || PANELS[i].id.startsWith('service-') ? 1.15 : 0.95)
+/** the scroll each panel gets (in screens): the fuller boards a little more */
+const LONG = new Set(['about', 'expertise', 'work', 'ips', 'events'])
+const screensFor = (i: number) => (LONG.has(PANELS[i].id) ? 0.85 : 0.6)
 /** of each panel's scroll, the share spent standing still in front of it */
-const HOLD = 0.38
+const HOLD = 0.45
 
 const smooth = (x: number) => {
   const c = Math.min(1, Math.max(0, x))
@@ -85,6 +89,13 @@ export default function HqWalk({ ready }: { ready: boolean }) {
   const [failed, setFailed] = useState(false)
   const [placed, setPlaced] = useState(false)
   const [active, setActive] = useState(0)
+  // a tall (phone) screen gets the narrow layout of each panel
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth / window.innerHeight < 0.8)
+  useEffect(() => {
+    const on = () => setNarrow(window.innerWidth / window.innerHeight < 0.8)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
 
   /* scroll → camera value, the rail, the map, the finale */
   useEffect(() => {
@@ -111,11 +122,12 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         })
         // then up the stair to the roof terrace, a moment there, and out over the show
         const r0 = layoutTop(el.querySelector<HTMLElement>('[data-hq-roof]'))
-        push(r0 + vh * 0.2, LAST + 0.3)
-        push(r0 + vh * 1.5, K_VIEW)
-        push(r0 + vh * 2.0, K_VIEW)
-        push(r0 + vh * 3.0, K_FLY)
-        push(self.end - vh * 0.6, K_END)
+        // (the roof block is 3 screens: 2 of scroll once its top reaches the top of the screen)
+        push(r0 + vh * 0.1, LAST + 0.3)
+        push(r0 + vh * 0.75, K_VIEW)
+        push(r0 + vh * 1.0, K_VIEW)
+        push(r0 + vh * 1.5, K_FLY)
+        push(self.end - vh * 0.15, K_END)
         push(self.end, K_END)
         pts = p
       }
@@ -248,7 +260,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
     const sizes: { w: number; h: number }[] = []
     const measurePanels = () =>
       panels.forEach((p, i) => {
-        const w = p.offsetWidth || PANELS[i].px
+        const w = p.offsetWidth || panelPx(PANELS[i], false)
         const h = p.offsetHeight || w * 0.62
         sizes[i] = { w, h }
         setPanelAspect(PANELS[i].id, h / w)
@@ -553,9 +565,9 @@ export default function HqWalk({ ready }: { ready: boolean }) {
                   <article
                     data-hq-panel
                     className={flat ? 'mx-auto' : placed ? 'fixed left-0 top-0 origin-top-left will-change-transform' : 'invisible fixed left-0 top-0'}
-                    style={{ width: P.px, opacity: flat ? 1 : 0, ...(flat ? { zoom: fit(P.px) } : {}) }}
+                    style={{ width: panelPx(P, narrow), opacity: flat ? 1 : 0, ...(flat ? { zoom: fit(panelPx(P, narrow)) } : {}) }}
                   >
-                    {panelContent(P.id)}
+                    {panelContent(P.id, narrow)}
                   </article>
                 </div>
               ),
@@ -564,7 +576,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         ))}
       </div>
       {/* the climb to the roof terrace, the view from it, and out over the show */}
-      <div data-hq-roof aria-hidden="true" className={flat ? 'h-0' : 'h-[420svh]'} />
+      <div data-hq-roof aria-hidden="true" className={flat ? 'h-0' : 'h-[300svh]'} />
     </div>
   )
 }
