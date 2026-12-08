@@ -48,8 +48,6 @@ export type HqPointer = { x: number; y: number; nx?: number; ny?: number; clicks
 export type Hq = {
   canvas: HTMLCanvasElement
   frame(t: number, dt: number, k: number, pointer: HqPointer): void
-  /** what the pointer is over in the garden or on the roof ('Tap', 'Touch' or '') */
-  hover(): string
   /** panel i's corners (TL, TR, BR, BL) on the canvas, in CSS px; false when behind the camera */
   panelQuad(i: number, out: number[]): boolean
   /** how much of panel i should show from where the camera stands: 0 (hidden: behind a wall, far, passed) … 1 */
@@ -198,9 +196,9 @@ export function buildHq(
   /* ---------------------------------------------------- shared bits */
   const textures: THREE.Texture[] = []
   const dynamic: { tick: (t: number, dt: number) => void }[] = []
-  /** where the walk's camera is, which way it faces, the pointer's ray (null when it is off
-   * the canvas) and its tap count; `hover`: what the pointer is over, for the cursor's label */
-  const view = { cam: new THREE.Vector3(0, -99, 0), quat: new THREE.Quaternion(), ray: null as THREE.Ray | null, clicks: 0, hover: '' }
+  /** where the walk's camera is, the pointer's ray (null when it is off the canvas) and its
+   * click count: the garden's name answers the pointer */
+  const view = { cam: new THREE.Vector3(0, -99, 0), ray: null as THREE.Ray | null, clicks: 0 }
   const tex = (w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, srgb = true) => {
     const c = document.createElement('canvas')
     c.width = w
@@ -1988,6 +1986,7 @@ export function buildHq(
     const PAPER = new THREE.Color('#efeadf')
     const GLOW = new THREE.Color(LIME)
     const R = 4.2
+    let quietFor = 0
 
     dynamic.push({
       tick: (t, dt) => {
@@ -2009,17 +2008,29 @@ export function buildHq(
           }
         }
         ptr.on += ((over ? 1 : 0) - ptr.on) * Math.min(1, dt * 4)
-        view.hover = ''
 
         // a slow sheen runs across the name now and then
         const sheen = ((t * 0.12) % 1.6) - 0.3
         const sx = C.x1 - sheen * SPAN_X
         const k = 1 - Math.exp(-dt * 7) // the springs' pull this frame
         const damp = Math.exp(-dt * 5)
+        // once nothing has touched it for a few seconds and the springs have settled, the
+        // points rest where they are: only the sheen's colour moves (no position upload)
+        const live = ptr.on > 0.01 || waves.some((W) => t - W.t0 < 6)
+        quietFor = live ? 0 : quietFor + dt
+        const sim = quietFor < 3
         for (let i = 0; i < N; i++) {
           const i3 = i * 3
           const hx = home[i3]
           const hz = home[i3 + 2]
+          const sh = Math.exp(-((hx - sx) ** 2) * 0.05)
+          const b = 0.42 + 0.12 * seed[i] + sh * 0.5
+          if (!sim) {
+            col[i3] = PAPER.r * b
+            col[i3 + 1] = PAPER.g * b
+            col[i3 + 2] = PAPER.b * b
+            continue
+          }
           let tx = hx
           let ty = 0.14 + 0.05 * Math.sin(t * 0.8 + seed[i] * 6.28)
           let tz = hz
@@ -2053,14 +2064,12 @@ export function buildHq(
           pos[i3] += vel[i3] * dt
           pos[i3 + 1] += vel[i3 + 1] * dt
           pos[i3 + 2] += vel[i3 + 2] * dt
-          const sh = Math.exp(-((hx - sx) ** 2) * 0.05)
-          const b = 0.42 + 0.12 * seed[i] + sh * 0.5
           const l = Math.min(1, lift * 1.3)
           col[i3] = (PAPER.r * (1 - l) + GLOW.r * l) * (b + l * 0.9)
           col[i3 + 1] = (PAPER.g * (1 - l) + GLOW.g * l) * (b + l * 0.9)
           col[i3 + 2] = (PAPER.b * (1 - l) + GLOW.b * l) * (b + l * 0.9)
         }
-        geo.attributes.position.needsUpdate = true
+        if (sim) geo.attributes.position.needsUpdate = true
         geo.attributes.color.needsUpdate = true
       },
     })
@@ -2068,6 +2077,8 @@ export function buildHq(
 
   /* ---------------------------------------------------- merge statics */
   const merged_: THREE.Mesh[] = []
+  /** each room's pivot of animated pieces, culled by distance in update() */
+  const roomGroups: THREE.Group[] = []
   {
     // then each room is turned and set in its place round the courtyard
     if (rooms >= 2) {
@@ -2080,6 +2091,10 @@ export function buildHq(
           g.matrixAutoUpdate = false
           g.matrix.copy(hqRoomMatrix(i))
           g.userData.pivot = true
+          if (host === dyn) {
+            g.userData.room = i
+            roomGroups.push(g)
+          }
           host.add(g)
           pivots.set(key, g)
         }
@@ -2225,15 +2240,21 @@ export function buildHq(
     }
   }
 
-  const update = (t: number, dt: number, v?: { cam: THREE.Vector3; quat: THREE.Quaternion; ray: THREE.Ray | null; clicks: number }) => {
+  const update = (t: number, dt: number, v?: { cam: THREE.Vector3; ray: THREE.Ray | null; clicks: number }) => {
     if (v) {
       view.cam.copy(v.cam)
-      view.quat.copy(v.quat)
       view.ray = v.ray
       view.clicks = v.clicks
     }
     holoMats.forEach((m) => (m.uniforms.uTime.value = t))
     dynamic.forEach((d) => d.tick(t, dt))
+    // a room's own pieces (signs, glows, screens, props) are drawn only while the camera is
+    // within reach of it: across the courtyard or over the roofs they are out of sight anyway
+    for (const g of roomGroups) {
+      const [x0, x1, z0, z1] = HQ_FOOT[g.userData.room as number]
+      const d = Math.hypot(Math.max(x0 - view.cam.x, 0, view.cam.x - x1), Math.max(z0 - view.cam.z, 0, view.cam.z - z1), Math.max(0, view.cam.y - 8))
+      g.visible = d < (g.visible ? 36 : 34)
+    }
   }
   const dispose = () => {
     const gone = new Set<THREE.Material>()
@@ -2248,7 +2269,7 @@ export function buildHq(
     parent.remove(dyn, ...merged_, ...pool)
     textures.forEach((t) => t.dispose())
   }
-  return { setLights, setLightsAt, update, dispose, view }
+  return { setLights, setLightsAt, update, dispose }
 }
 
 /* ------------------------------------------------------------- the view from the roof */
@@ -2654,6 +2675,18 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     mirror.position.set(0, 0.03, zMid(1))
     mirror.matrixAutoUpdate = false
     scene.add(mirror)
+    // it reflects only what is within ~34 m: its fog has faded anything further to nothing, and
+    // drawing the whole building a second time for it was most of a frame's draw calls
+    const reflect = mirror.onBeforeRender.bind(mirror)
+    mirror.onBeforeRender = (r, s, cam, ...rest) => {
+      const pc = cam as THREE.PerspectiveCamera
+      const far = pc.far
+      pc.far = Math.min(far, 34)
+      pc.updateProjectionMatrix()
+      reflect(r, s, cam, ...rest)
+      pc.far = far
+      pc.updateProjectionMatrix()
+    }
   }
 
   /* ---------------------------------------------------- camera path */
@@ -2685,10 +2718,11 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
   const sway = new THREE.Vector3()
   const fwd = new THREE.Vector3()
   let firstFrame = true
+  let fadeMats: THREE.MeshBasicMaterial[] | null = null
   const rayc = new THREE.Raycaster()
   const ndc = new THREE.Vector2()
   const frame = (t: number, dt: number, k: number, pointer: HqPointer) => {
-    if (import.meta.env.DEV) Object.assign(window, { __hq: { frame, scene, camera } }) // dev-only inspection hook
+    if (import.meta.env.DEV) Object.assign(window, { __hq: { frame, scene, camera, renderer } }) // dev-only inspection hook
     const kk = Math.max(0, k)
     hqPose(kk, cp, cl)
     // dev only: window.__hqCam = [[x, y, z], [lx, ly, lz]] places the camera anywhere, for checking views
@@ -2745,7 +2779,24 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       rayc.setFromCamera(ndc.set(pointer.nx, pointer.ny), camera)
       ray = rayc.ray
     }
-    hq.update(t, dt, { cam: camera.position, quat: camera.quaternion, ray, clicks: pointer.clicks ?? 0 })
+    hq.update(t, dt, { cam: camera.position, ray, clicks: pointer.clicks ?? 0 })
+    // a glow faded fully out (opacity or additive colour at zero) is skipped, not drawn as nothing
+    if (!fadeMats) {
+      const list: THREE.MeshBasicMaterial[] = (fadeMats = [])
+      const seen = new Set<THREE.Material>()
+      scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material
+        for (const x of Array.isArray(m) ? m : m ? [m] : [])
+          if (!seen.has(x) && x.transparent && x.visible && !(x as THREE.ShaderMaterial).isShaderMaterial) {
+            seen.add(x)
+            list.push(x as THREE.MeshBasicMaterial)
+          }
+      })
+    }
+    for (const m of fadeMats) {
+      const c = m.blending === THREE.AdditiveBlending && !m.vertexColors && m.color ? m.color.r + m.color.g + m.color.b : 1
+      m.visible = m.opacity > 0.002 && c > 0.002
+    }
     if (composer) composer.render()
     else renderer.render(scene, camera)
     // adapt the resolution (dt is clamped at 0.05 upstream; over ~22 ms we miss 60 fps)
@@ -2839,5 +2890,5 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
     renderer.dispose()
   }
 
-  return { canvas, frame, panelQuad, panelVis, resize, dispose, cam: camera.position, hover: () => hq.view.hover }
+  return { canvas, frame, panelQuad, panelVis, resize, dispose, cam: camera.position }
 }

@@ -270,7 +270,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
     let dispose: (() => void) | null = null
     const pointer: { x: number; y: number; nx?: number; ny?: number; clicks: number } = { x: 0, y: 0, clicks: 0 }
     const target = { x: 0, y: 0 }
-    /** where the pointer is on the canvas, for the garden and the roof you can play with */
+    /** where the pointer is on the canvas, for the name in the garden */
     const aim = { x: 0, y: 0, on: false }
     let aimOff = 0
     const setAim = (e: PointerEvent) => {
@@ -399,7 +399,6 @@ export default function HqWalk({ ready }: { ready: boolean }) {
           let onScreen = false
           let last = performance.now()
           let time = 0
-          let hovering = ''
           const hostEl = host.current
           const frame = (now: number) => {
             const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
@@ -416,12 +415,6 @@ export default function HqWalk({ ready }: { ready: boolean }) {
             const dk = import.meta.env.DEV ? (window as unknown as { __hqK?: number }).__hqK : undefined
             const k = dk ?? hq.k
             scene.frame(time, dt, k, pointer)
-            const hv = scene.hover()
-            if (hv !== hovering) {
-              hovering = hv
-              if (hv) document.body.dataset.hqPlay = hv
-              else delete document.body.dataset.hqPlay
-            }
             cam.x = scene.cam.x
             cam.y = scene.cam.y
             cam.z = scene.cam.z
@@ -460,7 +453,6 @@ export default function HqWalk({ ready }: { ready: boolean }) {
             document.documentElement.removeEventListener('pointerleave', onLeave)
             window.removeEventListener('blur', onLeave)
             window.clearTimeout(aimOff)
-            delete document.body.dataset.hqPlay
             panels.forEach((p) => (p.style.transform = p.style.opacity = p.style.pointerEvents = ''))
             scene.dispose()
             canvas.remove()
