@@ -12,7 +12,7 @@ const YEAR = new Date().getFullYear()
 
 export default function Footer() {
   return (
-    <footer data-theme="dark" className="relative border-t border-line bg-ink pt-20 text-paper md:pt-28">
+    <footer data-theme="dark" className="relative bg-ink pt-20 text-paper md:pt-28">
       <div className="container-x">
         <div className="grid gap-14 md:grid-cols-12">
           <div className="md:col-span-5">

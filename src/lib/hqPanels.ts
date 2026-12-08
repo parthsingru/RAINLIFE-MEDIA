@@ -173,19 +173,14 @@ const ROUTES: Record<string, (V3 | Shot)[]> = {
 /** the walk value at panel i's stop: 0 is the drone's last frame of the building */
 export const kOf = (i: number) => (i === 0 ? 0.3 : i)
 const LAST = PANELS.length - 1
-/** up the stair to the roof terrace, the view from it, then out over the show */
+/** up the stair to the roof terrace, the view from it, then up over the logo in its deck */
 export const K_ROOF = LAST + 0.7
 export const K_VIEW = LAST + 2.2
 export const K_FLY = LAST + 3
 export const K_END = LAST + 3.8
 
-/**
- * The drone shot's last frame, from the festival's world into the HQ's (the venue stands the
- * HQ at (62, 0.02, 2), turned −90°: local x = world z − 2, local z = 62 − world x).
- * Keep in step with venue.ts's dronePath end and droneLook at 1.
- */
-const fromVenue = (x: number, y: number, z: number): V3 => [z - 2, y - 0.02, 62 - x]
-export const DRONE_END = { p: fromVenue(-8, 38, 45), look: fromVenue(-7, 18, -46) }
+/** the big logo laid in the roof terrace's deck (the brand room's own coordinates): the walk ends over it */
+export const ROOF_LOGO = { x: 1.6, z: zTop(7) - 9.2, w: 11 }
 
 /** [k, position, look, pass]: the walk eases to a stop at every key but the "pass" ones */
 export type Key = [number, V3, V3, boolean?]
@@ -211,7 +206,7 @@ export function walkKeys(aspect: number): Key[] {
     k.push([kOf(i), pos, look])
   })
   // the finale: across the brand room to the stair, up through the well onto the roof,
-  // out over the garden and the building to the show; then up and away toward it
+  // out over the garden and the building to the show
   const sx = STAIR.x
   const r7 = (x: number, y: number, z: number) => RW(7, x, y, z)
   k.push([LAST + 0.45, r7(sx - 1.2, 1.75, STAIR.z0 + 1.2), r7(sx, 3.4, STAIR.z0 - 8)])
@@ -219,11 +214,14 @@ export function walkKeys(aspect: number): Key[] {
   k.push([LAST + 1.1, r7(sx - 0.2, DECK_Y + 1.68, STAIR.z1 - 1.6), r7(sx - 3, DECK_Y + 1.8, STAIR.z1 - 4)])
   k.push([LAST + 1.6, r7(3.2, DECK_Y + 1.7, STAIR.z1 - 2.2), [26, DECK_Y - 2.5, -64]])
   k.push([K_VIEW, r7(1.4, DECK_Y + 2.1, STAIR.z1 + 0.4), [8, DECK_Y - 0.6, -20]])
-  k.push([K_FLY, [6, 24, -66], [-24, 8, 150]])
-  // the intro's last frame (the drone, high over the show, the fireworks above it), in the
-  // HQ's own coordinates: the festival draws the same camera and the two scenes cross over
-  // while it flies, so the walk ends on the very frame the intro ended on
-  k.push([K_END, DRONE_END.p, DRONE_END.look])
+  // then up off the deck and over it, turning down onto the logo laid in it: the last frame
+  // (straight above it, a touch tilted so the logo reads the right way up)
+  const L = ROOF_LOGO
+  const vf = (hqFov(aspect) * Math.PI) / 180
+  const hf = 2 * Math.atan(Math.tan(vf / 2) * aspect)
+  const hgt = (L.w / (aspect >= 0.8 ? 0.5 : 0.86)) / (2 * Math.tan(hf / 2))
+  k.push([K_FLY, r7(L.x - 7, DECK_Y + hgt * 0.55, L.z + 2), r7(L.x, DECK_Y, L.z)])
+  k.push([K_END, r7(L.x - hgt * 0.16, DECK_Y + hgt, L.z), r7(L.x, DECK_Y, L.z)])
   return k
 }
 

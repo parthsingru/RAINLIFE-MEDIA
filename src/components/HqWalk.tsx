@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { gsap, isTouch, prefersReducedMotion, ScrollTrigger } from '../lib/gsap'
 import { scrollToTarget } from '../lib/scroll'
-import { venueInput, venueStage, whenVenue } from '../lib/venue'
+import { venueInput, whenVenue } from '../lib/venue'
 import { HQ_ROOM_LIST } from '../lib/hqRooms'
 import { HQ_COURT, HQ_FOOT, HQ_LINKS, HQ_PLAN, ZONE_GARDEN, ZONE_LINK, ZONE_ROOF, zoneAt } from '../lib/hqPlan'
 import { K_END, K_FLY, K_ROOF, K_VIEW, PANELS, kOf, panelPlace, setPanelAspect, walkLegs } from '../lib/hqPanels'
@@ -120,6 +120,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
     const ctx = gsap.context(() => {
       const toK = gsap.quickTo(hq, 'k', { duration: reduced ? 0.01 : 1.0, ease: 'power3.out' })
       let pts: [number, number][] = []
+      let fadeY = [Infinity, Infinity]
       const measure = (self: ScrollTrigger) => {
         const vh = window.innerHeight
         // from the drone's last frame, one continuous walk: across the plaza (still drawn by
@@ -133,14 +134,16 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         })
         // then up the stair to the roof terrace, a moment there, and out over the show
         const r0 = layoutTop(el.querySelector<HTMLElement>('[data-hq-roof]'))
-        // (the roof block is 3 screens: 2 of scroll once its top reaches the top of the screen)
+        // (the roof block is 4 screens: 3 of scroll once its top reaches the top of the screen):
+        // the view, then up over the logo in the deck, a beat on it, then into the footer
         push(r0 + vh * 0.1, LAST + 0.3)
         push(r0 + vh * 0.75, K_VIEW)
         push(r0 + vh * 1.0, K_VIEW)
-        push(r0 + vh * 1.5, K_FLY)
-        push(self.end - vh * 0.15, K_END)
+        push(r0 + vh * 1.6, K_FLY)
+        push(r0 + vh * 2.2, K_END)
         push(self.end, K_END)
         pts = p
+        fadeY = [self.end - vh * 0.6, self.end]
       }
       const kAt = (y: number) => {
         if (!pts.length || y <= pts[0][0]) return 0
@@ -201,20 +204,12 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         }
         if (bar) bar.style.transform = `scaleY(${Math.min(1, k / K_END)})`
         if (rail) rail.style.opacity = String(Math.min(1, Math.max(0, (LAST + 0.4 - k) / 0.3)))
-        // the finale: the festival's own scene, on the frame the intro ends on
+        // the finale: over the logo in the roof deck, the screen settles into the footer's ink
         if (fin) {
-          // both scenes fly the same camera now: they cross over once it is out past the
-          // building's front, over the forecourt, and it lands on the intro's last frame
-          venueStage.k = k
-          const f = Math.round(smooth((k - (K_FLY + 0.38)) / 0.27) * 1000) / 1000
+          const f = Math.round(smooth((window.scrollY - fadeY[0]) / (fadeY[1] - fadeY[0])) * 1000) / 1000
           if (f !== finOn) {
             finOn = f
             fin.style.opacity = String(f)
-            const want = f > 0 ? fin : null
-            if (venueStage.el !== want) {
-              venueStage.el = want
-              venueStage.wake?.()
-            }
           }
         }
         if (map) {
@@ -246,8 +241,6 @@ export default function HqWalk({ ready }: { ready: boolean }) {
       return () => {
         gsap.ticker.remove(tick)
         mapRo?.disconnect()
-        venueStage.el = null
-        venueStage.wake?.()
       }
     }, el)
     return () => ctx.revert()
@@ -469,8 +462,8 @@ export default function HqWalk({ ready }: { ready: boolean }) {
           )}
         </div>
         <div className="absolute inset-0 bg-[radial-gradient(120%_85%_at_50%_45%,transparent_40%,rgba(8,8,8,0.85)_100%)]" />
-        {/* the finale: the festival's scene is lent here for the intro's last frame */}
-        <div ref={finale} className="absolute inset-0" style={{ opacity: 0 }} aria-hidden="true" />
+        {/* the finale: the rooftop shot settles into the footer's ink */}
+        <div ref={finale} className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(8,8,8,0.72),#080808_45%)]" style={{ opacity: 0 }} aria-hidden="true" />
       </div>
       {/* the rail and the room counter, above the panels */}
       <div data-hq-layer className="pointer-events-none sticky top-0 z-30 h-0" style={{ opacity: 0 }}>
@@ -592,7 +585,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         ))}
       </div>
       {/* the climb to the roof terrace, the view from it, and out over the show */}
-      <div data-hq-roof aria-hidden="true" className={flat ? 'h-0' : 'h-[300svh]'} />
+      <div data-hq-roof aria-hidden="true" className={flat ? 'h-0' : 'h-[400svh]'} />
     </div>
   )
 }
