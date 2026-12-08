@@ -3,6 +3,7 @@ import { gsap, isTouch, prefersReducedMotion, ScrollTrigger } from '../lib/gsap'
 import { scrollToTarget } from '../lib/scroll'
 import { venueInput, whenVenue } from '../lib/venue'
 import { HQ_ROOM_LIST } from '../lib/hqRooms'
+import { HQ_COURT, HQ_FOOT, HQ_LINKS, HQ_PLAN } from '../lib/hqPlan'
 import HqSlides from './HqSlides'
 
 /**
@@ -21,11 +22,19 @@ import HqSlides from './HqSlides'
  */
 const ROOMS = HQ_ROOM_LIST
 const hq = { k: 0 }
-/** the camera's spot in the building (x across, z along: plaza +12 … brand room −126) */
+/** the camera's spot in the building (x across, z away from the plaza) */
 const cam = { x: 0, z: 14, live: false }
-/** the floor map: the plaza then seven rooms, drawn to scale along the walk */
-const PLAN = [12, 18, 18, 18, 18, 18, 18, 18]
-const PLAN_LEN = PLAN.reduce((a, b) => a + b, 0)
+/**
+ * the floor map: the building from above, to scale, the plaza on the left and the walk
+ * running right round the courtyard (map across = −z, map down = x)
+ */
+const MAP = { z0: 12, z1: -99, x0: -11, x1: 67 }
+const MAP_W = MAP.z0 - MAP.z1
+const MAP_H = MAP.x1 - MAP.x0
+const mapX = (z: number) => (MAP.z0 - z) / MAP_W
+const mapY = (x: number) => (x - MAP.x0) / MAP_H
+const pct = (f: number) => `${(f * 100).toFixed(2)}%`
+const footOf = (x: number, z: number) => HQ_FOOT.findIndex(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1)
 /** the sections are on the walls (the scene is up) */
 const walls = { on: false }
 
@@ -216,13 +225,16 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         if (map) {
           // it stays on up the stair, then leaves the view from the roof clear
           map.style.opacity = String(Math.min(1, Math.max(0, (8.75 - k) / 0.2)))
-          // before the 3D office is up, a rough spot from the walk's progress
-          const z = cam.live ? cam.z : k < 0.3 ? 14 - (k / 0.3) * 18 : -(Math.min(7.5, k) * 18 - 9)
-          const x = cam.live ? cam.x : 0
+          // before the 3D office is up, a rough spot from the walk's progress (the room's centre)
+          const near = HQ_PLAN[Math.min(7, Math.max(0, Math.round(k)))]
+          const z = cam.live ? cam.z : near[1]
+          const x = cam.live ? cam.x : near[0]
           const roof = k > 7.95
-          const cell = z > 0 ? 0 : Math.min(7, Math.floor(-z / 18) + 1)
-          const px = Math.min(1, Math.max(0, (12 - z) / PLAN_LEN))
-          const py = Math.min(1, Math.max(0, (x + 8) / 16))
+          // in a glass link, the room you came from stays lit
+          const f = footOf(x, z)
+          const cell = f >= 0 ? f : Math.max(0, here === 8 ? 7 : here)
+          const px = Math.min(1, Math.max(0, mapX(z)))
+          const py = Math.min(1, Math.max(0, mapY(x)))
           if (dot) dot.style.transform = `translate(${(px * mapW).toFixed(1)}px, ${(py * mapH).toFixed(1)}px)`
           const spot = roof ? 8 : cell
           if (spot !== here) {
@@ -518,7 +530,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           <nav
             aria-label="Floor map of the RAINLIFE MEDIA HQ"
             data-hq-map
-            className="pointer-events-auto absolute bottom-[4.75rem] left-4 z-20 w-[min(40vw,15rem)] md:bottom-[clamp(1.25rem,4.5vh,2.5rem)] md:left-[clamp(1rem,2.5vw,2.25rem)]"
+            className="pointer-events-auto absolute bottom-[4.75rem] left-4 z-20 w-[min(36vw,12rem)] md:bottom-[clamp(1.25rem,4.5vh,2.5rem)] md:left-[clamp(1rem,2.5vw,2.25rem)]"
           >
             <p className="mb-1.5 flex items-center gap-2 text-[0.6rem] uppercase tracking-[0.18em] text-paper/45 md:mb-2">
               <span className="hidden md:inline">You are in</span>
@@ -526,7 +538,30 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
                 {ROOMS[0].name}
               </span>
             </p>
-            <div data-hq-strip className="relative flex h-6 gap-[2px] md:h-8">
+            <div data-hq-strip className="relative w-full" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }}>
+              {/* the courtyard and the glass links */}
+              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" viewBox={`0 0 ${MAP_W} ${MAP_H}`}>
+                <rect
+                  x={MAP.z0 - HQ_COURT.z1}
+                  y={HQ_COURT.x0 - MAP.x0}
+                  width={HQ_COURT.z1 - HQ_COURT.z0}
+                  height={HQ_COURT.x1 - HQ_COURT.x0}
+                  rx="2"
+                  className="fill-lime/[0.06] stroke-paper/15"
+                  strokeDasharray="2 2"
+                  strokeWidth="0.6"
+                />
+                {HQ_LINKS.map((pts, n) => (
+                  <polyline
+                    key={n}
+                    points={pts.map(([x, z]) => `${MAP.z0 - z},${x - MAP.x0}`).join(' ')}
+                    fill="none"
+                    className="stroke-paper/30"
+                    strokeWidth="2.4"
+                    strokeLinejoin="round"
+                  />
+                ))}
+              </svg>
               {ROOMS.map((r, i) => (
                 <button
                   key={r.id}
@@ -537,9 +572,14 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
                   data-cursor="hover"
                   title={r.name}
                   aria-label={`Go to the ${r.name.toLowerCase()}`}
-                  style={{ flex: PLAN[i] }}
-                  className={`h-full border border-paper/20 bg-ink/55 backdrop-blur-sm transition-colors duration-500 hover:border-lime/70 data-[on=true]:border-lime/80 data-[on=true]:bg-lime/15 ${
-                    i === 0 ? 'rounded-l-md border-dashed' : i === ROOMS.length - 1 ? 'rounded-r-md' : ''
+                  style={{
+                    left: pct(mapX(HQ_FOOT[i][3])),
+                    width: pct((HQ_FOOT[i][3] - HQ_FOOT[i][2]) / MAP_W),
+                    top: pct(mapY(HQ_FOOT[i][0])),
+                    height: pct((HQ_FOOT[i][1] - HQ_FOOT[i][0]) / MAP_H),
+                  }}
+                  className={`absolute rounded-[3px] border border-paper/20 bg-ink/55 backdrop-blur-sm transition-colors duration-500 hover:border-lime/70 data-[on=true]:border-lime/80 data-[on=true]:bg-lime/15 ${
+                    i === 0 ? 'border-dashed' : ''
                   }`}
                 />
               ))}
