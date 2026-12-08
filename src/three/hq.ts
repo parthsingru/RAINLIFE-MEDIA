@@ -10,7 +10,7 @@
  *   1  lobby            About           reception desk, holographic logo, gallery wall, lounge
  *   2  studio           Expertise       five workstations; the expertise projected as a hologram
  *   3  screening room   Work            curved LED wall (labelled placeholders), tiered seats
- *   4  IP hall          IPs             each IP's card behind its own holo pedestal, the posters
+ *   4  IP hall          IPs             three holo pedestals, each IP's content inside its hologram
  *   5  events room      Events          holo city table, the Winter Yard poster, a calendar
  *   6  workshop         Approach        glass boards with the five steps, the idea core
  *   7  brand room       Contact         the original logo on a light wall, a portal ring
@@ -375,6 +375,7 @@ export function buildHq(
   const holo = (map: THREE.Texture | null, w: number, h: number, p: V3, tint: string, opts: { ry?: number; mix?: number; rings?: boolean; puck?: boolean; k?: number; cone?: number; coneR?: number } = {}) => {
     const g = new THREE.Group()
     g.position.set(...p)
+    g.userData.keep = true // a hologram is a set piece, never cleared out of the way
     dyn.add(g)
     const lift = opts.puck === false ? 0 : 0.25
     if (opts.puck !== false) {
@@ -910,17 +911,17 @@ export function buildHq(
     const t = zTop(i)
     const s = SIDE(i)
     sign(['Our IPs'], 2.6, [s * (W - 0.1), 4.6, t - 9.5], -s * Math.PI / 2, { size: 130, weight: 800, sub: 'Built in-house', subColor: PINK }, 1.2)
-    // each IP's card stands against the wall, its logo hologram on a pedestal in front of it
+    // each IP's hologram on its pedestal: the IP's content is inside it (the page's own panel, shown on hover)
     IPS.forEach((ip, n) => {
       const P = PANELS[panelIndex(`ip-${n}`)]
       if (!P?.prop) return
       const [px, , pz] = P.prop
       const lt = ipLogos[n] ? imgTex(ipLogos[n], 0, 0, 0, 0, 512) : null
-      cyl(0.5, 0.62, 0.7, M.white, [px, 0.35, pz], 48)
+      cyl(0.5, 0.62, 0.7, M.white, [px, 0.35, pz], 48).userData.keep = true
       const inlay = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.04, 8, 64), emit(ip.tones[0], 1.6))
       inlay.rotation.x = Math.PI / 2
       place(inlay, [px, 0.02, pz], 0)
-      holo(lt, 1.3, 1.3, [px, 0.7, pz], ip.tones[0], { ry: Math.PI / 2 - 0.3, mix: 0.1, rings: true })
+      holo(lt, 1.7, 1.7, [px, 0.7, pz], ip.tones[0], { ry: Math.PI / 2, mix: 0.1, rings: true })
       wash(ip.tones[0], 4, 4.5, [-(W - 0.3), 2.4, P.p[2]], Math.PI / 2, 0.18)
     })
     // the posters we have, framed big on the opposite wall
@@ -1346,8 +1347,8 @@ export function buildHq(
     const units: THREE.Object3D[] = []
     for (const host of [statics, dyn])
       for (const o of host.children) {
-        if (o.userData.pivot) units.push(...o.children)
-        else if (!o.userData.placed) units.push(o)
+        if (o.userData.pivot) units.push(...o.children.filter((c) => !c.userData.keep))
+        else if (!o.userData.placed && !o.userData.keep) units.push(o)
       }
     const bb = new THREE.Box3()
     const size = new THREE.Vector3()

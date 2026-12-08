@@ -133,6 +133,108 @@ function EventList() {
   )
 }
 
+/**
+ * An IP inside its hologram: over the pedestal only the logo hologram shows (drawn in the
+ * 3D room); point at it (or tap it, or tab to it) and the IP's content lights up inside it.
+ */
+function IpHolo({ n }: { n: number }) {
+  const p = IPS[n]
+  const [hover, setHover] = useState(false)
+  const [tapped, setTapped] = useState(false)
+  const [focus, setFocus] = useState(false)
+  const open = hover || tapped || focus
+  const film = p.media.find((m) => /\.(mp4|webm)$/i.test(m.src))
+  const still = p.media.find((m) => !/\.(mp4|webm)$/i.test(m.src))
+  const tone = p.tones[0]
+  return (
+    <div
+      className="relative"
+      data-cursor="View"
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(true)}
+      onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(false)}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('a')) return
+        setTapped((t) => !t)
+      }}
+      onFocus={() => setFocus(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setFocus(false)}
+    >
+      {/* the content, inside the hologram: lit only while you point at it */}
+      <div
+        className="relative overflow-hidden rounded-[28px] border text-paper transition-[opacity,transform] duration-700 ease-out"
+        style={{
+          opacity: open ? 1 : 0,
+          transform: open ? 'scale(1)' : 'scale(0.96)',
+          borderColor: `${tone}88`,
+          background: `linear-gradient(180deg, ${tone}2e, rgba(8,9,12,0.72) 45%, ${tone}22)`,
+          boxShadow: `0 0 90px ${tone}55, inset 0 0 60px ${tone}22`,
+          textShadow: `0 0 18px ${tone}88`,
+        }}
+      >
+        <div className="px-8 pb-5 pt-7">
+          <Head no="05" label={`Our IPs · ${String(n + 1).padStart(2, '0')}/${String(IPS.length).padStart(2, '0')}`} />
+          {n === 0 && (
+            <h2 id="ips-title" className="display -mt-1 mb-2 text-[56px] leading-none">
+              Ideas we <span className="text-lime">own.</span>
+            </h2>
+          )}
+        </div>
+        <div className="relative aspect-[16/10] overflow-hidden bg-ink-2/60">
+          {film ? (
+            <Loop src={ipImage(p, film.src)} poster={film.poster ? ipImage(p, film.poster) : undefined} label={film.alt} />
+          ) : still ? (
+            <img src={ipImage(p, still.src)} alt={still.alt} loading="lazy" className="h-full w-full object-cover" />
+          ) : (
+            <div className="grid h-full w-full place-items-center" style={{ background: `radial-gradient(70% 70% at 50% 40%, ${tone}40, transparent 70%), radial-gradient(60% 60% at 70% 80%, ${p.tones[1]}26, transparent 70%)` }}>
+              <IpBadge ip={p} decorative className="h-28 w-28" />
+            </div>
+          )}
+          {p.media.length === 0 && (
+            <span className="absolute left-4 top-4 rounded-full border border-paper/25 bg-ink/70 px-3 py-1 text-[13px] uppercase tracking-[0.16em] text-paper/75">Imagery coming soon</span>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-4 px-8 py-6">
+          <h3 className="display flex items-center gap-3 text-[40px] leading-tight">
+            <IpBadge ip={p} decorative className="h-12 w-12 shrink-0" />
+            {p.name}
+          </h3>
+          <a
+            href={igUrl(p.handle)}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-cursor="hover"
+            aria-label={`@${p.handle} on Instagram (opens in a new tab)`}
+            className="grid h-14 w-14 shrink-0 place-items-center rounded-full border border-paper/25 transition-colors hover:border-lime hover:bg-lime hover:text-ink"
+          >
+            <InstagramIcon size={22} strokeWidth={1.7} />
+          </a>
+        </div>
+      </div>
+      {/* until then: the IP's name under the hologram, and how to open it */}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`Show ${p.name}`}
+        onClick={(e) => {
+          e.stopPropagation()
+          setTapped((t) => !t)
+        }}
+        className="absolute inset-x-0 bottom-3 mx-auto flex w-max flex-col items-center gap-2 transition-opacity duration-500"
+        style={{ opacity: open ? 0 : 1, pointerEvents: open ? 'none' : 'auto' }}
+      >
+        <span className="display text-[34px] text-paper" style={{ textShadow: `0 0 24px ${tone}` }}>
+          {p.name}
+        </span>
+        <span className="flex items-center gap-3 rounded-full border px-5 py-2 text-[15px] uppercase tracking-[0.2em] text-paper/85" style={{ borderColor: `${tone}99`, background: 'rgba(8,9,12,0.55)' }}>
+          <span className="inline-block h-2 w-2 animate-pulse rounded-full" style={{ background: tone }} />
+          <span className="hidden [@media(hover:hover)]:inline">Hover the hologram</span>
+          <span className="[@media(hover:hover)]:hidden">Tap the hologram</span>
+        </span>
+      </button>
+    </div>
+  )
+}
+
 /** a section's number and name, above its headline */
 const Head = ({ no, label }: { no?: string; label: string }) => (
   <p className={`${eyebrow} mb-5 flex items-center gap-4 text-paper/55`}>
@@ -317,54 +419,7 @@ export function panelContent(id: string, narrow = false): ReactNode {
       )
   }
   const ip = /^ip-(\d)$/.exec(id)
-  if (ip) {
-    const n = +ip[1]
-    const p = IPS[n]
-    const film = p.media.find((m) => /\.(mp4|webm)$/i.test(m.src))
-    const still = p.media.find((m) => !/\.(mp4|webm)$/i.test(m.src))
-    return (
-      <div className={`${glass} !p-0 overflow-hidden`} style={{ boxShadow: `0 0 80px ${p.tones[0]}30` }}>
-        <div className="px-8 pb-5 pt-7">
-          <Head no="05" label={`Our IPs · ${String(n + 1).padStart(2, '0')}/${String(IPS.length).padStart(2, '0')}`} />
-          {n === 0 && (
-            <h2 id="ips-title" className="display -mt-1 mb-2 text-[56px] leading-none">
-              Ideas we <span className="text-lime">own.</span>
-            </h2>
-          )}
-        </div>
-        <div className="relative aspect-[16/10] overflow-hidden bg-ink-2">
-          {film ? (
-            <Loop src={ipImage(p, film.src)} poster={film.poster ? ipImage(p, film.poster) : undefined} label={film.alt} />
-          ) : still ? (
-            <img src={ipImage(p, still.src)} alt={still.alt} loading="lazy" className="h-full w-full object-cover" />
-          ) : (
-            <div className="grid h-full w-full place-items-center" style={{ background: `radial-gradient(70% 70% at 50% 40%, ${p.tones[0]}40, transparent 70%), radial-gradient(60% 60% at 70% 80%, ${p.tones[1]}26, transparent 70%)` }}>
-              <IpBadge ip={p} decorative className="h-28 w-28" />
-            </div>
-          )}
-          {p.media.length === 0 && (
-            <span className="absolute left-4 top-4 rounded-full border border-paper/25 bg-ink/70 px-3 py-1 text-[13px] uppercase tracking-[0.16em] text-paper/75">Imagery coming soon</span>
-          )}
-        </div>
-        <div className="flex items-center justify-between gap-4 px-8 py-6">
-          <h3 className="display flex items-center gap-3 text-[40px] leading-tight">
-            <IpBadge ip={p} decorative className="h-12 w-12 shrink-0" />
-            {p.name}
-          </h3>
-          <a
-            href={igUrl(p.handle)}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-cursor="hover"
-            aria-label={`@${p.handle} on Instagram (opens in a new tab)`}
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-full border border-paper/25 transition-colors hover:border-lime hover:bg-lime hover:text-ink"
-          >
-            <InstagramIcon size={22} strokeWidth={1.7} />
-          </a>
-        </div>
-      </div>
-    )
-  }
+  if (ip) return <IpHolo n={+ip[1]} />
   return null
 }
 

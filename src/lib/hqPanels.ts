@@ -34,20 +34,21 @@ export type Panel = {
   /** on wider screens: how much of the frame it fills (× the usual), and how far (m) the shot leans toward its prop */
   fill?: number
   aim?: number
+  /** a set distance (m) for the shot, in place of filling the frame */
+  dist?: number
 }
 
 const L = (id: string, rail: number, p: V3, face: [number, number], w: number, px: number): Panel => ({ id, rail, zone: 1, room: 1, p, face, w, px })
 const R = (room: number, id: string, rail: number, p: V3, face: [number, number], w: number, px: number): Panel => ({ id, rail, zone: room, room, p, face, w, px })
 const K = (id: string, p: V3, face: [number, number], w: number, px: number): Panel => ({ id, rail: 1, zone: ZONE_LINK, room: 0, p, face, w, px })
 
-/** the IP hall: a card for each IP against the wall, its hologram on a pedestal in front */
+/** the IP hall: each IP's content lives inside its hologram, over its pedestal (shown on hover) */
 const IP_Z = [-57.8, -63.2, -68.6]
 const ipPanel = (n: number): Panel => ({
-  ...R(4, `ip-${n}`, 4, [-7.45, 2.15, IP_Z[n]], [0, IP_Z[n]], 2.9, 560),
+  ...R(4, `ip-${n}`, 4, [-5, 2.5, IP_Z[n]], [0, IP_Z[n]], 2.4, 560),
   maxH: 3.2,
-  prop: [-5.2, 0, IP_Z[n] + 1.9],
-  fill: 0.5,
-  aim: 0.9,
+  prop: [-5, 0, IP_Z[n]],
+  dist: 5,
 })
 
 export const PANELS: Panel[] = [
@@ -108,7 +109,7 @@ export function station(i: number, aspect: number): [V3, V3] {
   const fill = (wide ? 0.74 : 0.9) * (wide ? (P.fill ?? 1) : 1)
   // a little less tall than wide, and sat high: the floor map keeps the bottom left corner
   const vfill = (wide ? 0.68 : 0.72) * (wide ? (P.fill ?? 1) : 1)
-  const d = Math.max(1.3, w / (2 * Math.tan(hf / 2) * fill), h / (2 * Math.tan(vf / 2) * vfill))
+  const d = P.dist ?? Math.max(1.3, w / (2 * Math.tan(hf / 2) * fill), h / (2 * Math.tan(vf / 2) * vfill))
   // a two-shot (an IP and its hologram): the frame leans toward the prop
   let lx = c[0]
   let lz = c[2]
