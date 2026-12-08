@@ -26,7 +26,9 @@ export type Panel = {
   w: number
   px: number
   /** what it is in the room: projected by a hologram, shown on the big screen */
-  kind?: 'holo' | 'screen' | 'wall'
+  kind?: 'holo' | 'screen' | 'wall' | 'boards'
+  /** a set shape (height / width), for a panel the room draws itself ('boards': the DOM copy stays unseen, for screen readers and the flat page) */
+  aspect?: number
   /** the tallest it may stand, in metres (default MAX_H) */
   maxH?: number
   /** a hologram standing in front of it, to one side (room coordinates, on the floor) */
@@ -66,12 +68,16 @@ export const PANELS: Panel[] = [
   ipPanel(2),
   // the events room
   R(5, 'events', 5, [3.2, 2.4, -84.5], [-1, -79], 3.6, 860),
-  // the approach: the five steps take over the brand room's long wall
-  { ...R(7, 'approach', 6, [-7.84, 3.3, -116.6], [0, -116.6], 9.2, 1800), kind: 'wall', maxH: 4.6 },
+  // the approach: the workshop's five glass step boards, stood along the brand room's long wall
+  // (hq.ts builds them from APPROACH_BOARDS; the shot frames the row, kept clear of the stair)
+  { ...R(7, 'approach', 6, [-7.4, 3.15, -116.8], [0, -116.8], 17.0, 1800), kind: 'boards', aspect: 3.9 / 17.0, maxH: 4, fill: 1.12 },
   // the brand room (Contact): standing across the room from it, by the stair
   R(7, 'contact', 7, [3.0, 2.6, -117.5], [-4, -112], 4, 860),
 ]
 export const panelIndex = (id: string) => PANELS.findIndex((p) => p.id === id)
+
+/** the brand room's step boards: x on the -x wall, the first board's z and the spacing (room 7 coordinates) */
+export const APPROACH_BOARDS = { x: -7.4, z0: -110.0, dz: -3.4, y: 2.55 }
 
 /** each panel's shape, height / width, as its content lays out (HqWalk measures it) */
 export const panelAspect: Record<string, number> = {}
@@ -90,7 +96,7 @@ export function panelPlace(P: Panel) {
   const c = P.room ? RW(P.room, x, y, z) : ([x, y, z] as V3)
   const yaw = Math.atan2(P.face[0] - x, P.face[1] - z) + (P.room ? turnOf(P.room) : 0)
   // never taller than the rooms allow: a tall (phone) layout stands narrower instead
-  const a = panelAspect[P.id] ?? 0.62
+  const a = P.aspect ?? panelAspect[P.id] ?? 0.62
   const w = Math.min(P.w, (P.maxH ?? MAX_H) / a)
   return { c, yaw, w, h: w * a }
 }
@@ -109,7 +115,9 @@ export function station(i: number, aspect: number): [V3, V3] {
   const fill = (wide ? 0.74 : 0.9) * (wide ? (P.fill ?? 1) : 1)
   // a little less tall than wide, and sat high: the floor map keeps the bottom left corner
   const vfill = (wide ? 0.68 : 0.72) * (wide ? (P.fill ?? 1) : 1)
-  const d = P.dist ?? Math.max(1.3, w / (2 * Math.tan(hf / 2) * fill), h / (2 * Math.tan(vf / 2) * vfill))
+  let d = P.dist ?? Math.max(1.3, w / (2 * Math.tan(hf / 2) * fill), h / (2 * Math.tan(vf / 2) * vfill))
+  // the brand room's stair runs up its +x side: a shot across the room toward -x stops short of it
+  if (P.room === 7 && P.face[0] > P.p[0]) d = Math.min(d, STAIR.x - STAIR.w / 2 - 0.45 - P.p[0])
   // a two-shot (an IP and its hologram): the frame leans toward the prop
   let lx = c[0]
   let lz = c[2]

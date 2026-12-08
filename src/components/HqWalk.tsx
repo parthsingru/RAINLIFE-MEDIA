@@ -318,7 +318,8 @@ export default function HqWalk({ ready }: { ready: boolean }) {
             }
             for (let i = 0; i < panels.length; i++) {
               const d = far(i)
-              let t = scene.panelVis(i) * (i === focus || k > LAST + 0.4 ? 1 : smooth((d - dF + 0.6) / 0.8))
+              // the room draws a 'boards' panel itself: its DOM copy stays unseen
+              let t = PANELS[i].kind === 'boards' ? 0 : scene.panelVis(i) * (i === focus || k > LAST + 0.4 ? 1 : smooth((d - dF + 0.6) / 0.8))
               const got = (t > 0 || op[i] > 0.01) && scene.panelQuad(i, quad)
               if (got && hasF && i !== focus) {
                 const x0 = Math.min(quad[0], quad[2], quad[4], quad[6])
