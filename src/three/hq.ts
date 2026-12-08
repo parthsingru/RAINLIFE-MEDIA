@@ -1766,18 +1766,12 @@ export function buildHq(
       }
     })
 
-    /* the courtyard, seen through the glass: a lawn round a long lime-edged pool, trees
+    /* the courtyard, seen through the glass: an open lawn (the name is laid across it), trees
        at its edges, low bollards; lit softly from above, as if by the dusk and the rooms */
     const { x0, x1, z0, z1 } = HQ_COURT
     const cx = (x0 + x1) / 2
     const cz = (z0 + z1) / 2
     box(x1 - x0, 0.06, z1 - z0, std('#1d361b', 0.9, 0, { emissive: '#0b1a0a' }), [cx, 0, cz])
-    box(16, 0.3, 6, stoneDark, [cx, 0.15, cz])
-    box(15.2, 0.05, 5.2, phys({ color: '#0b1a22', roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03 }), [cx, 0.29, cz])
-    for (const sd of [-1, 1]) {
-      box(15.4, 0.04, 0.06, M.lime, [cx, 0.31, cz + sd * 2.62])
-      box(0.06, 0.04, 5.2, M.lime, [cx + sd * 7.72, 0.31, cz])
-    }
     const leafA = std('#24603a', 0.6, 0, { emissive: '#0c2414', side: THREE.DoubleSide })
     const leafB = std('#2f7445', 0.6, 0, { emissive: '#0f2c18', side: THREE.DoubleSide })
     const trunk = std('#4a3020', 0.8, 0, { emissive: '#140c07' })
@@ -2168,11 +2162,11 @@ export function buildHq(
     { p: [6, DECK_Y + 2.2, -124], c: LIME, i: 10 },
   ])
   ROOM_LIGHTS.forEach((list, r) => list.forEach((L) => (L.p = RW(Math.min(7, r), ...L.p))))
-  // the garden: a warm wash from above, a fill by the far stones, a little lime off the pool
+  // the garden: a warm wash from above, a fill by the far stones
   ROOM_LIGHTS.push([
     { p: [29, 7, -60], c: '#ffdcb0', i: 150 },
     { p: [29, 4.5, -45], c: '#ffe6c4', i: 60 },
-    { p: [29, 1.4, -60], c: LIME, i: 12 },
+    { p: [29, 4.5, -75], c: '#ffe6c4', i: 40 },
   ])
   // every point light costs every lit material in the scene, so a host scene can ask for fewer
   const pool = Array.from({ length: lights ?? (rooms > 0 ? 6 : 3) }, () => {
