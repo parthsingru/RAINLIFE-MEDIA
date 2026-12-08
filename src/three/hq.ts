@@ -40,7 +40,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js'
 import { APPROACH, EVENTS, IPS, SERVICES, ipImage } from '../lib/site'
 import { HQ_ROOM_LIST } from '../lib/hqRooms'
 import { D, DECK_Y, HEIGHT, HQ_COURT, HQ_FOOT, HQ_LINKS, HQ_PLAN, ROOF_Y, RW, STAIR, W, WELL, ZONE_GARDEN, ZONE_ROOF, blocked, zBot, zMid, zTop, zoneAt, type V3 } from '../lib/hqPlan'
-import { APPROACH_BOARDS, K_FLY, PANELS, ROOF_LOGO, hqFov, panelIndex, panelPlace, panelShape, station, walkKeys, type Key } from '../lib/hqPanels'
+import { APPROACH_BOARDS, K_FLY, PANELS, ROOF_PLATE, hqFov, panelIndex, panelPlace, panelShape, station, walkKeys, type Key } from '../lib/hqPanels'
 
 export type Hq = {
   canvas: HTMLCanvasElement
@@ -1210,16 +1210,6 @@ export function buildHq(
     // round the stair well: open only toward the landing
     parapet(WELL.x0 - 0.12, WELL.x0, WELL.z0, WELL.z1)
     parapet(WELL.x0 - 0.12, WELL.x1, WELL.z1, WELL.z1 + 0.12)
-    // the original logo, big, laid in the deck on a dark inlay (the walk ends looking down on
-    // it): it reads from above with the plaza behind you (text along +z, its top toward +x)
-    if (logoT) {
-      const L = ROOF_LOGO
-      const lh = (L.w * 135) / 402
-      rbox(lh + 1.4, 0.04, L.w + 1.6, 0.02, std('#060709', 0.5, 0.3), [L.x, DECK_Y + 0.02, L.z])
-      for (const s of [-1, 1]) box(lh + 1.4, 0.012, 0.06, M.lime, [L.x, DECK_Y + 0.045, L.z + s * (L.w / 2 + 0.8)])
-      const m = shown(logoT, L.w, lh, [L.x, DECK_Y + 0.05, L.z], 0, 1.3)
-      if (m) m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)))
-    }
     // a lounge facing the view
     sofa([-3.4, DECK_Y, -119.4], 0, 3.2, M.fabricWarm)
     sofa([-6.6, DECK_Y, -116.6], Math.PI / 2, 2.2, M.fabricWarm)
@@ -1236,8 +1226,10 @@ export function buildHq(
       tree([x, DECK_Y + 0.8, z], 1.15)
     }
     // the original logo on a dark plate by the front parapet, facing the deck
-    rbox(2.9, 1.05, 0.08, 0.05, M.dark, [-4.6, DECK_Y + 1.85, t - 0.6], Math.PI)
-    if (logoT) shown(logoT, 2.5, (2.5 * 135) / 402, [-4.6, DECK_Y + 1.85, t - 0.66], Math.PI, 1.2)
+    // (the walk ends on it)
+    const RP = ROOF_PLATE
+    rbox(RP.w, 1.05, 0.08, 0.05, M.dark, [RP.x, DECK_Y + RP.y, RP.z], Math.PI)
+    if (logoT) shown(logoT, 2.5, (2.5 * 135) / 402, [RP.x, DECK_Y + RP.y, RP.z - 0.06], Math.PI, 1.2)
     // festoon lights: slim posts along both sides, warm bulbs sagging between them
     const bulbs: number[] = []
     const rows = [t - 1.5, t - 5.5, t - 9.5] // none right over the last view, where a bulb would fill the screen
