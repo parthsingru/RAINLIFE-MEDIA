@@ -17,6 +17,13 @@ export const venueInput = { intro: 1, scroll: 0, drone: 0, home: 1, hq: 0 }
 export const venueRun = { paused: false }
 
 /**
+ * The site's finale borrows the festival's canvas: while `el` is set, the venue draws
+ * there (sized to it) the very frame the intro ends on (the aerial with the fireworks),
+ * and goes back home when it is cleared. `wake` restarts its loop after a change.
+ */
+export const venueStage: { el: HTMLElement | null; wake?: () => void } = { el: null }
+
+/**
  * Story beats of the walk-in, as `intro` values. The 3D venue measures them from
  * its own camera path when it loads (so they always match what's on screen);
  * the intro overlay reads them to time captions, the ticket HUD and the music.

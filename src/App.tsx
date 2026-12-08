@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { ScrollTrigger } from './lib/gsap'
 import { centreOn, initSmoothScroll, jumpToElement, remeasure, scrollToTarget } from './lib/scroll'
 import { PAGES, getRoute, takePending, type Route } from './lib/router'
-import StepInside from './sections/StepInside'
 import Gallery from './sections/Gallery'
 import Intro from './components/Intro'
 import Nav from './components/Nav'
@@ -13,14 +12,7 @@ import BeatGlow from './components/BeatGlow'
 import Hero from './sections/Hero'
 import HomeJourney from './components/HomeJourney'
 import HqWalk from './components/HqWalk'
-import About from './sections/About'
-import Expertise from './sections/Expertise'
 import Manifesto from './sections/Manifesto'
-import Work from './sections/Work'
-import Ips from './sections/Ips'
-import Events from './sections/Events'
-import Approach from './sections/Approach'
-import Contact from './sections/Contact'
 import Footer from './sections/Footer'
 
 import FrameMonitor from './components/FrameMonitor'
@@ -31,7 +23,7 @@ const HOME_TITLE = `${SITE} — We make ideas move people`
 
 /**
  * One scrolling site in two 3D worlds: the show (hero, manifesto, gallery), then from
- * "Step inside" the RAINLIFE MEDIA HQ, every section in its own room. The addresses #/about, #/work … scroll to their section.
+ * "Step inside" the RAINLIFE MEDIA HQ, its words standing in the rooms as you walk through. The addresses #/about, #/work … scroll to their section.
  */
 function Site({ ready }: { ready: boolean }) {
   return (
@@ -41,16 +33,7 @@ function Site({ ready }: { ready: boolean }) {
         <Manifesto ready={ready} />
         <Gallery ready={ready} />
       </HomeJourney>
-      <HqWalk ready={ready}>
-        <StepInside ready={ready} />
-        <About ready={ready} />
-        <Expertise ready={ready} />
-        <Work ready={ready} />
-        <Ips ready={ready} />
-        <Events ready={ready} />
-        <Approach ready={ready} />
-        <Contact ready={ready} />
-      </HqWalk>
+      <HqWalk ready={ready} />
     </>
   )
 }

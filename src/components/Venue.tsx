@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { isTouch, prefersReducedMotion } from '../lib/gsap'
 import { LOGO_SRC } from '../lib/site'
-import { setVenueStatus, venueInput, venueLoad, venueRun } from '../lib/venue'
+import { setVenueStatus, venueInput, venueLoad, venueRun, venueStage } from '../lib/venue'
 
 /**
  * Full-bleed host for the 3D venue (src/three/venue.ts). three.js loads lazily;
@@ -41,7 +41,11 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
         canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block'
         el.appendChild(canvas)
         let sized = false
+        /** where the canvas is drawn: its home, or the finale it is lent to */
+        let at: HTMLElement = el
+        const FINALE = { intro: 1, scroll: 0, drone: 1, home: 1, hq: 0 }
         const resize = () => {
+          if (at !== el) return
           venue.resize(el.clientWidth || 1, el.clientHeight || 1)
           // the new size is applied on the next drawn frame; a reduced-motion still has no
           // loop, so redraw it here
@@ -54,10 +58,27 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
 
         let last = performance.now()
         let time = 0
+        /** move the canvas to where it is wanted (home, or lent to the finale) */
+        const follow = () => {
+          const want = venueStage.el ?? el
+          if (want === at) return
+          at = want
+          want.appendChild(canvas)
+          venue.resize(want.clientWidth || 1, want.clientHeight || 1)
+        }
+        const lent = () => venueStage.el !== null
         const frame = (now: number) => {
           // rAF timestamps can be slightly older than performance.now() — never step backwards
           const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
           last = now
+          follow()
+          if (lent()) {
+            // the finale: the intro's last frame, live (the fireworks keep going)
+            time += dt
+            venue.frame(time, dt, FINALE, { x: 0, y: 0 })
+            if (!document.hidden) raf = requestAnimationFrame(frame)
+            return
+          }
           if (venueRun.paused) {
             // hidden behind the intro cover: keep the loop alive but draw nothing
             raf = requestAnimationFrame(frame)
@@ -69,15 +90,25 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
           venue.frame(time, dt, venueInput, pointer)
           if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
         }
+        const still = () => {
+          // reduced motion: one settled frame wherever it is shown
+          follow()
+          for (let i = 0; i < 90; i++) venue.frame(8 + i / 30, 1 / 30, lent() ? FINALE : { intro: 1, scroll: 0 }, pointer)
+        }
         const play = () => {
           cancelAnimationFrame(raf)
           last = performance.now()
-          if (onScreen && !document.hidden) raf = requestAnimationFrame(frame)
+          if ((onScreen || lent()) && !document.hidden) raf = requestAnimationFrame(frame)
+        }
+        venueStage.wake = () => {
+          follow()
+          if (reduced) still()
+          else play()
         }
 
         if (reduced) {
           // settle the show for a few simulated seconds, then hold one frame
-          for (let i = 0; i < 90; i++) venue.frame(8 + i / 30, 1 / 30, { intro: 1, scroll: 0 }, pointer)
+          still()
         } else {
           venue.frame(0, 1 / 60, venueInput, pointer)
           play()
@@ -94,6 +125,7 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
 
         dispose = () => {
           cancelAnimationFrame(raf)
+          venueStage.wake = undefined
           io.disconnect()
           ro.disconnect()
           document.removeEventListener('visibilitychange', onVis)
