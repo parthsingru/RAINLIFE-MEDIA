@@ -736,10 +736,6 @@ export function buildHq(
       leaf.rotation.y = -sx * Math.PI * 0.44 // swung in
       statics.add(leaf)
     }
-    // "Step inside", on a dark plate on the left pier
-    rbox(2.3, 2.5, 0.12, 0.03, std('#0a0a0c', 0.5, 0.3), [-9.9, 2.6, 0.26], 0)
-    sign(['Step', 'inside'], 1.7, [-9.85, 2.85, 0.34], 0, { size: 120, weight: 600, upper: true, color: PAPER, w: 600 }, 1.05)
-    box(0.55, 0.04, 0.03, M.lime, [-10.38, 2.0, 0.34])
     // planted trees either side, low planters at the corners of the glass
     for (const sx of [-1, 1]) {
       planter(1.8, 1.8, 1.0, sx * 12.2, 3.2)
@@ -1509,8 +1505,8 @@ export function buildHq(
 
   /* ---------------------------------------------------- lights (pooled per room) */
   const ROOM_LIGHTS: { p: V3; c: string; i: number }[][] = [
-    // the forecourt under the band, the lobby glowing through the glass, the Step inside sign
-    [{ p: [0, 6.4, 5], c: '#fff1dc', i: 55 }, { p: [0, 5.6, -5], c: '#ffe6c4', i: 95 }, { p: [-10, 2.6, 3.5], c: LIME, i: 8 }],
+    // the forecourt under the band, the lobby glowing through the glass, a soft warm fill on the left pier
+    [{ p: [0, 6.4, 5], c: '#fff1dc', i: 55 }, { p: [0, 5.6, -5], c: '#ffe6c4', i: 95 }, { p: [-10, 2.6, 3.5], c: '#ffe2bf', i: 6 }],
   ]
   const ACC = ['', LIME, CYAN, VIOLET, PINK, WARM, CYAN, LIME]
   for (let i = 1; i <= 7; i++) {

@@ -166,6 +166,8 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
   /* -------------------------------------------------- perimeter + towers */
   // fence around the arena field (dark scrim with a lime pinstripe), broken at the gate
   const FX = 46
+  /** the opening in the east fence for the HQ's red carpet */
+  const HQ_GATE = { z: 2, half: 2.3 }
   const FZ0 = -66
   const FZ1 = 22
   {
@@ -196,7 +198,10 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       segs.push(g2)
     }
     seg(-FX, FZ0, -FX, FZ1)
-    seg(FX, FZ0, FX, FZ1)
+    // the east side opens where the HQ's red carpet runs out through it (the HQ stands at
+    // x 62, centred on z 2, its carpet 2.8 m wide): a gate a little wider than the carpet
+    seg(FX, FZ0, FX, HQ_GATE.z - HQ_GATE.half)
+    seg(FX, HQ_GATE.z + HQ_GATE.half, FX, FZ1)
     seg(-FX, FZ0, FX, FZ0)
     seg(-FX, FZ1, -5.05, FZ1)
     seg(5.05, FZ1, FX, FZ1)
@@ -205,6 +210,17 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, color: grey(0.55) }),
     )
     root.add(fence)
+    // the gateposts either side of the carpet's opening, a lime cap on each
+    const postMat = new THREE.MeshBasicMaterial({ color: rgb(0.06, 0.065, 0.08) })
+    const capMat = new THREE.MeshBasicMaterial({ color: '#b9f36a' })
+    for (const sz of [-1, 1]) {
+      const z = HQ_GATE.z + sz * HQ_GATE.half
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.5, 0.28), postMat)
+      post.position.set(FX, 1.25, z)
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.32), capMat)
+      cap.position.set(FX, 2.53, z)
+      root.add(post, cap)
+    }
   }
   // floodlight towers at the corners of the crowd field: lattice masts, a bank of lamps
   // aimed in, and a soft cone of light down onto the grass
