@@ -215,3 +215,21 @@ export function walkKeys(aspect: number): Key[] {
   k.push([K_END, [0, 46, -20], [-36, 4, 220]])
   return k
 }
+
+/**
+ * How far the camera travels into each stop, in metres (legs[i]: from stop i-1 to stop i,
+ * along its keys; legs[0] = 0). The page gives each leg scroll in proportion, so a long
+ * passage walks at the same pace as a step across a room.
+ */
+export function walkLegs(aspect: number): number[] {
+  const K = walkKeys(aspect)
+  const legs = PANELS.map(() => 0)
+  let i = 0
+  for (let n = 1; n < K.length; n++) {
+    while (i < PANELS.length - 1 && K[n][0] > kOf(i)) i++
+    if (K[n][0] > kOf(i) || K[n - 1][0] < kOf(0)) continue
+    const [a, b] = [K[n - 1][1], K[n][1]]
+    legs[i] += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+  }
+  return legs
+}

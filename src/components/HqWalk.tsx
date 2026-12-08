@@ -4,7 +4,7 @@ import { scrollToTarget } from '../lib/scroll'
 import { venueInput, venueStage, whenVenue } from '../lib/venue'
 import { HQ_ROOM_LIST } from '../lib/hqRooms'
 import { HQ_COURT, HQ_FOOT, HQ_LINKS, HQ_PLAN, ZONE_GARDEN, ZONE_LINK, ZONE_ROOF, zoneAt } from '../lib/hqPlan'
-import { K_END, K_FLY, K_ROOF, K_VIEW, PANELS, kOf, panelPlace, setPanelAspect } from '../lib/hqPanels'
+import { K_END, K_FLY, K_ROOF, K_VIEW, PANELS, kOf, panelPlace, setPanelAspect, walkLegs } from '../lib/hqPanels'
 import { panelAnchor, panelContent } from './HqPanels'
 import type { Panel } from '../lib/hqPanels'
 
@@ -45,11 +45,16 @@ const mapX = (z: number) => (MAP.z0 - z) / MAP_W
 const mapY = (x: number) => (x - MAP.x0) / MAP_H
 const pct = (f: number) => `${(f * 100).toFixed(2)}%`
 const LAST = PANELS.length - 1
-/** the scroll each panel gets (in screens): the fuller boards a little more */
+/** the scroll spent standing still in front of each panel (in screens): the fuller boards a little more */
 const LONG = new Set(['about', 'expertise', 'work', 'events', 'approach'])
-const screensFor = (i: number) => (LONG.has(PANELS[i].id) ? 0.85 : 0.6)
-/** of each panel's scroll, the share spent standing still in front of it */
-const HOLD = 0.45
+const readFor = (i: number) => (LONG.has(PANELS[i].id) ? 0.4 : 0.28)
+/**
+ * then the walk on to the next one, paced by the distance: a screen of scroll for every
+ * M_PER_SCREEN metres, so the long passages take their time instead of rushing past
+ */
+const M_PER_SCREEN = 18
+const walkFor = (legs: number[], i: number) => (i >= LAST ? 0.47 : Math.min(3.2, Math.max(0.4, legs[i + 1] / M_PER_SCREEN)))
+const legsNow = () => walkLegs(typeof window === 'undefined' ? 1.78 : window.innerWidth / Math.max(1, window.innerHeight))
 
 const smooth = (x: number) => {
   const c = Math.min(1, Math.max(0, x))
@@ -91,11 +96,17 @@ export default function HqWalk({ ready }: { ready: boolean }) {
   const [active, setActive] = useState(0)
   // a tall (phone) screen gets the narrow layout of each panel
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth / window.innerHeight < 0.8)
+  // each walk between stops, in metres (for its share of the scroll)
+  const [legs, setLegs] = useState(legsNow)
   useEffect(() => {
-    const on = () => setNarrow(window.innerWidth / window.innerHeight < 0.8)
+    const on = () => (setNarrow(window.innerWidth / window.innerHeight < 0.8), setLegs((l) => (legsNow().every((v, n) => Math.abs(v - l[n]) < 0.5) ? l : legsNow())))
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
+  // new leg lengths change the stations' heights: re-measure the walk
+  useEffect(() => {
+    ScrollTrigger.refresh()
+  }, [legs])
 
   /* scroll → camera value, the rail, the map, the finale */
   useEffect(() => {
@@ -118,7 +129,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         el.querySelectorAll<HTMLElement>('[data-hq-station]').forEach((b, i) => {
           const y = layoutTop(b)
           push(i === 0 ? y - vh * 0.3 : y, kOf(i))
-          push(y + b.offsetHeight * HOLD, kOf(i))
+          push(y + vh * readFor(i), kOf(i))
         })
         // then up the stair to the roof terrace, a moment there, and out over the show
         const r0 = layoutTop(el.querySelector<HTMLElement>('[data-hq-roof]'))
@@ -422,7 +433,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
     // keyboard: a link reached with Tab brings its panel round in front of you
     const onFocus = (e: FocusEvent) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-hq-station]')
-      if (b && started) scrollToTarget(layoutTop(b) + b.offsetHeight * HOLD * 0.5)
+      if (b && started) scrollToTarget(layoutTop(b) + window.innerHeight * readFor(Math.max(0, PANELS.findIndex((P) => panelAnchor(P.id) === b.id))) * 0.5)
     }
     wrap.addEventListener('focusin', onFocus)
     return () => {
@@ -563,7 +574,7 @@ export default function HqWalk({ ready }: { ready: boolean }) {
           <div key={r.id} id={r.id} data-theme="dark">
             {PANELS.map((P, i) =>
               P.rail !== ri ? null : (
-                <div key={P.id} id={panelAnchor(P.id)} data-hq-station style={flat ? { padding: '8svh 16px' } : { height: `${screensFor(i) * 100}svh` }}>
+                <div key={P.id} id={panelAnchor(P.id)} data-hq-station style={flat ? { padding: '8svh 16px' } : { height: `${(readFor(i) + walkFor(legs, i)) * 100}svh` }}>
                   <article
                     data-hq-panel
                     className={flat ? 'mx-auto' : placed ? 'fixed left-0 top-0 origin-top-left will-change-transform' : 'invisible fixed left-0 top-0'}
