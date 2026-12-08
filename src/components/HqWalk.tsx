@@ -203,7 +203,10 @@ export default function HqWalk({ ready }: { ready: boolean }) {
         if (rail) rail.style.opacity = String(Math.min(1, Math.max(0, (LAST + 0.4 - k) / 0.3)))
         // the finale: the festival's own scene, on the frame the intro ends on
         if (fin) {
-          const f = Math.round(smooth((k - (K_FLY + 0.15)) / (K_END - K_FLY - 0.35)) * 1000) / 1000
+          // both scenes fly the same camera now: they cross over once it is out past the
+          // building's front, over the forecourt, and it lands on the intro's last frame
+          venueStage.k = k
+          const f = Math.round(smooth((k - (K_FLY + 0.38)) / 0.27) * 1000) / 1000
           if (f !== finOn) {
             finOn = f
             fin.style.opacity = String(f)

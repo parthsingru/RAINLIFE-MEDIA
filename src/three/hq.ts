@@ -750,6 +750,43 @@ export function buildHq(
     }
     tree([-13.2, 0, -0.6], 1.9)
     tree([13.4, 0, -0.2], 1.7)
+    // the red carpet: from out on the forecourt straight in through the open doors, brass
+    // edged, lined both sides by brass stanchions and soft red velvet ropes
+    {
+      const z0 = 0.35 // the door's threshold
+      const z1 = 26 // out across the forecourt
+      const L = z1 - z0
+      const cw = 2.8
+      const zc = (z0 + z1) / 2
+      const brass = std('#b8955c', 0.3, 0.9)
+      const velvet = std('#5c0a12', 0.85, 0)
+      box(cw, 0.014, L, std('#8c111b', 0.95, 0), [0, 0.008, zc])
+      for (const sx of [-1, 1]) box(0.07, 0.018, L, brass, [sx * (cw / 2 + 0.02), 0.009, zc])
+      // a warm pool down its length, so it reads at night
+      const pool = wash('#ffd9b0', cw + 2, L, [0, 0.03, zc], 0, 0.07)
+      pool.rotation.x = -Math.PI / 2
+      const posts: number[] = []
+      for (let z = 1.6; z <= 17.2; z += 2.6) posts.push(z)
+      for (const sx of [-1, 1]) {
+        const x = sx * (cw / 2 + 0.45)
+        for (const z of posts) {
+          cyl(0.16, 0.18, 0.04, brass, [x, 0.02, z], 20)
+          cyl(0.022, 0.022, 0.92, brass, [x, 0.48, z], 10)
+          const top = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), brass)
+          top.position.set(x, 0.97, z)
+          statics.add(top)
+        }
+        // the ropes hang in a soft curve between the posts
+        for (let n = 0; n < posts.length - 1; n++) {
+          const a = new THREE.Vector3(x, 0.9, posts[n] + 0.04)
+          const b = new THREE.Vector3(x, 0.9, posts[n + 1] - 0.04)
+          const mid = a.clone().lerp(b, 0.5)
+          mid.y -= 0.34
+          const rope = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 16, 0.022, 6, false), velvet)
+          statics.add(rope)
+        }
+      }
+    }
   }
 
   /* ================================================================ 1 lobby (About) */
@@ -1738,7 +1775,8 @@ function buildRoofView(scene: THREE.Scene, mobile: boolean) {
   kill.push(hazeTex, hazeMat, haze.geometry)
 
   // the show, out in front of the building
-  // (off to one side, so the building's own tall front doesn't hide the stage)
+  // (off to one side, so the building's own tall front doesn't hide the stage; the finale
+  // fades it out while it is still far off, before the festival's own scene takes over)
   const S = new THREE.Vector3(-40, 0, 230)
   // a warm glow over the crowd
   const crowdMat = new THREE.MeshBasicMaterial({ map: glow, color: new THREE.Color('#ffb070').multiplyScalar(0.55), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false })
@@ -1791,7 +1829,9 @@ function buildRoofView(scene: THREE.Scene, mobile: boolean) {
   root.add(wheel)
   kill.push(wheelTex, wheelMat, wheel.geometry)
   // the stage: a dark truss frame round a glowing LED wall that drifts through the colours
-  const trussMat = new THREE.MeshBasicMaterial({ color: '#0b0c10', fog: false })
+  const trussMat = new THREE.MeshBasicMaterial({ color: '#0b0c10', fog: false, transparent: true })
+  /** the show's presence, 1 → 0 as the finale flies off toward the festival's own */
+  const showA = { value: 1 }
   const stage = new THREE.Group()
   stage.position.set(S.x - 26, 0, S.z + 22)
   root.add(stage)
@@ -1809,9 +1849,10 @@ function buildRoofView(scene: THREE.Scene, mobile: boolean) {
   }
   const ledMat = new THREE.ShaderMaterial({
     fog: false,
-    uniforms: { uT: { value: 0 } },
+    transparent: true,
+    uniforms: { uT: { value: 0 }, uA: showA },
     vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `uniform float uT; varying vec2 vUv;
+    fragmentShader: /* glsl */ `uniform float uT; uniform float uA; varying vec2 vUv;
       void main(){
         vec3 a = vec3(0.72, 0.95, 0.42);
         vec3 b = vec3(0.48, 0.36, 1.0);
@@ -1819,7 +1860,7 @@ function buildRoofView(scene: THREE.Scene, mobile: boolean) {
         float s = 0.5 + 0.5 * sin(vUv.x * 3.0 + uT * 0.35);
         float s2 = 0.5 + 0.5 * sin(vUv.y * 2.0 - uT * 0.22 + 1.7);
         vec3 col = mix(mix(a, b, s), c, s2 * 0.5);
-        gl_FragColor = vec4(col * 1.25, 1.0);
+        gl_FragColor = vec4(col * 1.25, uA);
       }`,
   })
   const led = new THREE.Mesh(new THREE.PlaneGeometry(38, 16), ledMat)
@@ -1835,9 +1876,9 @@ function buildRoofView(scene: THREE.Scene, mobile: boolean) {
       fog: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
-      uniforms: { c: { value: new THREE.Color(c) } },
+      uniforms: { c: { value: new THREE.Color(c) }, uA: showA },
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `uniform vec3 c; varying vec2 vUv; void main(){ float a = pow(vUv.y, 2.2) * 0.22; gl_FragColor = vec4(c * a, a); }`,
+      fragmentShader: /* glsl */ `uniform vec3 c; uniform float uA; varying vec2 vUv; void main(){ float a = pow(vUv.y, 2.2) * 0.22 * uA; gl_FragColor = vec4(c * a, a); }`,
     })
   const beamGeo = new THREE.ConeGeometry(9, 110, 24, 1, true)
   beamGeo.translate(0, -55, 0) // apex at the origin, opening upward once flipped
@@ -1859,9 +1900,14 @@ function buildRoofView(scene: THREE.Scene, mobile: boolean) {
     set visible(v: boolean) {
       root.visible = v
     },
-    update(t: number, k: number) {
+    update(t: number, k: number, show = 1) {
       if (!root.visible) return
       skyMat.uniforms.uK.value = k
+      showA.value = show
+      crowdMat.opacity = show
+      wheelMat.opacity = show
+      trussMat.opacity = show
+      crowd.visible = wheel.visible = stage.visible = show > 0.004
       wheel.rotation.z = -t * 0.06
       ledMat.uniforms.uT.value = t
       beams.forEach((b, i) => {
@@ -2002,7 +2048,10 @@ export async function createHq({ mobile, base }: { mobile: boolean; base: string
       camera.far = far
       camera.updateProjectionMatrix()
     }
-    world.update(t, out)
+    // flying off the roof, the show out there fades while it is still small and far: the
+    // festival's own scene (drawn by the grounds on the same camera) takes over from it
+    const sh = Math.min(1, Math.max(0, (kk - K_FLY - 0.04) / 0.34))
+    world.update(t, out, 1 - sh * sh * (3 - 2 * sh))
     // still at first, exactly where the festival grounds' camera hands over; alive after,
     // and steady again flying out over the show
     const live = Math.min(1, Math.max(0, (kk - 0.2) / 0.4)) * (1 - Math.min(1, Math.max(0, (kk - K_FLY + 0.6) / 0.6)))

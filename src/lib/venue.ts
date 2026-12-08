@@ -20,8 +20,10 @@ export const venueRun = { paused: false }
  * The site's finale borrows the festival's canvas: while `el` is set, the venue draws
  * there (sized to it) the very frame the intro ends on (the aerial with the fireworks),
  * and goes back home when it is cleared. `wake` restarts its loop after a change.
+ * `k` is the HQ walk's camera value: the festival flies the walk's own camera (the flight
+ * off the roof) until it lands on that frame, so the two scenes cross over without a cut.
  */
-export const venueStage: { el: HTMLElement | null; wake?: () => void } = { el: null }
+export const venueStage: { el: HTMLElement | null; wake?: () => void; k: number } = { el: null, k: 0 }
 
 /**
  * Story beats of the walk-in, as `intro` values. The 3D venue measures them from

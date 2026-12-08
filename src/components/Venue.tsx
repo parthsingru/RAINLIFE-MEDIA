@@ -75,7 +75,7 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
           if (lent()) {
             // the finale: the intro's last frame, live (the fireworks keep going)
             time += dt
-            venue.frame(time, dt, FINALE, { x: 0, y: 0 })
+            venue.frame(time, dt, { ...FINALE, fin: venueStage.k }, { x: 0, y: 0 })
             if (!document.hidden) raf = requestAnimationFrame(frame)
             return
           }
@@ -93,7 +93,7 @@ export default function Venue({ intensity }: { intensity: MutableRefObject<numbe
         const still = () => {
           // reduced motion: one settled frame wherever it is shown
           follow()
-          for (let i = 0; i < 90; i++) venue.frame(8 + i / 30, 1 / 30, lent() ? FINALE : { intro: 1, scroll: 0 }, pointer)
+          for (let i = 0; i < 90; i++) venue.frame(8 + i / 30, 1 / 30, lent() ? { ...FINALE, fin: venueStage.k } : { intro: 1, scroll: 0 }, pointer)
         }
         const play = () => {
           cancelAnimationFrame(raf)

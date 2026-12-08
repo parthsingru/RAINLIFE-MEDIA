@@ -29,9 +29,10 @@ import { buildGrounds, REFLECT_LAYER, type FireworkLight } from './grounds'
 import { buildSky } from './sky'
 import { buildGallery, GALLERY_CENTRE } from './gallery'
 import { buildHq, hqPose, loadHqAssets } from './hq'
+import { K_END } from '../lib/hqPanels'
 import { buildSurroundings } from './surroundings'
 
-export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number; hq?: number }
+export type VenueInput = { intro: number; scroll: number; drone?: number; home?: number; hq?: number; fin?: number }
 export type Venue = {
   canvas: HTMLCanvasElement
   frame(t: number, dt: number, input: VenueInput, pointer: { x: number; y: number }): void
@@ -2292,10 +2293,22 @@ varying float vLaserFade;`)
       camPos.lerp(jPos, home)
       look.lerp(jLook, home)
     }
+    // the site's finale: the HQ walk's flight off the roof, in this world, landing on the
+    // frame above (its last key is the drone's end); the drift and sway come back as it lands
+    const fin = input.fin ?? 0
+    let alive = 1
+    if (fin > 0) {
+      hqPose(fin, hqP, hqL)
+      alive = sstep(K_END - 0.2, K_END, fin)
+      const dx = camPos.x - (-8) // the drone's own drift, measured off its resting point
+      camPos.copy(hqGroup.localToWorld(hqP))
+      camPos.x += dx * alive
+      look.copy(hqGroup.localToWorld(hqL))
+    }
     ;(scene.fog as THREE.FogExp2).density = FOG_D * (1 - 0.7 * air)
     camera.position.copy(camPos)
     camera.lookAt(look)
-    camera.rotateZ(Math.sin(stepPh) * 0.003 * walking * pace + Math.sin(t * 0.4) * 0.025 * air)
+    camera.rotateZ(Math.sin(stepPh) * 0.003 * walking * pace + Math.sin(t * 0.4) * 0.025 * air * alive)
     sky.position.copy(camPos)
 
     /* your pass: handed through the window, held, scanned, put away */
