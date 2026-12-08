@@ -3,14 +3,15 @@ import { gsap, isTouch, prefersReducedMotion, ScrollTrigger } from '../lib/gsap'
 import { scrollToTarget } from '../lib/scroll'
 import { venueInput, whenVenue } from '../lib/venue'
 import { HQ_ROOM_LIST } from '../lib/hqRooms'
+import HqSlides from './HqSlides'
 
 /**
- * The RAINLIFE MEDIA HQ walk: from "Step inside" to the end of the site, every section is
- * shown on a wall display inside a sticky 3D office (src/three/hq.ts), one per room. The
- * page's own section is mapped onto its display each frame (a perspective transform from
- * the screen to the display's corners), so it stays live: it scrolls, links work, pinned
- * scenes play, all on the wall. Reading a section you stand square on to its wall; the
- * gap before the next one walks you through the next door. A rail on the right names the
+ * The RAINLIFE MEDIA HQ walk: from "Step inside" to the end of the site, every section has
+ * a wall display inside a sticky 3D office (src/three/hq.ts), one per room. Walking, each
+ * display shows a slide made for it (HqSlides: the title, a line, the main visual), mapped
+ * onto the wall each frame by a perspective transform. Stopping at a wall to read, the
+ * page's own section unfolds from the display to the full screen, flat and live over the
+ * dimmed room, and folds back onto the wall as you walk on through the next door. A rail on the right names the
  * rooms, a floor map bottom left shows where you are; after the last room a stair takes
  * you up onto the roof terrace, looking back over the show and the city, before the footer.
  *
@@ -32,14 +33,30 @@ const smooth = (x: number) => {
   const c = Math.min(1, Math.max(0, x))
   return c * c * (3 - 2 * c)
 }
-/** how much of section j shows on its wall at camera value k */
-const shownAt = (k: number, j: number) => {
-  const a = j === 0 ? 0.3 : j // where it is read
-  // in once you are in its room (through the glass front / the door), out once you turn away
-  const fin = j === 0 ? smooth((k - 0.16) / 0.11) : smooth((k - (a - 0.12)) / 0.1)
-  // the last one goes as you head for the stair to the roof
-  const fout = j === ROOMS.length - 1 ? 1 - smooth((k - 7.55) / 0.15) : 1 - smooth((k - (a + 0.57)) / 0.18)
+/** how much wall j's slide shows at camera value k: from stepping into its room till leaving it */
+const slideAt = (k: number, j: number) => {
+  // the lobby's two walls from the glass front; the others from their room's door
+  const fin = j < 2 ? smooth((k - 0.1) / 0.08) : smooth((k - (j - 0.28)) / 0.1)
+  // out through the next door; the brand room's as you climb to the roof
+  const fout = j === 0 ? 1 - smooth((k - 1.72) / 0.1) : j === ROOMS.length - 1 ? 1 - smooth((k - 7.72) / 0.12) : 1 - smooth((k - (j + 0.72)) / 0.1)
   return fin * fout
+}
+/**
+ * when the sections open: wide screens see a wall's slide from well before the reading
+ * pose, so it opens early; on a tall phone screen the camera turns to the wall late, so
+ * it opens later and quicker, and the slide still gets its moment
+ */
+const opening = { lead: 0.15, span: 0.12 }
+/** how far section j is unfolded from its wall to the full screen (1 = flat, read as a page) */
+const openAt = (k: number, j: number) => {
+  const a = j === 0 ? 0.3 : j // where it is read
+  // fully open by the time you stand square on to the wall (and the section reaches the top)
+  return smooth((k - (a - opening.lead)) / opening.span) * (1 - smooth((k - (a + 0.37)) / 0.1))
+}
+/** the most any section is open at k */
+const openK = (k: number) => {
+  const j = Math.max(0, Math.min(ROOMS.length - 1, Math.round(k - 0.3)))
+  return Math.max(openAt(k, j), j + 1 < ROOMS.length ? openAt(k, j + 1) : 0, j === 1 ? openAt(k, 0) : 0)
 }
 /** the layout position of an element, transforms ignored */
 const layoutTop = (n: HTMLElement | null) => {
@@ -186,17 +203,12 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
         const f = k - Math.floor(k)
         const door = k < 7 ? Math.sin(Math.PI * Math.min(1, Math.max(0, (f - 0.55) / 0.45))) : 0
         const reading = (1 - door) * Math.min(1, Math.max(0, (k - 0.25) / 0.35))
-        // with the sections on the walls, the room stays sharp: it is what you read
-        const r = walls.on ? -1 : Math.round(reading * 20) / 20
+        // with the walls up, the room falls back only while a section is open flat over it
+        const r = Math.round((walls.on ? openK(k) : reading) * 20) / 20
         if (r !== focus) {
           focus = r
-          if (r < 0) {
-            if (dim) dim.style.opacity = '0.06'
-            if (lens) lens.style.filter = ''
-          } else {
-            if (dim) dim.style.opacity = String(0.1 + 0.26 * r)
-            if (lens && !reduced) lens.style.filter = r > 0 ? `blur(${(r * blurMax).toFixed(2)}px) saturate(${(1 - 0.15 * r).toFixed(2)})` : ''
-          }
+          if (dim) dim.style.opacity = String(walls.on ? 0.06 + 0.56 * r : 0.1 + 0.26 * r)
+          if (lens && !reduced) lens.style.filter = r > 0 ? `blur(${(r * blurMax).toFixed(2)}px) saturate(${(1 - 0.15 * r).toFixed(2)})` : ''
         }
         if (bar) bar.style.transform = `scaleY(${Math.min(1, k / 7.5)})`
         // the rail bows out before the footer, which runs the full width
@@ -261,7 +273,12 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
           canvas.setAttribute('aria-hidden', 'true')
           canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity 1.2s ease'
           el.appendChild(canvas)
-          const resize = () => scene.resize(el.clientWidth || 1, el.clientHeight || 1)
+          const resize = () => {
+            scene.resize(el.clientWidth || 1, el.clientHeight || 1)
+            const tall = window.innerWidth / Math.max(1, window.innerHeight) < 0.8
+            opening.lead = tall ? 0.05 : 0.15
+            opening.span = tall ? 0.07 : 0.12
+          }
           resize()
 
           /* the sections onto their walls */
@@ -288,19 +305,59 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
             n.style.visibility = 'hidden'
             n.style.opacity = '0'
           }
+          /* the slides onto their walls (they share the canvas's box) */
+          const slides = Array.from(el.querySelectorAll<HTMLElement>('[data-hq-slide]'))
+          const slideOn: boolean[] = []
+          const warpSlides = (k: number) => {
+            const W = el.clientWidth
+            const H = el.clientHeight
+            slides.forEach((s, j) => {
+              // the slide gives way to its section as that opens out of the wall
+              const o = slideAt(k, j) * (1 - smooth(openAt(k, j) / 0.45))
+              if (o <= 0.001 || !scene.quad(j, quad)) {
+                if (slideOn[j] !== false) {
+                  slideOn[j] = false
+                  s.style.visibility = 'hidden'
+                }
+                return
+              }
+              if (!slideOn[j]) {
+                slideOn[j] = true
+                s.style.visibility = ''
+                s.style.willChange = 'transform'
+              }
+              s.style.opacity = o > 0.999 ? '' : o.toFixed(3)
+              s.style.transform = screenToQuad(quad, W, H, 0, 0)
+            })
+          }
+          const full = [0, 0, 0, 0, 0, 0, 0, 0]
           const warp = () => {
             const box = el.getBoundingClientRect()
             const vw = window.innerWidth
             const vh = window.innerHeight
             const sy = window.scrollY
+            const k = hq.k
+            warpSlides(k)
+            full[2] = full[4] = vw
+            full[5] = full[7] = vh
             sections.forEach((n, j) => {
               if (!n) return
               const T = tops[j] - sy
-              const o = shownAt(hq.k, j)
-              if (o <= 0.001 || T >= vh || T + heights[j] <= 0 || !scene.quad(j, quad)) return hide(n, j)
-              for (let c = 0; c < 4; c++) {
-                quad[c * 2] += box.left
-                quad[c * 2 + 1] += box.top
+              const u = openAt(k, j)
+              if (u <= 0.001 || T >= vh || T + heights[j] <= 0) return hide(n, j)
+              if (u > 0.999) {
+                // open: a plain page again, so it reads and works exactly as laid out
+                if (state[j] !== 2) {
+                  state[j] = 2
+                  n.style.transform = n.style.transformOrigin = n.style.clipPath = n.style.opacity = n.style.visibility = n.style.willChange = ''
+                }
+                return
+              }
+              // unfolding from (folding back onto) its wall: the display's corners eased out to the screen's
+              const onWall = scene.quad(j, quad)
+              for (let c = 0; c < 8; c++) {
+                const wallC = onWall ? quad[c] + (c % 2 ? box.top : box.left) : full[c]
+                quad[c] = wallC + (full[c] - wallC) * u
               }
               if (state[j] !== 1) {
                 state[j] = 1
@@ -308,9 +365,10 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
                 n.style.transformOrigin = '0 0'
                 n.style.willChange = 'transform'
               }
-              n.style.opacity = o > 0.999 ? '' : o.toFixed(3)
+              // in once its slide has mostly gone, so the two never stack up
+              n.style.opacity = smooth((u - 0.35) / 0.5).toFixed(3)
               n.style.transform = screenToQuad(quad, vw, vh, 0, T)
-              // only the part on screen is on the wall
+              // only the part on screen goes onto the wall
               n.style.clipPath = `inset(${Math.max(0, -T).toFixed(1)}px 0 ${Math.max(0, T + heights[j] - vh).toFixed(1)}px 0)`
             })
           }
@@ -367,6 +425,7 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
             ScrollTrigger.removeEventListener('refreshInit', onRefreshInit)
             ScrollTrigger.removeEventListener('refresh', onRefreshed)
             flat()
+            slides.forEach((s) => (s.style.visibility = 'hidden'))
             cancelAnimationFrame(raf)
             io.disconnect()
             ro.disconnect()
@@ -407,6 +466,10 @@ export default function HqWalk({ ready, children }: { ready: boolean; children: 
       <div data-hq-layer className="pointer-events-none sticky top-0 z-0 -mb-[100svh] h-[100svh] overflow-hidden" style={{ opacity: 0 }}>
         {/* a touch oversized, so the soft focus never shows a dark rim at the edges */}
         <div ref={host} className="absolute -inset-[2%] will-change-[filter]" aria-hidden="true">
+          {/* the LED walls' slides, mapped onto their displays (decorative: the sections carry the content) */}
+          <div className="absolute inset-0 z-[1] overflow-hidden">
+            <HqSlides />
+          </div>
           {failed && (
             <div
               className="absolute inset-0"
