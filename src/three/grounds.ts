@@ -415,6 +415,201 @@ export function buildGrounds(scene: THREE.Scene, { mobile, halo, textures }: Opt
     pools.push({ x: tx, z: tz, r: 9, c: tint(COOL, 0.06) })
   }
 
+  /* ------------------------------------------ filling the dark ground */
+  // seen from the drone the open ground between the zones read as black holes: a bulb
+  // line along the fence top, lit walkways, a chill-out lawn by the bar, LED pillars along
+  // the back fence and a campsite of lantern-lit tents east of the arena
+  {
+    // bulbs along the top of the whole fence, so the grounds have an outline
+    const fenceStep = mobile ? 5 : 3
+    const fenceRun = (x0: number, z0: number, x1: number, z1: number) => {
+      const len = Math.hypot(x1 - x0, z1 - z0)
+      const n = Math.max(1, Math.round(len / fenceStep))
+      for (let i = 0; i <= n; i++) light(x0 + ((x1 - x0) * i) / n, 2.45, z0 + ((z1 - z0) * i) / n, BULB, 0.42)
+    }
+    fenceRun(-FX, FZ0, -FX, FZ1)
+    fenceRun(FX, FZ0, FX, HQ_GATE.z - HQ_GATE.half)
+    fenceRun(FX, HQ_GATE.z + HQ_GATE.half, FX, FZ1)
+    fenceRun(-FX, FZ0, FX, FZ0)
+    fenceRun(-FX, FZ1, -5.6, FZ1)
+    fenceRun(5.6, FZ1, FX, FZ1)
+
+    // lit walkways: pale gravel strips edged with low bollards that each throw a pool
+    const pathMat = new THREE.MeshBasicMaterial({ color: rgb(0.05, 0.048, 0.045) })
+    const walk = (x0: number, z0: number, x1: number, z1: number, w: number, col: THREE.Color) => {
+      const len = Math.hypot(x1 - x0, z1 - z0)
+      const g = new THREE.Mesh(new THREE.PlaneGeometry(w, len), pathMat)
+      g.rotation.set(-Math.PI / 2, 0, -Math.atan2(x1 - x0, z1 - z0))
+      g.position.set((x0 + x1) / 2, 0.016, (z0 + z1) / 2)
+      root.add(g)
+      const ry = Math.atan2(x1 - x0, z1 - z0)
+      const n = Math.max(1, Math.round(len / 5))
+      for (let i = 0; i <= n; i++)
+        for (const side of [-1, 1]) {
+          const [bx, bz] = local(x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n, ry, (side * (w + 0.5)) / 2, 0)
+          solid.push({ x: bx, y: 0.35, z: bz, w: 0.16, h: 0.7, d: 0.16, c: grey(0.12) })
+          glowBits.push({ x: bx, y: 0.66, z: bz, w: 0.18, h: 0.08, d: 0.18, c: tint(col, 1.3) })
+          if (i % 2 === 0) pools.push({ x: bx, z: bz, r: 2.2, c: tint(col, 0.1) })
+        }
+    }
+    // car park → west fence, along the outside of the fence, and on to the front street
+    walk(-52, -6, -46.5, -6, 2.4, WARM)
+    walk(-49.3, -62, -49.3, 20, 2.2, WARM)
+    // outside the east fence to the campsite
+    walk(46.5, -30, 54, -30, 2.4, WARM)
+    walk(49.5, -64, 49.5, -8, 2.2, WARM)
+
+    // chill-out lawn west of the bar: bell tents glowing from inside, bean bags, a ring
+    // sculpture, festoon lines on poles
+    const lawn = rgb(0.035, 0.05, 0.03)
+    const grass = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshBasicMaterial({ color: lawn }))
+    grass.rotation.x = -Math.PI / 2
+    grass.scale.set(4.6, 13, 1)
+    grass.position.set(-41.2, 0.015, -21)
+    root.add(grass)
+    for (const [x, z, c] of [
+      [-42.5, -32, MAGENTA],
+      [-42.5, -12, CYAN],
+    ] as const) {
+      roofs.push({ x, y: 0, z, w: 3.6, h: 3.0, d: 3.6, c: tint(c, 0.3).lerp(WARM, 0.4) })
+      solid.push({ x, y: 1.55, z, w: 0.1, h: 3.1, d: 0.1, c: grey(0.1) })
+      light(x, 1.4, z, WARM, 0.9)
+      pools.push({ x, z, r: 4.2, c: tint(c, 0.14) })
+    }
+    // bean bags in loose clusters, with people lounging
+    const BAGS = [LIME, MAGENTA, VIOLET, CYAN, WARM]
+    for (let i = 0; i < (mobile ? 10 : 18); i++) {
+      const x = rnd(-44.5, -38.5)
+      const z = rnd(-28, -15)
+      solid.push({ x, y: 0.22, z, w: 0.9, h: 0.44, d: 0.9, ry: rnd(0, 3), c: tint(pick(BAGS), 0.28) })
+      if (Math.random() < 0.5) person(x + rnd(-0.2, 0.2), z + rnd(-0.2, 0.2), true)
+    }
+    // a standing neon ring, the lawn's landmark
+    {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(2.4, 0.09, 8, 48),
+        new THREE.MeshBasicMaterial({ color: tint(LIME, 1.4), toneMapped: false }),
+      )
+      ring.position.set(-40.5, 2.6, -21.5)
+      ring.rotation.y = Math.PI / 2
+      ring.layers.enable(REFLECT_LAYER)
+      root.add(ring)
+      solid.push({ x: -40.5, y: 0.1, z: -21.5, w: 0.8, h: 0.2, d: 1.6, c: grey(0.1) })
+      pools.push({ x: -40.5, z: -21.5, r: 6, c: tint(LIME, 0.12) })
+    }
+    // festoons over the lawn
+    const lp = [-35, -28, -21, -14, -8]
+    for (const z of lp) solid.push({ x: -44.8, y: 2.2, z, w: 0.1, h: 4.4, d: 0.1, c: grey(0.1) })
+    for (let i = 0; i < lp.length - 1; i++) {
+      const n = mobile ? 6 : 10
+      for (let k = 1; k < n; k++) {
+        const f = k / n
+        light(-44.8, 4.3 - Math.sin(f * Math.PI) * 0.7, lp[i] + (lp[i + 1] - lp[i]) * f, BULB, 0.7)
+      }
+    }
+
+    // paper lanterns strung along the strip between the bar and the crowd
+    {
+      const LANT = [MAGENTA, WARM, LIME, CYAN, VIOLET, BULB]
+      const zs = [-36, -30, -24, -18, -12, -6]
+      for (const z of zs) solid.push({ x: -24.5, y: 2.3, z, w: 0.1, h: 4.6, d: 0.1, c: grey(0.1) })
+      for (let i = 0; i < zs.length - 1; i++) {
+        const n = mobile ? 4 : 6
+        for (let k = 1; k < n; k++) {
+          const f = k / n
+          const c = LANT[(i * n + k) % LANT.length]
+          light(-24.5, 4.4 - Math.sin(f * Math.PI) * 0.8, zs[i] + (zs[i + 1] - zs[i]) * f, c, 0.95)
+        }
+        pools.push({ x: -24.5, z: zs[i] + 3, r: 4, c: tint(LANT[i % LANT.length], 0.07) })
+      }
+    }
+    // paper lanterns strung along the strip between the bar and the crowd
+    {
+      const LANT = [MAGENTA, WARM, LIME, CYAN, VIOLET, BULB]
+      const zs = [-36, -30, -24, -18, -12, -6]
+      for (const z of zs) solid.push({ x: -24.5, y: 2.3, z, w: 0.1, h: 4.6, d: 0.1, c: grey(0.1) })
+      for (let i = 0; i < zs.length - 1; i++) {
+        const n = mobile ? 4 : 6
+        for (let k = 1; k < n; k++) {
+          const f = k / n
+          const c = LANT[(i * n + k) % LANT.length]
+          light(-24.5, 4.4 - Math.sin(f * Math.PI) * 0.8, zs[i] + (zs[i + 1] - zs[i]) * f, c, 0.95)
+        }
+        pools.push({ x: -24.5, z: zs[i] + 3, r: 4, c: tint(LANT[i % LANT.length], 0.07) })
+      }
+    }
+    // LED pillars along the back fence either side of the production compound: slow
+    // colour, tall enough to read against the trees
+    const PILL = [LIME, VIOLET, CYAN, MAGENTA]
+    let pi = 0
+    for (let x = -42; x <= 42; x += 7) {
+      if (Math.abs(x) < 9) continue // the gap behind the stage
+      const c = PILL[pi++ % PILL.length]
+      const h = 4.5 + (pi % 3) * 1.2
+      solid.push({ x, y: 0.2, z: -64.2, w: 0.9, h: 0.4, d: 0.9, c: grey(0.08) })
+      glowBits.push({ x, y: 0.4 + h / 2, z: -64.2, w: 0.32, h, d: 0.32, c: tint(c, 1.15) })
+      light(x, 0.6 + h, -64.2, c, 0.9)
+      pools.push({ x, z: -63, r: 3.6, c: tint(c, 0.13) })
+    }
+    // the open ground right of the stage, between the trucks and the trees: a lit
+    // crew lounge with picnic benches under a festoon square
+    for (let i = 0; i < 3; i++) {
+      const x = 36 + (i % 2) * 3.2
+      const z = -60 + i * 2.6
+      solid.push({ x, y: 0.74, z, w: 1.9, h: 0.07, d: 0.85, c: WOOD })
+      for (const sz of [-0.65, 0.65]) solid.push({ x, y: 0.43, z: z + sz, w: 1.9, h: 0.06, d: 0.3, c: WOOD })
+      if (i !== 1) person(x - 0.4, z + 0.65, true)
+    }
+    for (const [ax, az, bx, bz] of [
+      [33.5, -62, 42.5, -62],
+      [42.5, -62, 42.5, -53],
+      [42.5, -53, 33.5, -53],
+      [33.5, -53, 33.5, -62],
+    ]) {
+      solid.push({ x: ax, y: 1.9, z: az, w: 0.1, h: 3.8, d: 0.1, c: grey(0.1) })
+      const n = mobile ? 6 : 10
+      for (let k = 1; k < n; k++) {
+        const f = k / n
+        light(ax + (bx - ax) * f, 3.7 - Math.sin(f * Math.PI) * 0.6, az + (bz - az) * f, BULB, 0.65)
+      }
+    }
+    pools.push({ x: 38, z: -57.5, r: 7, c: tint(BULB, 0.12) })
+
+    // the campsite east of the arena: rows of small tents, a third lit by a lantern
+    // inside, lanes lit by low lamps, a few people about
+    const TENT = [rgb(0.1, 0.12, 0.16), rgb(0.16, 0.06, 0.05), rgb(0.05, 0.12, 0.08), rgb(0.14, 0.12, 0.06), grey(0.16)]
+    const rows = mobile ? 5 : 7
+    const cols = mobile ? 6 : 9
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        if (Math.random() < 0.12) continue
+        const x = 54 + c * 4.1 + rnd(-0.6, 0.6)
+        const z = -62 + r * 6.6 + rnd(-0.8, 0.8)
+        if (z > -14) continue
+        const lit = Math.random() < 0.35
+        const w = rnd(2.0, 2.8)
+        roofs.push({ x, y: 0, z, w, h: rnd(1.3, 1.7), d: w * 1.15, c: lit ? tint(pick([WARM, BULB, SODIUM]), 0.42) : pick(TENT) })
+        if (lit) {
+          light(x, 0.7, z, WARM, 0.55)
+          pools.push({ x, z, r: 2.6, c: tint(WARM, 0.12) })
+        }
+        if (Math.random() < 0.18) person(x + rnd(1.2, 1.8), z + rnd(-1, 1))
+      }
+    // lane lamps between the rows
+    for (let r = 0; r < rows - 1; r++)
+      for (let c = 0; c < cols; c += 2) {
+        const x = 54 + c * 4.1 + 2
+        const z = -62 + r * 6.6 + 3.3
+        if (z > -14) continue
+        solid.push({ x, y: 1.1, z, w: 0.08, h: 2.2, d: 0.08, c: grey(0.12) })
+        light(x, 2.25, z, BULB, 0.75)
+        pools.push({ x, z, r: 3.4, c: tint(BULB, 0.08) })
+      }
+    // a soft glow over the whole field so it reads as a place, not a hole
+    pools.push({ x: 70, z: -40, r: 26, c: tint(WARM, 0.035) })
+    pools.push({ x: -41, z: -21, r: 12, c: tint(VIOLET, 0.05) })
+  }
+
   /* ------------------------------------------------------- Ferris wheel */
   // twin steel rims, spokes and cross braces, gondolas that hang level as it turns,
   // a colour chase around the rim and light pulses running out along the spokes

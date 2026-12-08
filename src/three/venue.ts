@@ -165,8 +165,14 @@ export async function createVenue({ mobile, logoUrl }: { mobile: boolean; logoUr
       uniform vec3 uWall; uniform vec3 uTunnel; uniform vec3 uFogCol; uniform float uFogD;
       varying vec3 vW; varying float vDepth;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float vnoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
       void main(){
-        vec3 c = vec3(0.009);
+        // moonlit grass instead of a flat black floor: soft patches of darker and lighter
+        // green, fading back to plain dark far out toward the horizon
+        float gn = vnoise(vW.xz * 0.07) * 0.6 + vnoise(vW.xz * 0.45) * 0.4;
+        vec3 c = mix(vec3(0.011, 0.017, 0.012), vec3(0.03, 0.05, 0.028), gn * gn);
+        c = mix(c, vec3(0.009), smoothstep(110.0, 200.0, length(vW.xz)));
         // runway carpet with lit edges outside the gate
         float walk = step(abs(vW.x), 2.0) * step(2.0, vW.z);
         c = mix(c, vec3(0.017, 0.015, 0.016), walk);
